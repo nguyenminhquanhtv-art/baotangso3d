@@ -1,0 +1,241 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'nguyenminhquanhtv@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isHexColor(val) {
+      return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+        'siteTitle',
+        'siteSubtitle',
+        'logoUrl',
+        'logoDriveId',
+        'primaryColor',
+        'accentColor',
+        'backgroundColor',
+        'themeMode',
+        'bgMusicUrl',
+        'bgMusicTitle',
+        'bgMusicDriveId',
+        'driveFolderId',
+        'customFieldDefs',
+        'defaultPaintings',
+        'updatedBy',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'siteTitle',
+        'siteSubtitle',
+        'logoUrl',
+        'logoDriveId',
+        'primaryColor',
+        'accentColor',
+        'backgroundColor',
+        'themeMode',
+        'bgMusicUrl',
+        'bgMusicTitle',
+        'bgMusicDriveId',
+        'driveFolderId',
+        'customFieldDefs',
+        'defaultPaintings',
+        'updatedBy',
+        'updatedAt'
+      ]) &&
+      data.siteTitle is string && data.siteTitle.size() >= 1 && data.siteTitle.size() <= 120 &&
+      data.siteSubtitle is string && data.siteSubtitle.size() <= 200 &&
+      data.logoUrl is string && data.logoUrl.size() <= 1000 &&
+      data.logoDriveId is string && data.logoDriveId.size() <= 128 &&
+      isHexColor(data.primaryColor) &&
+      isHexColor(data.accentColor) &&
+      isHexColor(data.backgroundColor) &&
+      data.themeMode in ['classical-dark', 'archival-ivory'] &&
+      data.bgMusicUrl is string && data.bgMusicUrl.size() <= 1000 &&
+      data.bgMusicTitle is string && data.bgMusicTitle.size() <= 160 &&
+      data.bgMusicDriveId is string && data.bgMusicDriveId.size() <= 128 &&
+      data.driveFolderId is string && data.driveFolderId.size() <= 128 &&
+      data.customFieldDefs is list && data.customFieldDefs.size() <= 15 &&
+      (data.customFieldDefs.size() == 0 || data.customFieldDefs[0] is map) &&
+      data.defaultPaintings is list && data.defaultPaintings.size() <= 8 &&
+      (data.defaultPaintings.size() == 0 || data.defaultPaintings[0] is map) &&
+      data.updatedBy is string && data.updatedBy == request.auth.uid &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidExhibit(data) {
+      return data.keys().hasAll([
+        'title',
+        'accessionCode',
+        'category',
+        'era',
+        'manufacturer',
+        'description',
+        'thumbnailUrl',
+        'thumbnailDriveId',
+        'glbUrl',
+        'glbDriveId',
+        'glbFileName',
+        'glbFileSize',
+        'proceduralModelKey',
+        'paintings',
+        'customFields',
+        'featured',
+        'orderIndex',
+        'visibility',
+        'ownerUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'title',
+        'accessionCode',
+        'category',
+        'era',
+        'manufacturer',
+        'description',
+        'thumbnailUrl',
+        'thumbnailDriveId',
+        'glbUrl',
+        'glbDriveId',
+        'glbFileName',
+        'glbFileSize',
+        'proceduralModelKey',
+        'paintings',
+        'customFields',
+        'featured',
+        'orderIndex',
+        'visibility',
+        'ownerUid',
+        'createdAt',
+        'updatedAt'
+      ]) &&
+      data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+      data.accessionCode is string && data.accessionCode.size() >= 1 && data.accessionCode.size() <= 48 &&
+      data.category is string && data.category.size() <= 64 &&
+      data.era is string && data.era.size() <= 64 &&
+      data.manufacturer is string && data.manufacturer.size() <= 120 &&
+      data.description is string && data.description.size() <= 4000 &&
+      data.thumbnailUrl is string && data.thumbnailUrl.size() <= 1000 &&
+      data.thumbnailDriveId is string && data.thumbnailDriveId.size() <= 128 &&
+      data.glbUrl is string && data.glbUrl.size() <= 1000 &&
+      data.glbDriveId is string && data.glbDriveId.size() <= 128 &&
+      data.glbFileName is string && data.glbFileName.size() <= 255 &&
+      data.glbFileSize is number && data.glbFileSize >= 0 &&
+      data.proceduralModelKey in ['camera', 'microphone', 'recorder', 'none'] &&
+      data.paintings is list && data.paintings.size() <= 8 &&
+      (data.paintings.size() == 0 || data.paintings[0] is map) &&
+      data.customFields is list && data.customFields.size() <= 15 &&
+      (data.customFields.size() == 0 || data.customFields[0] is map) &&
+      data.featured is bool &&
+      data.orderIndex is number &&
+      data.visibility in ['public', 'draft'] &&
+      data.ownerUid is string && data.ownerUid.size() <= 128 &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'museum';
+      allow list: if false;
+      allow create: if isValidId(settingId) && settingId == 'museum' && isAdmin() && isValidSettings(incoming());
+      allow update: if isValidId(settingId) && settingId == 'museum' && isAdmin() && isValidSettings(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'siteTitle',
+          'siteSubtitle',
+          'logoUrl',
+          'logoDriveId',
+          'primaryColor',
+          'accentColor',
+          'backgroundColor',
+          'themeMode',
+          'bgMusicUrl',
+          'bgMusicTitle',
+          'bgMusicDriveId',
+          'driveFolderId',
+          'customFieldDefs',
+          'defaultPaintings',
+          'updatedBy',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    match /exhibits/{exhibitId} {
+      allow get: if isValidId(exhibitId) && (existing().visibility == 'public' || isAdmin());
+      allow list: if existing().visibility == 'public' || isAdmin();
+      allow create: if isValidId(exhibitId) && isAdmin() && isValidExhibit(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(exhibitId) && isAdmin() && isValidExhibit(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'accessionCode',
+          'category',
+          'era',
+          'manufacturer',
+          'description',
+          'thumbnailUrl',
+          'thumbnailDriveId',
+          'glbUrl',
+          'glbDriveId',
+          'glbFileName',
+          'glbFileSize',
+          'proceduralModelKey',
+          'paintings',
+          'customFields',
+          'featured',
+          'orderIndex',
+          'visibility',
+          'updatedAt'
+        ]);
+      allow delete: if isValidId(exhibitId) && isAdmin();
+    }
+
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && isAdmin();
+      allow list, create, update, delete: if false;
+    }
+  }
+}

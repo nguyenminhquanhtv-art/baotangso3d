@@ -1,0 +1,6 @@
+{
+  "name": "Bảo tàng Thiết bị Cổ HTV",
+  "description": "Bảo tàng 3D trực tuyến lưu giữ các thiết bị phát thanh và truyền hình cổ của Đài Phát thanh và Truyền hình TP. Hồ Chí Minh.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

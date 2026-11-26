@@ -1,0 +1,1833 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { User } from 'firebase/auth';
+import {
+  AudioLines,
+  Database,
+  HardDrive,
+  Image as ImageIcon,
+  KeyRound,
+  Layers,
+  Lock,
+  LogOut,
+  Palette,
+  Plus,
+  RefreshCw,
+  Save,
+  Smartphone,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
+import { DEFAULT_PAINTINGS } from '../data/defaultMuseumData';
+import {
+  DriveApiDisabledError,
+  deleteDriveFile,
+  ensureMuseumFolder,
+  extractDriveFileId,
+  formatBytes,
+  getDriveStorageQuota,
+  listDriveMuseumFiles,
+  uploadFileToDrive,
+} from '../lib/driveService';
+import { googleLogout, googleSignInForDrive } from '../lib/firebase';
+import {
+  deleteExhibitDoc,
+  saveExhibit,
+  saveMuseumSettings,
+  seedDefaultCollectionToCloud,
+} from '../lib/museumStore';
+import {
+  CustomFieldDef,
+  DriveAssetFile,
+  DriveQuotaInfo,
+  GalleryPainting,
+  MuseumExhibit,
+  MuseumSettings,
+} from '../types/museum';
+import { ConfirmModal } from './ConfirmModal';
+
+interface AdminPortalProps {
+  open: boolean;
+  onClose: () => void;
+  settings: MuseumSettings;
+  settingsInCloud: boolean;
+  exhibits: MuseumExhibit[];
+  exhibitsInCloud: boolean;
+  firebaseUser: User | null;
+  driveToken: string | null;
+  onDriveSessionUpdated: (user: User | null, token: string | null) => void;
+}
+
+type AdminTab = 'exhibits' | 'drive' | 'branding' | 'fields' | 'security';
+
+const EMPTY_EXHIBIT = (
+  customFieldDefs: CustomFieldDef[],
+  orderIndex: number,
+  ownerUid: string
+): MuseumExhibit => ({
+  id: `htv-${Date.now().toString(36)}`,
+  title: '',
+  accessionCode: `HTV-${new Date().getFullYear()}-${String(orderIndex).padStart(2, '0')}`,
+  category: 'Truyền hình',
+  era: 'Thập niên 1970',
+  manufacturer: '',
+  description: '',
+  thumbnailUrl: '/src/assets/images/exhibit_broadcast_camera_1795693871804.jpg',
+  thumbnailDriveId: '',
+  glbUrl: '',
+  glbDriveId: '',
+  glbFileName: '',
+  glbFileSize: 0,
+  proceduralModelKey: 'camera',
+  paintings: DEFAULT_PAINTINGS.slice(0, 4),
+  customFields: customFieldDefs.map((d) => ({ key: d.key, label: d.label, value: '' })),
+  featured: false,
+  orderIndex,
+  visibility: 'public',
+  ownerUid,
+});
+
+export const AdminPortal: React.FC<AdminPortalProps> = ({
+  open,
+  onClose,
+  settings,
+  settingsInCloud,
+  exhibits,
+  exhibitsInCloud,
+  firebaseUser,
+  driveToken,
+  onDriveSessionUpdated,
+}) => {
+  const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [requiresClaim, setRequiresClaim] = useState(false);
+  const [usingEnvPasscode, setUsingEnvPasscode] = useState(false);
+  const [passcodeInput, setPasscodeInput] = useState('');
+  const [confirmPasscodeInput, setConfirmPasscodeInput] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<AdminTab>('exhibits');
+  const [statusMessage, setStatusMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+
+  // Google Drive state
+  const [quota, setQuota] = useState<DriveQuotaInfo | null>(null);
+  const [driveFiles, setDriveFiles] = useState<DriveAssetFile[]>([]);
+  const [driveBusy, setDriveBusy] = useState(false);
+  const [driveActivationUrl, setDriveActivationUrl] = useState<string | null>(null);
+
+  // Exhibit form state
+  const [editingExhibit, setEditingExhibit] = useState<MuseumExhibit | null>(null);
+  const [isNewExhibit, setIsNewExhibit] = useState(false);
+  const [uploadPercent, setUploadPercent] = useState<number | null>(null);
+  const [savingExhibit, setSavingExhibit] = useState(false);
+
+  // Branding & Settings draft
+  const [draftSettings, setDraftSettings] = useState<MuseumSettings>(settings);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [newFieldLabel, setNewFieldLabel] = useState('');
+
+  // Change password state
+  const [currentPwd, setCurrentPwd] = useState('');
+  const [newPwd, setNewPwd] = useState('');
+
+  // Confirmation modal state
+  const [confirmState, setConfirmState] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    danger: boolean;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  useEffect(() => {
+    setDraftSettings(settings);
+  }, [settings]);
+
+  const checkAdminStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/status', {
+        headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : {},
+      });
+      if (res.ok) {
+        const data = await res.json();
+        setRequiresClaim(Boolean(data.requiresClaim));
+        setUsingEnvPasscode(Boolean(data.usingEnvPasscode));
+        if (!data.authenticated && adminToken) {
+          setAdminToken(null);
+        }
+      }
+    } catch {
+      // ignore network blip
+    }
+  }, [adminToken]);
+
+  useEffect(() => {
+    if (open) {
+      void checkAdminStatus();
+    }
+  }, [open, checkAdminStatus]);
+
+  const refreshDriveStatus = useCallback(
+    async (token: string, folderIdHint?: string) => {
+      setDriveBusy(true);
+      setDriveActivationUrl(null);
+      try {
+        const q = await getDriveStorageQuota(token);
+        setQuota(q);
+        const folderId = await ensureMuseumFolder(token, folderIdHint || draftSettings.driveFolderId);
+        if (folderId !== draftSettings.driveFolderId) {
+          setDraftSettings((prev) => ({ ...prev, driveFolderId: folderId }));
+        }
+        const files = await listDriveMuseumFiles(token, folderId);
+        setDriveFiles(files);
+      } catch (err) {
+        if (err instanceof DriveApiDisabledError) {
+          setDriveActivationUrl(err.activationUrl);
+        } else {
+          setStatusMessage({
+            type: 'err',
+            text: err instanceof Error ? err.message : 'Không thể kết nối Google Drive.',
+          });
+        }
+      } finally {
+        setDriveBusy(false);
+      }
+    },
+    [draftSettings.driveFolderId]
+  );
+
+  useEffect(() => {
+    if (open && adminToken && driveToken) {
+      void refreshDriveStatus(driveToken);
+    }
+  }, [open, adminToken, driveToken, refreshDriveStatus]);
+
+  if (!open) return null;
+
+  const handlePasswordSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+
+    if (requiresClaim && passcodeInput !== confirmPasscodeInput) {
+      setAuthError('Mật khẩu xác nhận không khớp.');
+      return;
+    }
+
+    setAuthLoading(true);
+    try {
+      const endpoint = requiresClaim ? '/api/admin/claim' : '/api/admin/login';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: passcodeInput }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Xác thực thất bại.');
+        return;
+      }
+      setAdminToken(data.token);
+      setRequiresClaim(false);
+      setPasscodeInput('');
+      setConfirmPasscodeInput('');
+    } catch {
+      setAuthError('Không thể kết nối máy chủ xác thực.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleGoogleOwnerUnlock = async () => {
+    setAuthError(null);
+    setAuthLoading(true);
+    try {
+      const { user, accessToken } = await googleSignInForDrive();
+      onDriveSessionUpdated(user, accessToken);
+      const idToken = await user.getIdToken();
+      const res = await fetch('/api/admin/login-google', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setAuthError(data.error || 'Tài khoản Google không có quyền quản trị.');
+        return;
+      }
+      setAdminToken(data.token);
+      setStatusMessage({
+        type: 'ok',
+        text: `Đã mở khóa Quản trị & kết nối Google Drive bằng tài khoản ${user.email}.`,
+      });
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Đăng nhập Google thất bại.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleGoogleConnect = async () => {
+    setStatusMessage(null);
+    try {
+      const { user, accessToken } = await googleSignInForDrive();
+      onDriveSessionUpdated(user, accessToken);
+      setStatusMessage({ type: 'ok', text: `Đã kết nối Google Drive: ${user.email || 'Thành công'}` });
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Đăng nhập Google thất bại.',
+      });
+    }
+  };
+
+  const handleGoogleDisconnect = async () => {
+    await googleLogout();
+    onDriveSessionUpdated(null, null);
+    setQuota(null);
+    setDriveFiles([]);
+  };
+
+  const ensureDriveReady = async (): Promise<{ token: string; folderId: string } | null> => {
+    if (!driveToken || !firebaseUser) {
+      setStatusMessage({
+        type: 'err',
+        text: 'Vui lòng bấm "Sign in with Google" để cấp quyền lưu trữ Google Drive và Firestore.',
+      });
+      return null;
+    }
+    const folderId = await ensureMuseumFolder(driveToken, draftSettings.driveFolderId);
+    return { token: driveToken, folderId };
+  };
+
+  const handleSeedCloud = async () => {
+    if (!firebaseUser) {
+      setStatusMessage({ type: 'err', text: 'Vui lòng đăng nhập Google trước khi đồng bộ lên đám mây.' });
+      return;
+    }
+    setSavingExhibit(true);
+    try {
+      await seedDefaultCollectionToCloud(firebaseUser.uid);
+      setStatusMessage({ type: 'ok', text: 'Đã khởi tạo dữ liệu mẫu Bảo tàng HTV lên Firestore thành công!' });
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Không thể lưu dữ liệu mẫu.',
+      });
+    } finally {
+      setSavingExhibit(false);
+    }
+  };
+
+  const handleUploadGlbToDrive = async (file: File) => {
+    if (!editingExhibit) return;
+    if (!file.name.toLowerCase().endsWith('.glb')) {
+      setStatusMessage({ type: 'err', text: 'Vui lòng chọn tệp mô hình 3D định dạng .glb (đã nén Draco/Meshopt).' });
+      return;
+    }
+    if (quota && !quota.isUnlimited && file.size > quota.remaining) {
+      setStatusMessage({
+        type: 'err',
+        text: `Tệp ${file.name} (${formatBytes(file.size)}) vượt quá dung lượng còn trống trên Google Drive (${formatBytes(quota.remaining)}).`,
+      });
+      return;
+    }
+    const ready = await ensureDriveReady();
+    if (!ready) return;
+
+    setUploadPercent(1);
+    setStatusMessage(null);
+    try {
+      const uploaded = await uploadFileToDrive(ready.token, file, ready.folderId, 'glb', (p) =>
+        setUploadPercent(p)
+      );
+      setEditingExhibit((prev) =>
+        prev
+          ? {
+              ...prev,
+              glbUrl: uploaded.proxyUrl,
+              glbDriveId: uploaded.fileId,
+              glbFileName: uploaded.name,
+              glbFileSize: uploaded.size,
+              proceduralModelKey: 'none',
+            }
+          : null
+      );
+      setStatusMessage({
+        type: 'ok',
+        text: `Đã tải ${uploaded.name} (${formatBytes(uploaded.size)}) lên Google Drive và bật chia sẻ công khai.`,
+      });
+      await refreshDriveStatus(ready.token, ready.folderId);
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Tải lên tệp .glb thất bại.',
+      });
+    } finally {
+      setUploadPercent(null);
+    }
+  };
+
+  const handleUploadImageToDrive = async (
+    file: File,
+    onDone: (url: string, fileId: string) => void
+  ) => {
+    const ready = await ensureDriveReady();
+    if (!ready) return;
+    setUploadPercent(1);
+    try {
+      const uploaded = await uploadFileToDrive(ready.token, file, ready.folderId, 'image', (p) =>
+        setUploadPercent(p)
+      );
+      onDone(uploaded.proxyUrl, uploaded.fileId);
+      setStatusMessage({ type: 'ok', text: `Đã tải ảnh ${uploaded.name} lên Google Drive.` });
+      await refreshDriveStatus(ready.token, ready.folderId);
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Tải ảnh thất bại.',
+      });
+    } finally {
+      setUploadPercent(null);
+    }
+  };
+
+  const handleUploadMusicToDrive = async (file: File) => {
+    const ready = await ensureDriveReady();
+    if (!ready) return;
+    setUploadPercent(1);
+    try {
+      const uploaded = await uploadFileToDrive(ready.token, file, ready.folderId, 'audio', (p) =>
+        setUploadPercent(p)
+      );
+      setDraftSettings((prev) => ({
+        ...prev,
+        bgMusicUrl: uploaded.proxyUrl,
+        bgMusicDriveId: uploaded.fileId,
+        bgMusicTitle: prev.bgMusicTitle || file.name.replace(/\.[^.]+$/, ''),
+      }));
+      setStatusMessage({ type: 'ok', text: `Đã tải nhạc nền ${uploaded.name} lên Google Drive.` });
+      await refreshDriveStatus(ready.token, ready.folderId);
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Tải nhạc nền thất bại.',
+      });
+    } finally {
+      setUploadPercent(null);
+    }
+  };
+
+  const handleSaveExhibit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingExhibit || !firebaseUser) {
+      setStatusMessage({ type: 'err', text: 'Vui lòng kết nối Google trước khi lưu thiết bị.' });
+      return;
+    }
+    if (!editingExhibit.title.trim()) {
+      setStatusMessage({ type: 'err', text: 'Vui lòng nhập tên thiết bị.' });
+      return;
+    }
+
+    // Normalize Drive ID link if admin pasted a raw Google Drive URL
+    let finalGlbUrl = editingExhibit.glbUrl.trim();
+    let finalGlbId = editingExhibit.glbDriveId.trim();
+    if (finalGlbUrl.includes('drive.google.com')) {
+      const extracted = extractDriveFileId(finalGlbUrl);
+      if (extracted) {
+        finalGlbId = extracted;
+        finalGlbUrl = `/api/drive-media/${extracted}?kind=glb`;
+      }
+    }
+
+    setSavingExhibit(true);
+    setStatusMessage(null);
+    try {
+      if (!settingsInCloud) {
+        await saveMuseumSettings(draftSettings, firebaseUser.uid);
+      }
+      await saveExhibit(
+        {
+          ...editingExhibit,
+          glbUrl: finalGlbUrl,
+          glbDriveId: finalGlbId,
+        },
+        firebaseUser.uid,
+        isNewExhibit
+      );
+      setEditingExhibit(null);
+      setStatusMessage({ type: 'ok', text: 'Đã lưu hiện vật vào Bảo tàng trực tuyến thành công!' });
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Lưu thiết bị thất bại.',
+      });
+    } finally {
+      setSavingExhibit(false);
+    }
+  };
+
+  const requestDeleteExhibit = (exhibit: MuseumExhibit) => {
+    setConfirmState({
+      open: true,
+      title: 'Xóa thiết bị khỏi Bảo tàng',
+      message: `Bạn có chắc chắn muốn xóa thiết bị "${exhibit.title}" (${exhibit.accessionCode})? ${
+        exhibit.glbDriveId ? 'Mô hình 3D liên kết trên Google Drive cũng có thể được dọn dẹp nếu có quyền.' : ''
+      }`,
+      danger: true,
+      onConfirm: async () => {
+        if (!firebaseUser) return;
+        await deleteExhibitDoc(exhibit.id);
+        if (driveToken && exhibit.glbDriveId) {
+          try {
+            await deleteDriveFile(driveToken, exhibit.glbDriveId);
+            await refreshDriveStatus(driveToken);
+          } catch {
+            // Firestore doc already deleted
+          }
+        }
+        setStatusMessage({ type: 'ok', text: `Đã xóa thiết bị "${exhibit.title}".` });
+      },
+    });
+  };
+
+  const requestDeleteDriveFile = (file: DriveAssetFile) => {
+    setConfirmState({
+      open: true,
+      title: 'Xóa tệp trên Google Drive',
+      message: `Xóa vĩnh viễn tệp "${file.name}" (${formatBytes(file.size)}) khỏi thư mục HTV_Museum_Assets trên Google Drive?`,
+      danger: true,
+      onConfirm: async () => {
+        if (!driveToken) return;
+        await deleteDriveFile(driveToken, file.id);
+        await refreshDriveStatus(driveToken);
+        setStatusMessage({ type: 'ok', text: `Đã xóa tệp "${file.name}" trên Google Drive.` });
+      },
+    });
+  };
+
+  const handleSaveSettings = async () => {
+    if (!firebaseUser) {
+      setStatusMessage({ type: 'err', text: 'Vui lòng đăng nhập Google để lưu cấu hình.' });
+      return;
+    }
+    setSavingSettings(true);
+    setStatusMessage(null);
+    try {
+      await saveMuseumSettings(draftSettings, firebaseUser.uid);
+      setStatusMessage({
+        type: 'ok',
+        text: 'Đã cập nhật giao diện, logo, màu sắc, nhạc nền và trường dữ liệu lên toàn hệ thống!',
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Không thể lưu cấu hình.',
+      });
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
+  const handleAddCustomFieldDef = () => {
+    const label = newFieldLabel.trim();
+    if (!label) return;
+    if (draftSettings.customFieldDefs.length >= 15) {
+      setStatusMessage({ type: 'err', text: 'Tối đa 15 trường dữ liệu tùy chỉnh.' });
+      return;
+    }
+    const key =
+      label
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_|_$/g, '') || `field_${Date.now()}`;
+
+    if (draftSettings.customFieldDefs.some((d) => d.key === key)) {
+      setStatusMessage({ type: 'err', text: 'Trường dữ liệu này đã tồn tại.' });
+      return;
+    }
+    setDraftSettings((prev) => ({
+      ...prev,
+      customFieldDefs: [...prev.customFieldDefs, { key, label }],
+    }));
+    setNewFieldLabel('');
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminToken) return;
+    setStatusMessage(null);
+    try {
+      const res = await fetch('/api/admin/change-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ currentPasscode: currentPwd, newPasscode: newPwd }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatusMessage({ type: 'err', text: data.error || 'Đổi mật khẩu thất bại.' });
+        return;
+      }
+      setCurrentPwd('');
+      setNewPwd('');
+      setStatusMessage({ type: 'ok', text: 'Đã cập nhật mật khẩu quản trị thành công.' });
+    } catch {
+      setStatusMessage({ type: 'err', text: 'Lỗi kết nối máy chủ.' });
+    }
+  };
+
+  const handleExecuteConfirm = async () => {
+    if (!confirmState) return;
+    setConfirmBusy(true);
+    try {
+      await confirmState.onConfirm();
+      setConfirmState(null);
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Thao tác thất bại.',
+      });
+      setConfirmState(null);
+    } finally {
+      setConfirmBusy(false);
+    }
+  };
+
+  const quotaPct =
+    quota && !quota.isUnlimited && quota.limit > 0
+      ? Math.min(100, Math.round((quota.usage / quota.limit) * 100))
+      : 0;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-3 sm:p-6"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Trang Quản trị Bảo tàng HTV"
+    >
+      <div className="museum-gloss-surface flex max-h-[92vh] w-full max-w-6xl flex-col overflow-hidden rounded-2xl border border-amber-500/30 text-stone-100">
+        {/* Modal Header */}
+        <div className="flex items-center justify-between gap-4 border-b border-amber-500/20 px-6 py-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg border border-amber-500/35 bg-amber-950/50 text-amber-300">
+              <Lock className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="font-editorial text-2xl font-semibold text-amber-100">
+                Quản trị Bảo tàng Thiết bị Cổ HTV
+              </h2>
+              <p className="text-xs text-stone-400">
+                Quản lý mô hình .glb trên Google Drive · Thiết bị · Giao diện & Nhạc nền
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-2 text-stone-400 transition-colors hover:bg-white/10 hover:text-white"
+            aria-label="Đóng quản trị"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        {/* Password Lock Screen */}
+        {!adminToken ? (
+          <div className="flex flex-1 items-center justify-center p-6 sm:p-10">
+            <form
+              onSubmit={handlePasswordSubmit}
+              className="w-full max-w-md rounded-xl border border-amber-500/25 bg-[#1a1512] p-7 shadow-2xl"
+            >
+              <div className="flex items-center gap-2.5 text-amber-300">
+                <KeyRound className="h-5 w-5" />
+                <span className="text-xs font-semibold uppercase tracking-widest">
+                  {requiresClaim ? 'Thiết lập lần đầu' : 'Xác thực Quản trị viên'}
+                </span>
+              </div>
+
+              <h3 className="font-editorial mt-2 text-3xl font-semibold text-amber-50">
+                {requiresClaim ? 'Tạo mật khẩu quản trị' : 'Mở khóa trang Quản trị'}
+              </h3>
+              <p className="mt-2 text-xs leading-relaxed text-stone-400">
+                {requiresClaim
+                  ? 'Hệ thống chưa có mật khẩu mặc định. Hãy tự nhập mật khẩu bạn muốn đặt (tối thiểu 6 ký tự), hoặc bấm mở khóa trực tiếp bằng tài khoản Google chủ sở hữu bên dưới.'
+                  : 'Nhập mật khẩu quản trị bạn đã đặt (hoặc biến ADMIN_PASSCODE trong Secrets), hoặc mở khóa nhanh bằng tài khoản Google chủ sở hữu.'}
+              </p>
+
+              <div className="mt-5 space-y-4">
+                <div>
+                  <label className="block text-xs font-medium text-stone-300">Mật khẩu quản trị</label>
+                  <input
+                    type="password"
+                    required
+                    minLength={6}
+                    value={passcodeInput}
+                    onChange={(e) => setPasscodeInput(e.target.value)}
+                    placeholder="Nhập mật khẩu (tối thiểu 6 ký tự)"
+                    className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-500"
+                  />
+                </div>
+
+                {requiresClaim && (
+                  <div>
+                    <label className="block text-xs font-medium text-stone-300">Xác nhận mật khẩu</label>
+                    <input
+                      type="password"
+                      required
+                      minLength={6}
+                      value={confirmPasscodeInput}
+                      onChange={(e) => setConfirmPasscodeInput(e.target.value)}
+                      placeholder="Nhập lại mật khẩu"
+                      className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-500"
+                    />
+                  </div>
+                )}
+
+                {authError && (
+                  <p className="rounded-lg border border-red-500/40 bg-red-950/60 px-3 py-2 text-xs text-red-200">
+                    {authError}
+                  </p>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={authLoading}
+                  className="museum-gold-sheen w-full rounded-lg px-4 py-2.5 text-sm font-semibold text-stone-950 transition-opacity disabled:opacity-60"
+                >
+                  {authLoading
+                    ? 'Đang xác thực...'
+                    : requiresClaim
+                    ? 'Thiết lập mật khẩu & Mở khóa'
+                    : 'Mở khóa bằng mật khẩu'}
+                </button>
+
+                <div className="relative flex items-center py-1">
+                  <div className="flex-grow border-t border-stone-800" />
+                  <span className="mx-3 shrink text-[11px] text-stone-500">hoặc</span>
+                  <div className="flex-grow border-t border-stone-800" />
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleGoogleOwnerUnlock}
+                  disabled={authLoading}
+                  className="gsi-material-button w-full"
+                >
+                  <div className="gsi-material-button-state"></div>
+                  <div className="gsi-material-button-content-wrapper">
+                    <div className="gsi-material-button-icon">
+                      <svg
+                        version="1.1"
+                        xmlns="http://www.w3.org/2000/svg"
+                        viewBox="0 0 48 48"
+                        style={{ display: 'block' }}
+                      >
+                        <path
+                          fill="#EA4335"
+                          d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                        ></path>
+                        <path
+                          fill="#4285F4"
+                          d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                        ></path>
+                        <path
+                          fill="#FBBC05"
+                          d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                        ></path>
+                        <path
+                          fill="#34A853"
+                          d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                        ></path>
+                        <path fill="none" d="M0 0h48v48H0z"></path>
+                      </svg>
+                    </div>
+                    <span className="gsi-material-button-contents">
+                      Mở khóa bằng Google Chủ sở hữu
+                    </span>
+                  </div>
+                </button>
+              </div>
+            </form>
+          </div>
+        ) : (
+          <div className="flex flex-1 flex-col overflow-hidden">
+            {/* Google Drive & Cloud Connection Bar */}
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800 bg-[#181411] px-6 py-3">
+              <div className="flex flex-wrap items-center gap-3">
+                {firebaseUser && driveToken ? (
+                  <>
+                    <span className="text-xs text-stone-300">
+                      Tài khoản Google Drive:{' '}
+                      <strong className="text-amber-200">{firebaseUser.email}</strong>
+                    </span>
+                    {quota && !quota.isUnlimited && (
+                      <span className="font-tabular text-xs text-stone-400">
+                        · Còn trống <strong className="text-emerald-300">{formatBytes(quota.remaining)}</strong> /{' '}
+                        {formatBytes(quota.limit)}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleGoogleDisconnect}
+                      className="flex items-center gap-1 rounded-md border border-stone-700 px-2.5 py-1 text-xs text-stone-300 hover:bg-stone-800"
+                    >
+                      <LogOut className="h-3.5 w-3.5" />
+                      <span>Đăng xuất Google</span>
+                    </button>
+                  </>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={handleGoogleConnect}
+                      className="gsi-material-button"
+                    >
+                      <div className="gsi-material-button-state"></div>
+                      <div className="gsi-material-button-content-wrapper">
+                        <div className="gsi-material-button-icon">
+                          <svg
+                            version="1.1"
+                            xmlns="http://www.w3.org/2000/svg"
+                            viewBox="0 0 48 48"
+                            style={{ display: 'block' }}
+                          >
+                            <path
+                              fill="#EA4335"
+                              d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                            ></path>
+                            <path
+                              fill="#4285F4"
+                              d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+                            ></path>
+                            <path
+                              fill="#FBBC05"
+                              d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+                            ></path>
+                            <path
+                              fill="#34A853"
+                              d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                            ></path>
+                            <path fill="none" d="M0 0h48v48H0z"></path>
+                          </svg>
+                        </div>
+                        <span className="gsi-material-button-contents">Sign in with Google</span>
+                      </div>
+                    </button>
+                    <span className="text-xs text-stone-400">
+                      Kết nối Google Drive để tải lên mô hình .glb, kiểm tra dung lượng & lưu lên đám mây
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {firebaseUser && (!settingsInCloud || !exhibitsInCloud) && (
+                <button
+                  type="button"
+                  onClick={handleSeedCloud}
+                  disabled={savingExhibit}
+                  className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/60 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-900/70"
+                >
+                  <Database className="h-3.5 w-3.5" />
+                  <span>Đồng bộ bộ mẫu lên Đám mây</span>
+                </button>
+              )}
+            </div>
+
+            {/* Navigation Tabs */}
+            <div className="flex flex-wrap gap-1 border-b border-stone-800 bg-[#14110e] px-6 pt-2">
+              {(
+                [
+                  { id: 'exhibits', label: 'Thiết bị & Mô hình 3D', icon: Layers },
+                  { id: 'drive', label: 'Dung lượng Google Drive', icon: HardDrive },
+                  { id: 'branding', label: 'Giao diện, Logo & Nhạc nền', icon: Palette },
+                  { id: 'fields', label: 'Thêm trường dữ liệu', icon: Plus },
+                  { id: 'security', label: 'Mật khẩu & Truy cập Di động', icon: Smartphone },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`flex items-center gap-2 border-b-2 px-4 py-2.5 text-xs font-semibold transition-colors whitespace-nowrap ${
+                      active
+                        ? 'border-amber-400 text-amber-200'
+                        : 'border-transparent text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Google Drive API Activation Banner */}
+            {driveActivationUrl && (
+              <div className="mx-6 mt-4 rounded-xl border border-amber-500/40 bg-amber-950/50 p-4 text-xs text-amber-100">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <p className="font-semibold text-amber-200">
+                      Cần bật Google Drive API cho dự án Google Cloud (chỉ làm 1 lần)
+                    </p>
+                    <p className="text-stone-300">
+                      Bấm nút bên phải để mở trang Google Cloud Console và nhấn <strong>Enable (Bật)</strong> cho Google Drive API, sau đó đợi khoảng 30 giây rồi bấm <strong>Kiểm tra lại</strong>.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a
+                      href={driveActivationUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="museum-gold-sheen rounded-lg px-3.5 py-2 text-xs font-semibold text-stone-950 whitespace-nowrap"
+                    >
+                      Bật Google Drive API
+                    </a>
+                    {driveToken && (
+                      <button
+                        type="button"
+                        onClick={() => void refreshDriveStatus(driveToken)}
+                        disabled={driveBusy}
+                        className="rounded-lg border border-amber-500/40 bg-black/40 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-black/60 whitespace-nowrap"
+                      >
+                        {driveBusy ? 'Đang kiểm tra...' : 'Kiểm tra lại'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* Status Banner */}
+            {statusMessage && (
+              <div
+                className={`mx-6 mt-4 flex items-center justify-between rounded-lg border px-4 py-2.5 text-xs ${
+                  statusMessage.type === 'ok'
+                    ? 'border-emerald-500/40 bg-emerald-950/50 text-emerald-200'
+                    : 'border-red-500/40 bg-red-950/60 text-red-200'
+                }`}
+              >
+                <span>{statusMessage.text}</span>
+                <button
+                  type="button"
+                  onClick={() => setStatusMessage(null)}
+                  className="ml-4 text-current opacity-70 hover:opacity-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            {/* Main Scrollable Content */}
+            <div className="flex-1 overflow-y-auto p-6">
+              {/* TAB 1: EXHIBITS */}
+              {activeTab === 'exhibits' && !editingExhibit && (
+                <div className="space-y-5">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <h3 className="font-editorial text-2xl font-semibold text-amber-100">
+                        Danh sách thiết bị trưng bày ({exhibits.length})
+                      </h3>
+                      <p className="text-xs text-stone-400">
+                        Thêm thiết bị mới, tải lên file .glb nén và tùy chỉnh tranh treo xung quanh trong không gian 3D.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsNewExhibit(true);
+                        setEditingExhibit(
+                          EMPTY_EXHIBIT(
+                            draftSettings.customFieldDefs,
+                            exhibits.length + 1,
+                            firebaseUser?.uid || 'admin'
+                          )
+                        );
+                      }}
+                      className="museum-gold-sheen flex items-center gap-2 rounded-lg px-4 py-2.5 text-xs font-semibold text-stone-950 whitespace-nowrap"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Thêm thiết bị mới</span>
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+                    {exhibits.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex flex-col overflow-hidden rounded-xl border border-stone-800 bg-[#1a1613]"
+                      >
+                        <div className="relative aspect-[4/3] w-full overflow-hidden bg-stone-900">
+                          <img
+                            src={item.thumbnailUrl}
+                            alt={item.title}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        </div>
+                        <div className="flex flex-1 flex-col p-4">
+                          <p className="font-tabular text-[11px] text-amber-400">
+                            {item.accessionCode} · {item.category}
+                          </p>
+                          <h4 className="font-editorial mt-1 text-xl font-semibold text-stone-100">
+                            {item.title}
+                          </h4>
+                          <p className="mt-1 line-clamp-2 text-xs text-stone-400">{item.description}</p>
+                          <p className="mt-2 font-tabular text-[11px] text-stone-500">
+                            {item.glbFileName
+                              ? `GLB: ${item.glbFileName} (${formatBytes(item.glbFileSize)})`
+                              : item.glbUrl
+                              ? 'GLB: Liên kết ngoài'
+                              : `Mô hình 3D mẫu (${item.proceduralModelKey})`}
+                          </p>
+
+                          <div className="mt-4 flex items-center gap-2 pt-2 border-t border-stone-800">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setIsNewExhibit(false);
+                                // Merge any newly added global custom fields
+                                const existingMap = new Map(item.customFields.map((c) => [c.key, c.value]));
+                                const mergedFields = draftSettings.customFieldDefs.map((def) => ({
+                                  key: def.key,
+                                  label: def.label,
+                                  value: existingMap.get(def.key) || '',
+                                }));
+                                setEditingExhibit({ ...item, customFields: mergedFields });
+                              }}
+                              className="flex-1 rounded-lg border border-amber-500/30 bg-amber-950/40 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-900/60"
+                            >
+                              Chỉnh sửa
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => requestDeleteExhibit(item)}
+                              className="rounded-lg border border-red-500/30 bg-red-950/40 p-1.5 text-red-300 hover:bg-red-900/60"
+                              aria-label={`Xóa ${item.title}`}
+                            >
+                              <Trash2 className="h-4 w-4" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* EXHIBIT EDITOR FORM */}
+              {activeTab === 'exhibits' && editingExhibit && (
+                <form onSubmit={handleSaveExhibit} className="space-y-6">
+                  <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+                    <h3 className="font-editorial text-2xl font-semibold text-amber-100">
+                      {isNewExhibit ? 'Thêm thiết bị mới vào Bảo tàng' : `Chỉnh sửa: ${editingExhibit.title}`}
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={() => setEditingExhibit(null)}
+                      className="rounded-lg border border-stone-700 px-3 py-1.5 text-xs text-stone-300 hover:bg-stone-800"
+                    >
+                      Quay lại danh sách
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">Tên thiết bị *</label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={140}
+                        value={editingExhibit.title}
+                        onChange={(e) => setEditingExhibit({ ...editingExhibit, title: e.target.value })}
+                        placeholder="Ví dụ: Máy quay Truyền hình Sony BVP-300"
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">Mã hiện vật *</label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={48}
+                        value={editingExhibit.accessionCode}
+                        onChange={(e) =>
+                          setEditingExhibit({ ...editingExhibit, accessionCode: e.target.value })
+                        }
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 font-tabular text-sm text-white outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">Danh mục</label>
+                      <select
+                        value={editingExhibit.category}
+                        onChange={(e) => setEditingExhibit({ ...editingExhibit, category: e.target.value })}
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
+                      >
+                        <option value="Truyền hình">Truyền hình</option>
+                        <option value="Phát thanh">Phát thanh</option>
+                        <option value="Ghi âm & Băng từ">Ghi âm & Băng từ</option>
+                        <option value="Truyền dẫn">Truyền dẫn</option>
+                        <option value="Khác">Khác</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">Niên đại / Thời kỳ</label>
+                      <input
+                        type="text"
+                        maxLength={64}
+                        value={editingExhibit.era}
+                        onChange={(e) => setEditingExhibit({ ...editingExhibit, era: e.target.value })}
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">Hãng chế tạo</label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={editingExhibit.manufacturer}
+                        onChange={(e) =>
+                          setEditingExhibit({ ...editingExhibit, manufacturer: e.target.value })
+                        }
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">Thứ tự hiển thị</label>
+                      <input
+                        type="number"
+                        value={editingExhibit.orderIndex}
+                        onChange={(e) =>
+                          setEditingExhibit({ ...editingExhibit, orderIndex: Number(e.target.value) || 0 })
+                        }
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 font-tabular text-sm text-white outline-none focus:border-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-medium text-stone-300">Mô tả lịch sử & thông số</label>
+                    <textarea
+                      rows={3}
+                      maxLength={4000}
+                      value={editingExhibit.description}
+                      onChange={(e) => setEditingExhibit({ ...editingExhibit, description: e.target.value })}
+                      className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  {/* GLB 3D Model Upload to Google Drive */}
+                  <div className="rounded-xl border border-amber-500/25 bg-black/30 p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-semibold text-amber-200">
+                          Mô hình 3D (.GLB đã nén Draco / Meshopt) trên Google Drive
+                        </h4>
+                        <p className="text-xs text-stone-400">
+                          Tệp tải lên sẽ được lưu vào thư mục HTV_Museum_Assets trên Google Drive và bật quyền xem công khai để điện thoại khách tham quan mở được ngay cả khi bạn tắt máy tính.
+                        </p>
+                      </div>
+                      <label className="museum-gold-sheen flex cursor-pointer items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold text-stone-950 whitespace-nowrap">
+                        <Upload className="h-4 w-4" />
+                        <span>Tải file .GLB lên Google Drive</span>
+                        <input
+                          type="file"
+                          accept=".glb,model/gltf-binary"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) void handleUploadGlbToDrive(f);
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {uploadPercent !== null && (
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-xs text-amber-200">
+                          <span>Đang tải tệp lên Google Drive...</span>
+                          <span className="font-tabular">{uploadPercent}%</span>
+                        </div>
+                        <div className="h-2 w-full overflow-hidden rounded-full bg-stone-800">
+                          <div
+                            className="museum-gold-sheen h-full transition-all"
+                            style={{ width: `${uploadPercent}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <div>
+                        <label className="block text-xs text-stone-400">
+                          Đường dẫn / Link Google Drive (.glb)
+                        </label>
+                        <input
+                          type="text"
+                          value={editingExhibit.glbUrl}
+                          onChange={(e) => setEditingExhibit({ ...editingExhibit, glbUrl: e.target.value })}
+                          placeholder="Tự động điền sau khi tải lên hoặc dán link Google Drive"
+                          className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 font-tabular text-xs text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs text-stone-400">
+                          Mô hình 3D dự phòng (nếu chưa tải .glb)
+                        </label>
+                        <select
+                          value={editingExhibit.proceduralModelKey}
+                          onChange={(e) =>
+                            setEditingExhibit({
+                              ...editingExhibit,
+                              proceduralModelKey: e.target.value as MuseumExhibit['proceduralModelKey'],
+                            })
+                          }
+                          className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        >
+                          <option value="camera">Máy quay Studio Cổ điển</option>
+                          <option value="microphone">Micro Ribbon Phát thanh</option>
+                          <option value="recorder">Đầu Ghi Băng Từ</option>
+                          <option value="none">Chỉ dùng file .GLB tải lên</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Thumbnail Upload */}
+                  <div className="rounded-xl border border-stone-800 bg-black/25 p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-sm font-semibold text-stone-200">Ảnh Thumbnail trang chủ</h4>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-800">
+                        <ImageIcon className="h-3.5 w-3.5" />
+                        <span>Tải ảnh lên Google Drive</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) {
+                              void handleUploadImageToDrive(f, (url, fileId) =>
+                                setEditingExhibit((prev) =>
+                                  prev ? { ...prev, thumbnailUrl: url, thumbnailDriveId: fileId } : null
+                                )
+                              );
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <input
+                      type="text"
+                      value={editingExhibit.thumbnailUrl}
+                      onChange={(e) =>
+                        setEditingExhibit({ ...editingExhibit, thumbnailUrl: e.target.value })
+                      }
+                      placeholder="URL ảnh thumbnail"
+                      className="w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  {/* Custom Fields ("Thêm trường") */}
+                  {editingExhibit.customFields.length > 0 && (
+                    <div className="rounded-xl border border-stone-800 bg-black/25 p-5 space-y-3">
+                      <h4 className="text-sm font-semibold text-stone-200">Các trường thông tin bổ sung</h4>
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                        {editingExhibit.customFields.map((cf, idx) => (
+                          <div key={cf.key}>
+                            <label className="block text-xs text-stone-400">{cf.label}</label>
+                            <input
+                              type="text"
+                              maxLength={300}
+                              value={cf.value}
+                              onChange={(e) => {
+                                const next = [...editingExhibit.customFields];
+                                next[idx] = { ...cf, value: e.target.value };
+                                setEditingExhibit({ ...editingExhibit, customFields: next });
+                              }}
+                              className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Surrounding 3D Gallery Paintings */}
+                  <div className="rounded-xl border border-stone-800 bg-black/25 p-5 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-sm font-semibold text-stone-200">
+                        Tranh treo xung quanh vật thể trong phòng 3D ({editingExhibit.paintings.length}/8)
+                      </h4>
+                      {editingExhibit.paintings.length < 8 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingExhibit({
+                              ...editingExhibit,
+                              paintings: [
+                                ...editingExhibit.paintings,
+                                {
+                                  title: 'Tư liệu tranh mới',
+                                  caption: '',
+                                  imageUrl: DEFAULT_PAINTINGS[0].imageUrl,
+                                  driveFileId: '',
+                                },
+                              ],
+                            })
+                          }
+                          className="flex items-center gap-1 rounded-lg border border-amber-500/30 px-2.5 py-1 text-xs text-amber-200 hover:bg-amber-950/50"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Thêm tranh</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="space-y-3">
+                      {editingExhibit.paintings.map((p: GalleryPainting, idx: number) => (
+                        <div
+                          key={idx}
+                          className="grid grid-cols-1 gap-2 rounded-lg border border-stone-800 bg-black/40 p-3 md:grid-cols-3"
+                        >
+                          <input
+                            type="text"
+                            value={p.title}
+                            onChange={(e) => {
+                              const next = [...editingExhibit.paintings];
+                              next[idx] = { ...p, title: e.target.value };
+                              setEditingExhibit({ ...editingExhibit, paintings: next });
+                            }}
+                            placeholder="Tiêu đề bức tranh"
+                            className="rounded border border-stone-700 bg-black/50 px-2.5 py-1.5 text-xs text-white"
+                          />
+                          <input
+                            type="text"
+                            value={p.imageUrl}
+                            onChange={(e) => {
+                              const next = [...editingExhibit.paintings];
+                              next[idx] = { ...p, imageUrl: e.target.value };
+                              setEditingExhibit({ ...editingExhibit, paintings: next });
+                            }}
+                            placeholder="Đường dẫn ảnh tranh"
+                            className="rounded border border-stone-700 bg-black/50 px-2.5 py-1.5 text-xs text-white"
+                          />
+                          <div className="flex items-center gap-2">
+                            <label className="flex-1 cursor-pointer rounded border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-center text-xs text-stone-200 hover:bg-stone-800">
+                              <span>Tải ảnh lên Drive</span>
+                              <input
+                                type="file"
+                                accept="image/*"
+                                className="hidden"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  if (f) {
+                                    void handleUploadImageToDrive(f, (url, fileId) =>
+                                      setEditingExhibit((prev) => {
+                                        if (!prev) return null;
+                                        const next = [...prev.paintings];
+                                        next[idx] = { ...next[idx], imageUrl: url, driveFileId: fileId };
+                                        return { ...prev, paintings: next };
+                                      })
+                                    );
+                                  }
+                                }}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const next = editingExhibit.paintings.filter((_, i) => i !== idx);
+                                setEditingExhibit({ ...editingExhibit, paintings: next });
+                              }}
+                              className="rounded border border-red-500/30 p-1.5 text-red-300 hover:bg-red-950/60"
+                              aria-label="Xóa tranh"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-end gap-3 pt-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingExhibit(null)}
+                      className="rounded-lg border border-stone-700 px-4 py-2 text-xs font-medium text-stone-300 hover:bg-stone-800"
+                    >
+                      Hủy
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingExhibit}
+                      className="museum-gold-sheen flex items-center gap-2 rounded-lg px-5 py-2 text-xs font-semibold text-stone-950 disabled:opacity-60"
+                    >
+                      <Save className="h-4 w-4" />
+                      <span>{savingExhibit ? 'Đang lưu...' : 'Lưu thiết bị lên Đám mây'}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* TAB 2: GOOGLE DRIVE QUOTA */}
+              {activeTab === 'drive' && (
+                <div className="space-y-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="font-editorial text-2xl font-semibold text-amber-100">
+                        Dung lượng Google Drive dùng để lưu trữ .GLB
+                      </h3>
+                      <p className="text-xs text-stone-400">
+                        Mô hình 3D tải lên nằm trực tiếp trên Google Drive nên không tốn dung lượng máy chủ và truy cập được 24/7 khi tắt PC.
+                      </p>
+                    </div>
+                    {driveToken && (
+                      <button
+                        type="button"
+                        onClick={() => void refreshDriveStatus(driveToken)}
+                        disabled={driveBusy}
+                        className="flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-xs text-stone-200 hover:bg-stone-800"
+                      >
+                        <RefreshCw className={`h-3.5 w-3.5 ${driveBusy ? 'animate-spin' : ''}`} />
+                        <span>Làm mới</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {!driveToken ? (
+                    <div className="rounded-xl border border-amber-500/25 bg-black/30 p-8 text-center">
+                      <p className="text-sm text-stone-300">
+                        Hãy bấm <strong>Sign in with Google</strong> ở thanh phía trên để xem dung lượng còn lại của Google Drive.
+                      </p>
+                    </div>
+                  ) : quota ? (
+                    <>
+                      <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                        <div className="rounded-xl border border-stone-800 bg-[#1a1613] p-5">
+                          <p className="text-xs text-stone-400">Dung lượng còn lại để upload .GLB</p>
+                          <p className="font-tabular mt-2 text-3xl font-semibold text-emerald-300">
+                            {quota.isUnlimited ? 'Không giới hạn' : formatBytes(quota.remaining)}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-stone-800 bg-[#1a1613] p-5">
+                          <p className="text-xs text-stone-400">Đã sử dụng trên Google Drive</p>
+                          <p className="font-tabular mt-2 text-3xl font-semibold text-amber-200">
+                            {formatBytes(quota.usage)}
+                          </p>
+                        </div>
+                        <div className="rounded-xl border border-stone-800 bg-[#1a1613] p-5">
+                          <p className="text-xs text-stone-400">Tổng hạn mức tài khoản</p>
+                          <p className="font-tabular mt-2 text-3xl font-semibold text-stone-200">
+                            {quota.isUnlimited ? 'Workspace Unlimited' : formatBytes(quota.limit)}
+                          </p>
+                        </div>
+                      </div>
+
+                      {!quota.isUnlimited && (
+                        <div className="rounded-xl border border-stone-800 bg-[#1a1613] p-4">
+                          <div className="flex justify-between text-xs text-stone-300">
+                            <span>Mức sử dụng bộ nhớ Google Drive</span>
+                            <span className="font-tabular">{quotaPct}%</span>
+                          </div>
+                          <div className="mt-2 h-2.5 w-full overflow-hidden rounded-full bg-stone-800">
+                            <div
+                              className="museum-gold-sheen h-full transition-all"
+                              style={{ width: `${quotaPct}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      <div>
+                        <h4 className="mb-3 text-sm font-semibold text-stone-200">
+                          Tệp đã lưu trong thư mục HTV_Museum_Assets ({driveFiles.length})
+                        </h4>
+                        {driveFiles.length === 0 ? (
+                          <p className="rounded-xl border border-stone-800 bg-black/25 p-6 text-center text-xs text-stone-400">
+                            Chưa có tệp nào được tải lên thư mục HTV_Museum_Assets.
+                          </p>
+                        ) : (
+                          <div className="overflow-x-auto rounded-xl border border-stone-800">
+                            <table className="w-full text-left text-xs">
+                              <thead className="border-b border-stone-800 bg-black/40 text-stone-400">
+                                <tr>
+                                  <th className="px-4 py-3 font-medium">Tên tệp</th>
+                                  <th className="px-4 py-3 font-medium">Loại</th>
+                                  <th className="px-4 py-3 font-medium">Dung lượng</th>
+                                  <th className="px-4 py-3 text-right font-medium">Thao tác</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-stone-800/70">
+                                {driveFiles.map((f) => (
+                                  <tr key={f.id} className="hover:bg-white/[0.02]">
+                                    <td className="px-4 py-3 font-medium text-stone-100">{f.name}</td>
+                                    <td className="px-4 py-3 text-stone-400">{f.mimeType}</td>
+                                    <td className="px-4 py-3 font-tabular text-amber-200">
+                                      {formatBytes(f.size)}
+                                    </td>
+                                    <td className="px-4 py-3 text-right">
+                                      <button
+                                        type="button"
+                                        onClick={() => requestDeleteDriveFile(f)}
+                                        className="inline-flex items-center gap-1 rounded border border-red-500/30 px-2.5 py-1 text-red-300 hover:bg-red-950/60"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" />
+                                        <span>Xóa</span>
+                                      </button>
+                                    </td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        )}
+                      </div>
+                    </>
+                  ) : null}
+                </div>
+              )}
+
+              {/* TAB 3: BRANDING, COLORS, LOGO & MUSIC */}
+              {activeTab === 'branding' && (
+                <div className="space-y-6">
+                  <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">Tên / Tiêu đề Bảo tàng</label>
+                      <input
+                        type="text"
+                        maxLength={120}
+                        value={draftSettings.siteTitle}
+                        onChange={(e) =>
+                          setDraftSettings({ ...draftSettings, siteTitle: e.target.value })
+                        }
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">Dòng mô tả đơn vị</label>
+                      <input
+                        type="text"
+                        maxLength={200}
+                        value={draftSettings.siteSubtitle}
+                        onChange={(e) =>
+                          setDraftSettings({ ...draftSettings, siteSubtitle: e.target.value })
+                        }
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Logo */}
+                  <div className="rounded-xl border border-stone-800 bg-black/25 p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <h4 className="text-sm font-semibold text-stone-200">Logo Bảo tàng / Đài HTV</h4>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>Tải Logo lên Google Drive</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) {
+                              void handleUploadImageToDrive(f, (url, fileId) =>
+                                setDraftSettings((prev) => ({
+                                  ...prev,
+                                  logoUrl: url,
+                                  logoDriveId: fileId,
+                                }))
+                              );
+                            }
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <input
+                      type="text"
+                      value={draftSettings.logoUrl}
+                      onChange={(e) => setDraftSettings({ ...draftSettings, logoUrl: e.target.value })}
+                      placeholder="URL ảnh Logo (để trống nếu dùng chữ biểu trưng cổ điển)"
+                      className="w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                    />
+                  </div>
+
+                  {/* Colors & Theme */}
+                  <div className="rounded-xl border border-stone-800 bg-black/25 p-5 space-y-4">
+                    <h4 className="text-sm font-semibold text-stone-200">Bảng màu & Phong cách cổ điển</h4>
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-4">
+                      <div>
+                        <label className="block text-xs text-stone-400">Màu vàng đồng chủ đạo</label>
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={draftSettings.primaryColor}
+                            onChange={(e) =>
+                              setDraftSettings({ ...draftSettings, primaryColor: e.target.value })
+                            }
+                            className="h-9 w-12 cursor-pointer rounded border border-stone-700 bg-transparent"
+                          />
+                          <span className="font-tabular text-xs text-stone-300">
+                            {draftSettings.primaryColor}
+                          </span>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs text-stone-400">Màu nhấn gỗ gụ / đỏ son</label>
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={draftSettings.accentColor}
+                            onChange={(e) =>
+                              setDraftSettings({ ...draftSettings, accentColor: e.target.value })
+                            }
+                            className="h-9 w-12 cursor-pointer rounded border border-stone-700 bg-transparent"
+                          />
+                          <span className="font-tabular text-xs text-stone-300">
+                            {draftSettings.accentColor}
+                          </span>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs text-stone-400">Màu nền trang</label>
+                        <div className="mt-1.5 flex items-center gap-2">
+                          <input
+                            type="color"
+                            value={draftSettings.backgroundColor}
+                            onChange={(e) =>
+                              setDraftSettings({ ...draftSettings, backgroundColor: e.target.value })
+                            }
+                            className="h-9 w-12 cursor-pointer rounded border border-stone-700 bg-transparent"
+                          />
+                          <span className="font-tabular text-xs text-stone-300">
+                            {draftSettings.backgroundColor}
+                          </span>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs text-stone-400">Chế độ trưng bày</label>
+                        <select
+                          value={draftSettings.themeMode}
+                          onChange={(e) =>
+                            setDraftSettings({
+                              ...draftSettings,
+                              themeMode: e.target.value as MuseumSettings['themeMode'],
+                            })
+                          }
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white"
+                        >
+                          <option value="classical-dark">Cổ điển Tối sang trọng</option>
+                          <option value="archival-ivory">Giấy Lưu trữ Cổ điển</option>
+                        </select>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Background Music */}
+                  <div className="rounded-xl border border-stone-800 bg-black/25 p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <AudioLines className="h-4 w-4 text-amber-300" />
+                        <h4 className="text-sm font-semibold text-stone-200">Nhạc nền Bảo tàng</h4>
+                      </div>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800">
+                        <Upload className="h-3.5 w-3.5" />
+                        <span>Tải MP3/WAV lên Google Drive</span>
+                        <input
+                          type="file"
+                          accept="audio/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            if (f) void handleUploadMusicToDrive(f);
+                          }}
+                        />
+                      </label>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <input
+                        type="text"
+                        value={draftSettings.bgMusicTitle}
+                        onChange={(e) =>
+                          setDraftSettings({ ...draftSettings, bgMusicTitle: e.target.value })
+                        }
+                        placeholder="Tên bản nhạc nền"
+                        className="rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white"
+                      />
+                      <input
+                        type="text"
+                        value={draftSettings.bgMusicUrl}
+                        onChange={(e) =>
+                          setDraftSettings({ ...draftSettings, bgMusicUrl: e.target.value })
+                        }
+                        placeholder="URL nhạc nền (để trống sẽ phát hòa âm cổ điển tích hợp sẵn)"
+                        className="rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleSaveSettings}
+                      disabled={savingSettings}
+                      className="museum-gold-sheen flex items-center gap-2 rounded-lg px-5 py-2.5 text-xs font-semibold text-stone-950 disabled:opacity-60"
+                    >
+                      <Save className="h-4 w-4" />
+                      <span>{savingSettings ? 'Đang lưu...' : 'Lưu cấu hình giao diện'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 4: CUSTOM FIELDS */}
+              {activeTab === 'fields' && (
+                <div className="space-y-6">
+                  <div>
+                    <h3 className="font-editorial text-2xl font-semibold text-amber-100">
+                      Quản lý trường thông tin mở rộng ("Thêm trường")
+                    </h3>
+                    <p className="text-xs text-stone-400">
+                      Các trường được thêm tại đây sẽ xuất hiện trong biểu mẫu nhập thiết bị và trong bảng hồ sơ 3D của người xem.
+                    </p>
+                  </div>
+
+                  <div className="flex gap-3">
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={newFieldLabel}
+                      onChange={(e) => setNewFieldLabel(e.target.value)}
+                      placeholder="Nhập tên trường mới (ví dụ: Tần số phát sóng, Trọng lượng, Người hiến tặng...)"
+                      className="flex-1 rounded-lg border border-stone-700 bg-black/50 px-4 py-2.5 text-sm text-white outline-none focus:border-amber-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomFieldDef}
+                      className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-5 py-2.5 text-xs font-semibold text-stone-950 whitespace-nowrap"
+                    >
+                      <Plus className="h-4 w-4" />
+                      <span>Thêm trường</span>
+                    </button>
+                  </div>
+
+                  <div className="divide-y divide-stone-800 rounded-xl border border-stone-800 bg-[#1a1613]">
+                    {draftSettings.customFieldDefs.map((def) => (
+                      <div key={def.key} className="flex items-center justify-between px-4 py-3">
+                        <div>
+                          <p className="text-sm font-medium text-stone-100">{def.label}</p>
+                          <p className="font-tabular text-[11px] text-stone-500">Mã trường: {def.key}</p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftSettings((prev) => ({
+                              ...prev,
+                              customFieldDefs: prev.customFieldDefs.filter((d) => d.key !== def.key),
+                            }))
+                          }
+                          className="rounded-lg border border-red-500/30 p-1.5 text-red-300 hover:bg-red-950/60"
+                          aria-label={`Xóa trường ${def.label}`}
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      onClick={handleSaveSettings}
+                      disabled={savingSettings}
+                      className="museum-gold-sheen flex items-center gap-2 rounded-lg px-5 py-2.5 text-xs font-semibold text-stone-950 disabled:opacity-60"
+                    >
+                      <Save className="h-4 w-4" />
+                      <span>{savingSettings ? 'Đang lưu...' : 'Lưu danh sách trường lên Đám mây'}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* TAB 5: SECURITY & MOBILE LINK */}
+              {activeTab === 'security' && (
+                <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
+                  <div className="rounded-xl border border-stone-800 bg-[#1a1613] p-6 space-y-3">
+                    <h4 className="font-editorial text-2xl font-semibold text-amber-100">
+                      Liên kết truy cập từ điện thoại (24/7)
+                    </h4>
+                    <p className="text-xs leading-relaxed text-stone-300">
+                      Do danh mục được lưu trên Firebase Firestore và mô hình .glb được lưu trên Google Drive, khách tham quan dùng điện thoại chỉ cần mở đường dẫn dưới đây bất cứ lúc nào, kể cả khi máy tính cá nhân của bạn đã tắt hoàn toàn:
+                    </p>
+                    <div className="rounded-lg border border-amber-500/30 bg-black/50 p-3 font-tabular text-xs text-amber-200 break-all">
+                      {typeof window !== 'undefined' ? window.location.origin : ''}
+                    </div>
+                  </div>
+
+                  <div className="rounded-xl border border-stone-800 bg-[#1a1613] p-6 space-y-4">
+                    <h4 className="font-editorial text-2xl font-semibold text-amber-100">
+                      Đổi mật khẩu quản trị
+                    </h4>
+                    {usingEnvPasscode ? (
+                      <p className="text-xs leading-relaxed text-stone-400">
+                        Mật khẩu quản trị hiện đang được khóa theo biến môi trường{' '}
+                        <code className="text-amber-300">ADMIN_PASSCODE</code>. Hãy cập nhật trong phần Settings → Secrets nếu cần đổi.
+                      </p>
+                    ) : (
+                      <form onSubmit={handleChangePassword} className="space-y-3">
+                        <input
+                          type="password"
+                          required
+                          value={currentPwd}
+                          onChange={(e) => setCurrentPwd(e.target.value)}
+                          placeholder="Mật khẩu hiện tại"
+                          className="w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white"
+                        />
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          value={newPwd}
+                          onChange={(e) => setNewPwd(e.target.value)}
+                          placeholder="Mật khẩu mới (tối thiểu 6 ký tự)"
+                          className="w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white"
+                        />
+                        <button
+                          type="submit"
+                          className="museum-gold-sheen rounded-lg px-4 py-2 text-xs font-semibold text-stone-950"
+                        >
+                          Cập nhật mật khẩu
+                        </button>
+                      </form>
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <ConfirmModal
+        open={Boolean(confirmState?.open)}
+        title={confirmState?.title || ''}
+        message={confirmState?.message || ''}
+        danger={confirmState?.danger}
+        busy={confirmBusy}
+        confirmLabel="Xác nhận xóa"
+        onConfirm={handleExecuteConfirm}
+        onCancel={() => setConfirmState(null)}
+      />
+    </div>
+  );
+};

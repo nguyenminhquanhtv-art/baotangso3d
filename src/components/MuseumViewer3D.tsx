@@ -1,0 +1,1237 @@
+import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+import {
+  ArrowLeft,
+  ChevronDown,
+  ChevronUp,
+  Compass,
+  Info,
+  RotateCw,
+  Sun,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { DEFAULT_PAINTINGS } from '../data/defaultMuseumData';
+import { extractDriveFileId, formatBytes } from '../lib/driveService';
+import { buildProceduralExhibit } from '../three/proceduralExhibits';
+import { GalleryPainting, MuseumExhibit } from '../types/museum';
+
+interface MuseumViewer3DProps {
+  exhibit: MuseumExhibit;
+  defaultPaintings: GalleryPainting[];
+  isMusicPlaying: boolean;
+  onToggleMusic: () => void;
+  onClose: () => void;
+}
+
+const _camTargetPos = new THREE.Vector3();
+const _orbitTarget = new THREE.Vector3();
+
+const GLB_CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB chunks stay well under Cloud Run's 32 MB response cap
+
+function normalizeGlbFetchUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  if (trimmed.includes('drive.google.com') || trimmed.includes('drive.usercontent.google.com')) {
+    const driveId = extractDriveFileId(trimmed);
+    if (driveId) {
+      return `/api/drive-media/${driveId}?kind=glb`;
+    }
+  }
+  return trimmed;
+}
+
+async function readErrorMessage(res: Response): Promise<string> {
+  try {
+    const ct = res.headers.get('content-type') || '';
+    if (ct.includes('application/json')) {
+      const data = (await res.json()) as { error?: string };
+      if (data?.error) return data.error;
+    }
+  } catch {
+    // ignore parse failure
+  }
+  return `Lỗi tải mô hình 3D (HTTP ${res.status}).`;
+}
+
+async function fetchChunkWithRetry(
+  url: string,
+  start: number,
+  end: number,
+  signal: AbortSignal,
+  maxRetries = 2
+): Promise<Uint8Array> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (signal.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    try {
+      const res = await fetch(url, {
+        headers: { Range: `bytes=${start}-${end}` },
+        signal,
+      });
+      if (!res.ok && res.status !== 206) {
+        throw new Error(await readErrorMessage(res));
+      }
+      const buf = await res.arrayBuffer();
+      return new Uint8Array(buf);
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError' || signal.aborted) throw err;
+      lastErr = err;
+      if (attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+      }
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Không thể tải phân đoạn dữ liệu 3D.');
+}
+
+async function loadGlbArrayBufferWithChunks(
+  rawUrl: string,
+  signal: AbortSignal,
+  onProgress: (percent: number, loadedBytes: number, totalBytes: number) => void
+): Promise<ArrayBuffer> {
+  const url = normalizeGlbFetchUrl(rawUrl);
+  const firstRes = await fetch(url, {
+    headers: { Range: `bytes=0-${GLB_CHUNK_SIZE - 1}` },
+    signal,
+  });
+
+  if (!firstRes.ok && firstRes.status !== 206) {
+    throw new Error(await readErrorMessage(firstRes));
+  }
+
+  // Case 1: Server returned full file (HTTP 200) — stream with reader for live progress
+  if (firstRes.status === 200) {
+    const total = Number(firstRes.headers.get('content-length') || 0);
+    if (!firstRes.body) {
+      const ab = await firstRes.arrayBuffer();
+      onProgress(99, ab.byteLength, ab.byteLength);
+      return ab;
+    }
+    const reader = firstRes.body.getReader();
+    const parts: Uint8Array[] = [];
+    let received = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value) {
+        parts.push(value);
+        received += value.byteLength;
+        const pct = total > 0 ? Math.min(99, Math.round((received / total) * 100)) : 50;
+        onProgress(pct, received, total);
+      }
+    }
+    const merged = new Uint8Array(received);
+    let offset = 0;
+    for (const part of parts) {
+      merged.set(part, offset);
+      offset += part.byteLength;
+    }
+    onProgress(99, received, total || received);
+    return merged.buffer;
+  }
+
+  // Case 2: HTTP 206 Partial Content — parse total size and download remaining chunks
+  const contentRange = firstRes.headers.get('content-range') || '';
+  const match = contentRange.match(/bytes\s+(\d+)-(\d+)\/(\d+|\*)/i);
+  const firstBuf = new Uint8Array(await firstRes.arrayBuffer());
+
+  if (!match || match[3] === '*') {
+    onProgress(99, firstBuf.byteLength, firstBuf.byteLength);
+    return firstBuf.buffer;
+  }
+
+  const startByte = Number(match[1]);
+  const endByte = Number(match[2]);
+  const totalBytes = Number(match[3]);
+
+  if (!Number.isFinite(totalBytes) || totalBytes <= 0 || endByte + 1 >= totalBytes) {
+    onProgress(99, firstBuf.byteLength, firstBuf.byteLength);
+    return firstBuf.buffer;
+  }
+
+  const fullBytes = new Uint8Array(totalBytes);
+  fullBytes.set(firstBuf, startByte);
+  let loadedBytes = firstBuf.byteLength;
+  onProgress(Math.min(99, Math.round((loadedBytes / totalBytes) * 100)), loadedBytes, totalBytes);
+
+  const ranges: Array<{ start: number; end: number }> = [];
+  for (let cursor = endByte + 1; cursor < totalBytes; cursor += GLB_CHUNK_SIZE) {
+    ranges.push({
+      start: cursor,
+      end: Math.min(cursor + GLB_CHUNK_SIZE - 1, totalBytes - 1),
+    });
+  }
+
+  let nextIdx = 0;
+  const workerCount = Math.min(2, ranges.length);
+  const workers = Array.from({ length: workerCount }, async () => {
+    while (nextIdx < ranges.length) {
+      const idx = nextIdx++;
+      const { start, end } = ranges[idx];
+      const chunk = await fetchChunkWithRetry(url, start, end, signal);
+      if (signal.aborted) return;
+      fullBytes.set(chunk, start);
+      loadedBytes += chunk.byteLength;
+      onProgress(Math.min(99, Math.round((loadedBytes / totalBytes) * 100)), loadedBytes, totalBytes);
+    }
+  });
+
+  await Promise.all(workers);
+  return fullBytes.buffer;
+}
+
+function detectSoftwareGl(): boolean {
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2');
+    if (!gl) return true;
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
+    const gpu = String(gl.getParameter(param));
+    gl.getExtension('WEBGL_lose_context')?.loseContext();
+    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+  } catch {
+    return true;
+  }
+}
+
+function createMarbleTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#1b1815';
+  ctx.fillRect(0, 0, 512, 512);
+
+  for (let i = 0; i < 22; i++) {
+    ctx.strokeStyle = i % 3 === 0 ? 'rgba(200, 157, 84, 0.16)' : 'rgba(255, 255, 255, 0.08)';
+    ctx.lineWidth = 1 + (i % 3);
+    ctx.beginPath();
+    let x = (i * 47) % 512;
+    let y = 0;
+    ctx.moveTo(x, y);
+    while (y < 512) {
+      y += 32;
+      x += Math.sin(y * 0.03 + i) * 24;
+      ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+function createPlaqueCanvasTexture(title: string, code: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 640, 192);
+  grad.addColorStop(0, '#c89d54');
+  grad.addColorStop(0.5, '#e2bd78');
+  grad.addColorStop(1, '#9c7330');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 640, 192);
+
+  ctx.strokeStyle = '#3a2709';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(12, 12, 616, 168);
+
+  ctx.fillStyle = '#1b1206';
+  ctx.font = 'bold 34px Georgia, serif';
+  ctx.textAlign = 'center';
+  const truncated = title.length > 34 ? `${title.slice(0, 32)}…` : title;
+  ctx.fillText(truncated, 320, 82);
+
+  ctx.font = '600 22px monospace';
+  ctx.fillStyle = '#3c290c';
+  ctx.fillText(code, 320, 134);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createFloorTileTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#191512';
+  ctx.fillRect(0, 0, 512, 512);
+
+  ctx.strokeStyle = 'rgba(200, 157, 84, 0.14)';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(2, 2, 508, 508);
+  ctx.strokeStyle = 'rgba(255, 245, 220, 0.05)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(24, 24, 464, 464);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(10, 10);
+  return tex;
+}
+
+function createRadialShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(128, 128, 12, 128, 128, 124);
+  grad.addColorStop(0, 'rgba(0,0,0,0.85)');
+  grad.addColorStop(0.55, 'rgba(0,0,0,0.35)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  return new THREE.CanvasTexture(canvas);
+}
+
+export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
+  exhibit,
+  defaultPaintings,
+  isMusicPlaying,
+  onToggleMusic,
+  onClose,
+}) => {
+  const mountRef = useRef<HTMLDivElement | null>(null);
+
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [lightingMood, setLightingMood] = useState<'warm' | 'studio'>('warm');
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
+  const [loadProgress, setLoadProgress] = useState<number | null>(exhibit.glbUrl ? 5 : null);
+  const [loadStats, setLoadStats] = useState<{ loaded: number; total: number } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [selectedPainting, setSelectedPainting] = useState<{
+    painting: GalleryPainting;
+    index: number;
+  } | null>(null);
+  const [webglLost, setWebglLost] = useState(false);
+
+  const autoRotateRef = useRef(autoRotate);
+  autoRotateRef.current = autoRotate;
+
+  const sceneActionsRef = useRef<{
+    focusCenter: (preset?: 'overview' | 'closeup' | 'gallery') => void;
+    setMood: (mood: 'warm' | 'studio') => void;
+    triggerRender: () => void;
+  } | null>(null);
+
+  const paintingsToDisplay =
+    exhibit.paintings && exhibit.paintings.length > 0
+      ? exhibit.paintings
+      : defaultPaintings.length > 0
+      ? defaultPaintings
+      : DEFAULT_PAINTINGS;
+
+  useEffect(() => {
+    const container = mountRef.current;
+    if (!container) return;
+
+    const isSoftwareGl = detectSoftwareGl();
+    const width = container.clientWidth || window.innerWidth;
+    const height = container.clientHeight || window.innerHeight;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x110e0c);
+    scene.fog = new THREE.FogExp2(0x110e0c, 0.032);
+
+    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 80);
+    camera.position.set(3.2, 2.35, 4.1);
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isSoftwareGl,
+      powerPreference: 'high-performance',
+    });
+    renderer.setSize(width, height);
+    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      setWebglLost(true);
+    };
+    const onContextRestored = () => {
+      setWebglLost(false);
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
+    // Render loop state & controls initialized before async texture/model callbacks
+    const exhibitHolder = new THREE.Group();
+    exhibitHolder.position.y = 0.94;
+    scene.add(exhibitHolder);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 1.75, 0);
+    controls.enableDamping = !isSoftwareGl;
+    controls.dampingFactor = 0.06;
+    controls.minDistance = 1.45;
+    controls.maxDistance = 7.4;
+    controls.minPolarAngle = 0.2;
+    controls.maxPolarAngle = Math.PI * 0.56;
+    controls.enablePan = false;
+    controls.update();
+
+    let activeModelUpdate: ((dt: number) => void) | undefined;
+    let disposed = false;
+    let transitionActive = false;
+    let frameId = 0;
+    let renderBusy = false;
+    let renderDirty = false;
+    const clock = new THREE.Clock();
+
+    function afterDraw(cb: () => void) {
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (!gl || typeof gl.fenceSync !== 'function') {
+        frameId = window.setTimeout(cb, 80);
+        return;
+      }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (disposed) return;
+        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (state === gl.UNSIGNALED) {
+          frameId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          frameId = window.setTimeout(cb, 80);
+        }
+      };
+      frameId = window.setTimeout(poll, 5);
+    }
+
+    function requestRender() {
+      if (disposed) return;
+      if (renderBusy) {
+        renderDirty = true;
+        return;
+      }
+      renderBusy = true;
+      frameId = requestAnimationFrame(() => {
+        if (disposed) return;
+        renderDirty = false;
+        const dt = Math.min(clock.getDelta(), 0.05);
+
+        if (autoRotateRef.current && !isSoftwareGl) {
+          exhibitHolder.rotation.y += dt * 0.35;
+        }
+        if (activeModelUpdate) {
+          activeModelUpdate(dt);
+        }
+
+        if (transitionActive) {
+          const lambda = 5.5;
+          camera.position.x = THREE.MathUtils.damp(camera.position.x, _camTargetPos.x, lambda, dt);
+          camera.position.y = THREE.MathUtils.damp(camera.position.y, _camTargetPos.y, lambda, dt);
+          camera.position.z = THREE.MathUtils.damp(camera.position.z, _camTargetPos.z, lambda, dt);
+
+          controls.target.x = THREE.MathUtils.damp(controls.target.x, _orbitTarget.x, lambda, dt);
+          controls.target.y = THREE.MathUtils.damp(controls.target.y, _orbitTarget.y, lambda, dt);
+          controls.target.z = THREE.MathUtils.damp(controls.target.z, _orbitTarget.z, lambda, dt);
+
+          if (
+            camera.position.distanceTo(_camTargetPos) < 0.02 &&
+            controls.target.distanceTo(_orbitTarget) < 0.02
+          ) {
+            transitionActive = false;
+          }
+        }
+
+        controls.update();
+        renderer.render(scene, camera);
+
+        const done = () => {
+          renderBusy = false;
+          if (!disposed && (renderDirty || transitionActive || (autoRotateRef.current && !isSoftwareGl))) {
+            requestRender();
+          }
+        };
+        if (isSoftwareGl) afterDraw(done);
+        else done();
+      });
+    }
+
+    // Studio reflection map via RoomEnvironment
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
+    scene.environment = envTex;
+    pmremGenerator.dispose();
+
+    // Lighting rig (<= 3 shadow casters)
+    const hemiLight = new THREE.HemisphereLight(0xcbd5e1, 0x3b2614, 0.72);
+    scene.add(hemiLight);
+
+    const keyLight = new THREE.DirectionalLight(0xffe4b5, 2.1);
+    keyLight.position.set(4.5, 7.5, 4.5);
+    keyLight.castShadow = !isSoftwareGl;
+    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 22;
+    keyLight.shadow.camera.left = -4;
+    keyLight.shadow.camera.right = 4;
+    keyLight.shadow.camera.top = 4;
+    keyLight.shadow.camera.bottom = -4;
+    keyLight.shadow.bias = -0.0005;
+    keyLight.shadow.normalBias = 0.02;
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.85);
+    rimLight.position.set(-5, 4, -4.5);
+    scene.add(rimLight);
+
+    const heroSpot = new THREE.SpotLight(0xffdfb0, 22, 16, Math.PI / 5, 0.65, 1.4);
+    heroSpot.position.set(0, 6.4, 1.2);
+    heroSpot.target.position.set(0, 1.45, 0);
+    scene.add(heroSpot);
+    scene.add(heroSpot.target);
+
+    // Classical Museum Room Architecture
+    const roomGroup = new THREE.Group();
+    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+
+    const floorTex = createFloorTileTexture();
+    floorTex.anisotropy = maxAniso;
+    const floorMat = new THREE.MeshPhysicalMaterial({
+      map: floorTex,
+      roughness: 0.28,
+      metalness: 0.08,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.25,
+    });
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(16, 48), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    roomGroup.add(floor);
+
+    // Octagonal gallery walls with walnut wainscoting
+    const wallRadius = 8.4;
+    const wallCount = 8;
+    const wallWidth = 2 * wallRadius * Math.tan(Math.PI / wallCount) + 0.15;
+    const upperWallMat = new THREE.MeshStandardMaterial({
+      color: 0x241d18,
+      roughness: 0.82,
+      metalness: 0.05,
+    });
+    const wainscotMat = new THREE.MeshPhysicalMaterial({
+      color: 0x3b2214,
+      roughness: 0.42,
+      metalness: 0.06,
+      clearcoat: 0.45,
+    });
+    const goldTrimMat = new THREE.MeshPhysicalMaterial({
+      color: 0xc99c4a,
+      metalness: 0.9,
+      roughness: 0.22,
+      clearcoat: 0.6,
+    });
+
+    for (let i = 0; i < wallCount; i++) {
+      const angle = (i / wallCount) * Math.PI * 2;
+      const wallContainer = new THREE.Group();
+      wallContainer.position.set(Math.sin(angle) * wallRadius, 0, Math.cos(angle) * wallRadius);
+      wallContainer.rotation.y = angle + Math.PI;
+
+      const upper = new THREE.Mesh(new THREE.BoxGeometry(wallWidth, 5.4, 0.24), upperWallMat);
+      upper.position.y = 3.9;
+      wallContainer.add(upper);
+
+      const lower = new THREE.Mesh(new THREE.BoxGeometry(wallWidth, 1.2, 0.3), wainscotMat);
+      lower.position.y = 0.6;
+      wallContainer.add(lower);
+
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(wallWidth, 0.08, 0.34), goldTrimMat);
+      rail.position.y = 1.22;
+      wallContainer.add(rail);
+
+      roomGroup.add(wallContainer);
+    }
+
+    // Central dark veined marble & brass museum pedestal
+    const marbleTex = createMarbleTexture();
+    marbleTex.anisotropy = maxAniso;
+    const marbleMat = new THREE.MeshPhysicalMaterial({
+      map: marbleTex,
+      roughness: 0.18,
+      metalness: 0.08,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+    });
+
+    const pedestalBase = new THREE.Mesh(new THREE.CylinderGeometry(1.06, 1.16, 0.14, 48), goldTrimMat);
+    pedestalBase.position.y = 0.07;
+    pedestalBase.receiveShadow = true;
+    roomGroup.add(pedestalBase);
+
+    const pedestalColumn = new THREE.Mesh(new THREE.CylinderGeometry(0.92, 0.98, 0.72, 48), marbleMat);
+    pedestalColumn.position.y = 0.5;
+    pedestalColumn.castShadow = true;
+    pedestalColumn.receiveShadow = true;
+    roomGroup.add(pedestalColumn);
+
+    const pedestalTop = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 0.96, 0.08, 48), goldTrimMat);
+    pedestalTop.position.y = 0.9;
+    pedestalTop.receiveShadow = true;
+    roomGroup.add(pedestalTop);
+
+    // Engraved brass plaque on front of pedestal
+    const plaqueMat = new THREE.MeshStandardMaterial({
+      map: createPlaqueCanvasTexture(exhibit.title, exhibit.accessionCode),
+      metalness: 0.78,
+      roughness: 0.25,
+    });
+    const frontPlaque = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.26), plaqueMat);
+    frontPlaque.position.set(0, 0.54, 0.96);
+    roomGroup.add(frontPlaque);
+
+    // Contact shadow plane on top of pedestal (offset +0.015 so zero z-fighting)
+    const contactShadow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.85, 1.85),
+      new THREE.MeshBasicMaterial({
+        map: createRadialShadowTexture(),
+        transparent: true,
+        depthWrite: false,
+        opacity: 0.55,
+      })
+    );
+    contactShadow.rotation.x = -Math.PI / 2;
+    contactShadow.position.y = 0.955;
+    roomGroup.add(contactShadow);
+
+    scene.add(roomGroup);
+
+    // Surrounding Framed Classical Paintings (hung on the octagonal walls around the exhibit)
+    const textureLoader = new THREE.TextureLoader();
+    textureLoader.setCrossOrigin('anonymous');
+    const paintingHitboxes: THREE.Mesh[] = [];
+    const paintingCameraTargets: Array<{
+      camPos: THREE.Vector3;
+      lookAt: THREE.Vector3;
+      painting: GalleryPainting;
+      index: number;
+    }> = [];
+
+    const paintingCount = Math.min(8, Math.max(4, paintingsToDisplay.length));
+    for (let i = 0; i < paintingCount; i++) {
+      const painting = paintingsToDisplay[i % paintingsToDisplay.length];
+      const angle = (i / paintingCount) * Math.PI * 2 + Math.PI / 8;
+      const dist = wallRadius - 0.22;
+
+      const frameGroup = new THREE.Group();
+      frameGroup.position.set(Math.sin(angle) * dist, 2.85, Math.cos(angle) * dist);
+      frameGroup.rotation.y = angle + Math.PI;
+
+      const frameW = 2.6;
+      const frameH = 1.95;
+
+      // Ornate gilded gold-leaf frame
+      const outerFrame = new THREE.Mesh(new THREE.BoxGeometry(frameW + 0.24, frameH + 0.24, 0.1), goldTrimMat);
+      frameGroup.add(outerFrame);
+
+      const innerMat = new THREE.MeshStandardMaterial({ color: 0x1e1813, roughness: 0.8 });
+      const matBoard = new THREE.Mesh(new THREE.BoxGeometry(frameW + 0.06, frameH + 0.06, 0.115), innerMat);
+      frameGroup.add(matBoard);
+
+      const artMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        roughness: 0.55,
+        metalness: 0.05,
+      });
+      if (painting.imageUrl) {
+        textureLoader.load(
+          painting.imageUrl,
+          (tex) => {
+            tex.colorSpace = THREE.SRGBColorSpace;
+            tex.anisotropy = maxAniso;
+            artMat.map = tex;
+            artMat.needsUpdate = true;
+            requestRender();
+          },
+          undefined,
+          () => {
+            // Leave neutral warm canvas if texture fails
+          }
+        );
+      }
+      const canvasPlane = new THREE.Mesh(new THREE.PlaneGeometry(frameW - 0.06, frameH - 0.06), artMat);
+      canvasPlane.position.z = 0.065;
+      frameGroup.add(canvasPlane);
+
+      // Picture gallery brass lamp bar above each painting
+      const lampBar = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.85, 16), goldTrimMat);
+      lampBar.rotation.z = Math.PI / 2;
+      lampBar.position.set(0, frameH / 2 + 0.24, 0.26);
+      frameGroup.add(lampBar);
+
+      // Dedicated raycast hitbox on Layer 1
+      const hitbox = new THREE.Mesh(
+        new THREE.BoxGeometry(frameW + 0.24, frameH + 0.24, 0.25),
+        new THREE.MeshBasicMaterial({ visible: false })
+      );
+      hitbox.layers.set(1);
+      hitbox.userData.paintingIndex = i;
+      frameGroup.add(hitbox);
+      paintingHitboxes.push(hitbox);
+
+      // Calculate smooth inspection camera position 3.1m in front of the painting
+      const inwardX = -Math.sin(angle);
+      const inwardZ = -Math.cos(angle);
+      paintingCameraTargets.push({
+        camPos: new THREE.Vector3(
+          frameGroup.position.x + inwardX * 3.1,
+          2.75,
+          frameGroup.position.z + inwardZ * 3.1
+        ),
+        lookAt: frameGroup.position.clone(),
+        painting,
+        index: i,
+      });
+
+      scene.add(frameGroup);
+    }
+
+    // Centerpiece Exhibit Holder is already added to scene above
+
+    const abortController = new AbortController();
+    let dracoLoader: DRACOLoader | null = null;
+
+    const mountProceduralFallback = () => {
+      if (disposed) return;
+      const built = buildProceduralExhibit(exhibit.proceduralModelKey, isSoftwareGl);
+      exhibitHolder.add(built.group);
+      activeModelUpdate = built.update;
+      setLoadProgress(null);
+      setLoadStats(null);
+      requestRender();
+    };
+
+    if (exhibit.glbUrl && exhibit.glbUrl.trim().length > 0) {
+      setLoadProgress(2);
+      setLoadStats(null);
+      setLoadError(null);
+
+      dracoLoader = new DRACOLoader();
+      dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+      dracoLoader.preload();
+
+      const gltfLoader = new GLTFLoader();
+      gltfLoader.setDRACOLoader(dracoLoader);
+      gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+
+      void loadGlbArrayBufferWithChunks(
+        exhibit.glbUrl,
+        abortController.signal,
+        (pct, loaded, total) => {
+          if (disposed) return;
+          setLoadProgress(pct);
+          if (total > 0 || loaded > 0) {
+            setLoadStats({ loaded, total });
+          }
+        }
+      )
+        .then((arrayBuffer) => {
+          if (disposed) return;
+          gltfLoader.parse(
+            arrayBuffer,
+            '',
+            (gltf) => {
+              if (disposed) return;
+              const model = gltf.scene;
+
+              // Normalize scale and ground onto pedestal surface (y = 0 in exhibitHolder)
+              const box = new THREE.Box3().setFromObject(model);
+              if (!box.isEmpty()) {
+                const size = box.getSize(new THREE.Vector3());
+                const maxDim = Math.max(size.x, size.y, size.z);
+                if (Number.isFinite(maxDim) && maxDim > 0) {
+                  const scale = 1.72 / maxDim;
+                  model.scale.setScalar(scale);
+                  model.updateMatrixWorld(true);
+                }
+
+                const scaledBox = new THREE.Box3().setFromObject(model);
+                if (!scaledBox.isEmpty()) {
+                  const center = scaledBox.getCenter(new THREE.Vector3());
+                  model.position.x -= center.x;
+                  model.position.z -= center.z;
+                  model.position.y -= scaledBox.min.y;
+                }
+              }
+
+              model.traverse((child) => {
+                if ((child as THREE.Mesh).isMesh) {
+                  const mesh = child as THREE.Mesh;
+                  mesh.castShadow = !isSoftwareGl;
+                  mesh.receiveShadow = true;
+                  if (mesh.material) {
+                    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+                    for (const m of mats) {
+                      if ('envMapIntensity' in m) {
+                        (m as THREE.MeshStandardMaterial).envMapIntensity = 1.25;
+                      }
+                    }
+                  }
+                }
+              });
+
+              if (gltf.animations && gltf.animations.length > 0 && !isSoftwareGl) {
+                const mixer = new THREE.AnimationMixer(model);
+                for (const clip of gltf.animations) {
+                  mixer.clipAction(clip).play();
+                }
+                activeModelUpdate = (dt: number) => mixer.update(dt);
+              }
+
+              exhibitHolder.add(model);
+              setLoadProgress(null);
+              setLoadStats(null);
+              setLoadError(null);
+              requestRender();
+            },
+            (err) => {
+              console.error('Failed to parse GLB model:', err);
+              if (disposed) return;
+              setLoadError(
+                'Tệp .glb đã tải về nhưng cấu trúc 3D không hợp lệ hoặc vượt quá bộ nhớ đồ họa trình duyệt. Đang hiển thị mô hình dự phòng.'
+              );
+              mountProceduralFallback();
+            }
+          );
+        })
+        .catch((err) => {
+          if (disposed || (err as Error)?.name === 'AbortError') return;
+          console.error('Failed to load GLB model:', err);
+          const msg = err instanceof Error && err.message ? err.message : '';
+          setLoadError(
+            msg
+              ? `${msg} Đang hiển thị mô hình dự phòng.`
+              : 'Không thể tải mô hình .glb từ Google Drive. Đang hiển thị mô hình dự phòng.'
+          );
+          mountProceduralFallback();
+        });
+    } else {
+      mountProceduralFallback();
+    }
+
+    // Smooth camera transition state
+    const defaultTarget = new THREE.Vector3(0, 1.75, 0);
+    const defaultCamPos = new THREE.Vector3(3.2, 2.35, 4.1);
+
+    const startTransition = (camPos: THREE.Vector3, target: THREE.Vector3) => {
+      _camTargetPos.copy(camPos);
+      _orbitTarget.copy(target);
+      transitionActive = true;
+      requestRender();
+    };
+
+    controls.addEventListener('start', () => {
+      transitionActive = false;
+    });
+    controls.addEventListener('change', () => {
+      requestRender();
+    });
+
+    sceneActionsRef.current = {
+      focusCenter: (preset = 'overview') => {
+        setSelectedPainting(null);
+        if (preset === 'closeup') {
+          startTransition(new THREE.Vector3(1.65, 1.95, 2.05), defaultTarget);
+        } else if (preset === 'gallery') {
+          startTransition(new THREE.Vector3(4.8, 3.0, 5.2), defaultTarget);
+        } else {
+          startTransition(defaultCamPos, defaultTarget);
+        }
+      },
+      setMood: (mood) => {
+        if (mood === 'studio') {
+          keyLight.color.setHex(0xffffff);
+          keyLight.intensity = 2.4;
+          hemiLight.intensity = 1.05;
+          heroSpot.intensity = 18;
+        } else {
+          keyLight.color.setHex(0xffe4b5);
+          keyLight.intensity = 2.1;
+          hemiLight.intensity = 0.72;
+          heroSpot.intensity = 22;
+        }
+        requestRender();
+      },
+      triggerRender: () => {
+        requestRender();
+      },
+    };
+
+    // Throttled Raycaster for clicking surrounding paintings
+    const raycaster = new THREE.Raycaster();
+    raycaster.layers.set(1);
+    const pointer = new THREE.Vector2();
+    let pointerDownPos = { x: 0, y: 0 };
+    let lastMoveCheck = 0;
+
+    const updatePointer = (clientX: number, clientY: number) => {
+      const rect = renderer.domElement.getBoundingClientRect();
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      pointerDownPos = { x: e.clientX, y: e.clientY };
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      const dx = e.clientX - pointerDownPos.x;
+      const dy = e.clientY - pointerDownPos.y;
+      if (Math.hypot(dx, dy) > 8) return; // Ignore drag-rotations
+
+      updatePointer(e.clientX, e.clientY);
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(paintingHitboxes, false);
+      if (hits.length > 0) {
+        const idx = hits[0].object.userData.paintingIndex as number;
+        const target = paintingCameraTargets[idx];
+        if (target) {
+          setAutoRotate(false);
+          setSelectedPainting({ painting: target.painting, index: target.index });
+          startTransition(target.camPos, target.lookAt);
+        }
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      const now = performance.now();
+      if (now - lastMoveCheck < 75) return;
+      lastMoveCheck = now;
+      updatePointer(e.clientX, e.clientY);
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(paintingHitboxes, false);
+      renderer.domElement.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+
+    // Render loop initialized at top of effect
+
+    if (!isSoftwareGl) {
+      renderer.compile(scene, camera);
+    }
+    requestRender();
+
+    const handleResize = () => {
+      if (!container || disposed) return;
+      const w = container.clientWidth || window.innerWidth;
+      const h = container.clientHeight || window.innerHeight;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+      requestRender();
+    };
+    window.addEventListener('resize', handleResize);
+
+    return () => {
+      disposed = true;
+      abortController.abort();
+      dracoLoader?.dispose();
+      cancelAnimationFrame(frameId);
+      clearTimeout(frameId);
+      window.removeEventListener('resize', handleResize);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+      controls.dispose();
+      envTex.dispose();
+      scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.geometry) mesh.geometry.dispose();
+        if (mesh.material) {
+          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+          mats.forEach((m) => m.dispose());
+        }
+      });
+      renderer.dispose();
+      if (renderer.domElement.parentNode === container) {
+        container.removeChild(renderer.domElement);
+      }
+    };
+  }, [exhibit, paintingsToDisplay]);
+
+  // Trigger render loop again when autoRotate is toggled back on
+  useEffect(() => {
+    if (autoRotate && sceneActionsRef.current) {
+      sceneActionsRef.current.triggerRender();
+    }
+  }, [autoRotate]);
+
+  const handleMoodToggle = () => {
+    const next = lightingMood === 'warm' ? 'studio' : 'warm';
+    setLightingMood(next);
+    sceneActionsRef.current?.setMood(next);
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-[#110e0c] text-stone-100 select-none">
+      {/* Isolated WebGL Mount Container */}
+      <div ref={mountRef} className="h-full w-full" />
+
+      {/* Top Left Minimal Exhibit Header */}
+      <div className="pointer-events-none fixed left-4 right-4 top-4 z-10 flex items-start justify-between gap-4">
+        <div className="pointer-events-auto flex items-center gap-3 rounded-xl border border-amber-500/25 bg-[#171310]/90 px-4 py-2.5 shadow-xl">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-950/50 px-3 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-900/70 whitespace-nowrap shrink-0"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            <span>Trở về sảnh</span>
+          </button>
+          <div className="min-w-0">
+            <p className="font-tabular text-[11px] uppercase tracking-widest text-amber-400/90">
+              {exhibit.accessionCode} · {exhibit.category}
+            </p>
+            <h2 className="font-editorial truncate text-lg sm:text-xl font-semibold text-amber-50">
+              {exhibit.title}
+            </h2>
+          </div>
+        </div>
+
+        {/* Painting Interaction Hint */}
+        <div className="hidden md:block rounded-xl border border-amber-500/20 bg-[#171310]/85 px-4 py-2 text-xs text-stone-300">
+          Kéo chuột để xoay 360° · Cuộn để phóng to · Bấm vào tranh treo tường để xem chi tiết
+        </div>
+      </div>
+
+      {/* GLB Streaming Progress Indicator */}
+      {loadProgress !== null && (
+        <div className="fixed left-1/2 top-24 z-20 -translate-x-1/2 rounded-xl border border-amber-500/30 bg-[#171310]/95 px-6 py-3 text-center shadow-2xl">
+          <p className="text-xs font-medium text-amber-200">
+            Đang tải mô hình 3D từ Google Drive… <span className="font-tabular">{loadProgress}%</span>
+            {loadStats && loadStats.total > 0 && (
+              <span className="ml-2 font-tabular text-stone-400">
+                ({formatBytes(loadStats.loaded)} / {formatBytes(loadStats.total)})
+              </span>
+            )}
+          </p>
+          <div className="mx-auto mt-2 h-1.5 w-56 overflow-hidden rounded-full bg-stone-800">
+            <div
+              className="museum-gold-sheen h-full transition-all duration-200"
+              style={{ width: `${loadProgress}%` }}
+            />
+          </div>
+        </div>
+      )}
+
+      {loadError && (
+        <div className="fixed left-1/2 top-24 z-20 -translate-x-1/2 rounded-xl border border-red-500/40 bg-red-950/90 px-5 py-2.5 text-xs text-red-100">
+          {loadError}
+        </div>
+      )}
+
+      {webglLost && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/85 p-6 text-center">
+          <div className="max-w-sm rounded-xl border border-amber-500/30 bg-[#181411] p-6">
+            <p className="font-editorial text-2xl text-amber-200">Đang khôi phục đồ họa 3D</p>
+            <p className="mt-2 text-sm text-stone-300">
+              Trình duyệt vừa tạm ngưng WebGL. Vui lòng bấm tải lại nếu hình ảnh không tự khôi phục.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Selected Surrounding Painting Caption Card */}
+      {selectedPainting && (
+        <div className="fixed right-4 top-24 z-20 w-80 max-w-[calc(100vw-2rem)] rounded-xl border border-amber-500/30 bg-[#171310]/95 p-5 shadow-2xl">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="font-tabular text-[11px] uppercase tracking-widest text-amber-400">
+                Bức tranh số 0{selectedPainting.index + 1}
+              </p>
+              <h3 className="font-editorial mt-1 text-xl font-semibold text-amber-100">
+                {selectedPainting.painting.title}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => sceneActionsRef.current?.focusCenter('overview')}
+              className="rounded-lg p-1 text-stone-400 hover:bg-white/10 hover:text-stone-100"
+              aria-label="Đóng xem tranh"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <p className="mt-2.5 text-xs leading-relaxed text-stone-300">
+            {selectedPainting.painting.caption || 'Tư liệu lịch sử trưng bày xung quanh hiện vật.'}
+          </p>
+          <button
+            type="button"
+            onClick={() => sceneActionsRef.current?.focusCenter('overview')}
+            className="museum-gold-sheen mt-4 w-full rounded-lg px-3 py-2 text-xs font-semibold text-stone-950"
+          >
+            Quay lại xoay hiện vật 360°
+          </button>
+        </div>
+      )}
+
+      {/* Exhibit Full Curatorial Dossier Drawer */}
+      {showInfo && (
+        <aside className="fixed bottom-24 left-4 z-20 max-h-[65vh] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-amber-500/30 bg-[#171310]/95 p-5 shadow-2xl">
+          <div className="flex items-start justify-between gap-3 border-b border-amber-500/20 pb-3">
+            <div>
+              <p className="font-tabular text-[11px] uppercase tracking-widest text-amber-400">
+                {exhibit.accessionCode}
+              </p>
+              <h3 className="font-editorial mt-0.5 text-2xl font-semibold text-amber-100">
+                {exhibit.title}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowInfo(false)}
+              className="rounded-lg p-1 text-stone-400 hover:bg-white/10 hover:text-stone-100"
+              aria-label="Đóng hồ sơ"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <p className="mt-3 text-sm leading-relaxed text-stone-200">{exhibit.description}</p>
+
+          <dl className="mt-4 divide-y divide-stone-800 border-t border-stone-800 text-xs">
+            <div className="flex justify-between gap-4 py-2">
+              <dt className="text-stone-400">Phân loại</dt>
+              <dd className="font-medium text-stone-100">{exhibit.category}</dd>
+            </div>
+            <div className="flex justify-between gap-4 py-2">
+              <dt className="text-stone-400">Niên đại</dt>
+              <dd className="font-medium text-stone-100">{exhibit.era}</dd>
+            </div>
+            {exhibit.manufacturer && (
+              <div className="flex justify-between gap-4 py-2">
+                <dt className="text-stone-400">Hãng chế tạo</dt>
+                <dd className="font-medium text-stone-100">{exhibit.manufacturer}</dd>
+              </div>
+            )}
+            {exhibit.customFields.map((cf) =>
+              cf.value ? (
+                <div key={cf.key} className="flex justify-between gap-4 py-2">
+                  <dt className="text-stone-400">{cf.label}</dt>
+                  <dd className="text-right font-medium text-amber-100">{cf.value}</dd>
+                </div>
+              ) : null
+            )}
+          </dl>
+        </aside>
+      )}
+
+      {/* Collapsible Unified Bottom Control Dock */}
+      <div className="fixed bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center">
+        <button
+          type="button"
+          onClick={() => setDockCollapsed((v) => !v)}
+          className="mb-1.5 flex items-center gap-1.5 rounded-t-lg border border-b-0 border-amber-500/25 bg-[#171310]/95 px-3 py-1 text-[11px] font-medium text-amber-200 transition-colors hover:bg-[#241d18] whitespace-nowrap"
+        >
+          {dockCollapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+          <span>{dockCollapsed ? 'Hiện điều khiển' : 'Thu gọn'}</span>
+        </button>
+
+        {!dockCollapsed && (
+          <div className="flex max-w-[94vw] flex-wrap items-center justify-center gap-2 rounded-xl border border-amber-500/25 bg-[#171310]/95 px-3 py-2 shadow-2xl">
+            <button
+              type="button"
+              onClick={() => setAutoRotate((v) => !v)}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                autoRotate
+                  ? 'bg-amber-600/25 text-amber-200 border border-amber-500/40'
+                  : 'bg-stone-900 text-stone-300 border border-stone-800 hover:text-white'
+              }`}
+            >
+              <RotateCw className="h-3.5 w-3.5" />
+              <span>{autoRotate ? 'Đang tự xoay' : 'Tự xoay 360°'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => sceneActionsRef.current?.focusCenter('overview')}
+              className="flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
+            >
+              <Compass className="h-3.5 w-3.5" />
+              <span>Toàn cảnh</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => sceneActionsRef.current?.focusCenter('closeup')}
+              className="rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
+            >
+              Cận cảnh
+            </button>
+
+            <button
+              type="button"
+              onClick={() => sceneActionsRef.current?.focusCenter('gallery')}
+              className="rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
+            >
+              Phòng tranh
+            </button>
+
+            <button
+              type="button"
+              onClick={handleMoodToggle}
+              className="flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
+            >
+              <Sun className="h-3.5 w-3.5" />
+              <span>{lightingMood === 'warm' ? 'Đèn bảo tàng' : 'Ánh sáng Studio'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setShowInfo((v) => !v)}
+              className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                showInfo
+                  ? 'bg-amber-600/25 text-amber-200 border border-amber-500/40'
+                  : 'bg-stone-900 text-stone-200 border border-stone-800 hover:bg-stone-800'
+              }`}
+            >
+              <Info className="h-3.5 w-3.5" />
+              <span>Hồ sơ hiện vật</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleMusic}
+              className="flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
+            >
+              {isMusicPlaying ? <Volume2 className="h-3.5 w-3.5 text-amber-300" /> : <VolumeX className="h-3.5 w-3.5" />}
+              <span>{isMusicPlaying ? 'Tắt nhạc' : 'Nhạc nền'}</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

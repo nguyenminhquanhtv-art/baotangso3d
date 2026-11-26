@@ -1,0 +1,251 @@
+import {
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  where,
+} from 'firebase/firestore';
+import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS } from '../data/defaultMuseumData';
+import { MuseumExhibit, MuseumSettings } from '../types/museum';
+import { db, handleFirestoreError, OperationType } from './firebase';
+
+const SETTINGS_DOC_PATH = 'settings/museum';
+const EXHIBITS_COLLECTION = 'exhibits';
+
+function sanitizeString(val: unknown, maxLen: number, fallback = ''): string {
+  if (typeof val !== 'string') return fallback;
+  return val.slice(0, maxLen);
+}
+
+export function subscribeMuseumSettings(
+  onData: (settings: MuseumSettings, existsInCloud: boolean) => void
+) {
+  const ref = doc(db, 'settings', 'museum');
+  return onSnapshot(
+    ref,
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onData(DEFAULT_MUSEUM_SETTINGS, false);
+        return;
+      }
+      const raw = snapshot.data();
+      onData(
+        {
+          siteTitle: sanitizeString(raw.siteTitle, 120, DEFAULT_MUSEUM_SETTINGS.siteTitle),
+          siteSubtitle: sanitizeString(raw.siteSubtitle, 200, DEFAULT_MUSEUM_SETTINGS.siteSubtitle),
+          logoUrl: sanitizeString(raw.logoUrl, 1000, ''),
+          logoDriveId: sanitizeString(raw.logoDriveId, 128, ''),
+          primaryColor: sanitizeString(raw.primaryColor, 7, DEFAULT_MUSEUM_SETTINGS.primaryColor),
+          accentColor: sanitizeString(raw.accentColor, 7, DEFAULT_MUSEUM_SETTINGS.accentColor),
+          backgroundColor: sanitizeString(raw.backgroundColor, 7, DEFAULT_MUSEUM_SETTINGS.backgroundColor),
+          themeMode: raw.themeMode === 'archival-ivory' ? 'archival-ivory' : 'classical-dark',
+          bgMusicUrl: sanitizeString(raw.bgMusicUrl, 1000, ''),
+          bgMusicTitle: sanitizeString(raw.bgMusicTitle, 160, DEFAULT_MUSEUM_SETTINGS.bgMusicTitle),
+          bgMusicDriveId: sanitizeString(raw.bgMusicDriveId, 128, ''),
+          driveFolderId: sanitizeString(raw.driveFolderId, 128, ''),
+          customFieldDefs: Array.isArray(raw.customFieldDefs)
+            ? raw.customFieldDefs.slice(0, 15)
+            : DEFAULT_MUSEUM_SETTINGS.customFieldDefs,
+          defaultPaintings: Array.isArray(raw.defaultPaintings) && raw.defaultPaintings.length > 0
+            ? raw.defaultPaintings.slice(0, 8)
+            : DEFAULT_MUSEUM_SETTINGS.defaultPaintings,
+        },
+        true
+      );
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.GET, SETTINGS_DOC_PATH);
+    }
+  );
+}
+
+export function subscribePublicExhibits(
+  onData: (exhibits: MuseumExhibit[], isFromCloud: boolean) => void
+) {
+  const q = query(
+    collection(db, EXHIBITS_COLLECTION),
+    where('visibility', '==', 'public'),
+    orderBy('orderIndex', 'asc')
+  );
+
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      if (snapshot.empty) {
+        onData(DEFAULT_EXHIBITS, false);
+        return;
+      }
+      const list: MuseumExhibit[] = snapshot.docs.map((d) => mapExhibitDoc(d.id, d.data()));
+      onData(list, true);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, EXHIBITS_COLLECTION);
+    }
+  );
+}
+
+export function subscribeAdminExhibits(
+  onData: (exhibits: MuseumExhibit[]) => void,
+  onError?: (err: Error) => void
+) {
+  const q = query(collection(db, EXHIBITS_COLLECTION), orderBy('orderIndex', 'asc'));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: MuseumExhibit[] = snapshot.docs.map((d) => mapExhibitDoc(d.id, d.data()));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, EXHIBITS_COLLECTION);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+function mapExhibitDoc(id: string, raw: Record<string, unknown>): MuseumExhibit {
+  const modelKey =
+    raw.proceduralModelKey === 'camera' ||
+    raw.proceduralModelKey === 'microphone' ||
+    raw.proceduralModelKey === 'recorder'
+      ? raw.proceduralModelKey
+      : 'none';
+
+  return {
+    id,
+    title: sanitizeString(raw.title, 140, 'Thiết bị chưa đặt tên'),
+    accessionCode: sanitizeString(raw.accessionCode, 48, 'HTV-000'),
+    category: sanitizeString(raw.category, 64, 'Truyền hình'),
+    era: sanitizeString(raw.era, 64, 'Thập niên 1970'),
+    manufacturer: sanitizeString(raw.manufacturer, 120, ''),
+    description: sanitizeString(raw.description, 4000, ''),
+    thumbnailUrl: sanitizeString(raw.thumbnailUrl, 1000, ''),
+    thumbnailDriveId: sanitizeString(raw.thumbnailDriveId, 128, ''),
+    glbUrl: sanitizeString(raw.glbUrl, 1000, ''),
+    glbDriveId: sanitizeString(raw.glbDriveId, 128, ''),
+    glbFileName: sanitizeString(raw.glbFileName, 255, ''),
+    glbFileSize: typeof raw.glbFileSize === 'number' ? raw.glbFileSize : 0,
+    proceduralModelKey: modelKey,
+    paintings: Array.isArray(raw.paintings) ? raw.paintings.slice(0, 8) : [],
+    customFields: Array.isArray(raw.customFields) ? raw.customFields.slice(0, 15) : [],
+    featured: Boolean(raw.featured),
+    orderIndex: typeof raw.orderIndex === 'number' ? raw.orderIndex : 0,
+    visibility: raw.visibility === 'draft' ? 'draft' : 'public',
+    ownerUid: sanitizeString(raw.ownerUid, 128, ''),
+  };
+}
+
+export async function saveMuseumSettings(settings: MuseumSettings, uid: string): Promise<void> {
+  const payload = {
+    siteTitle: sanitizeString(settings.siteTitle.trim(), 120, 'Bảo tàng Thiết bị Cổ HTV'),
+    siteSubtitle: sanitizeString(settings.siteSubtitle.trim(), 200, ''),
+    logoUrl: sanitizeString(settings.logoUrl.trim(), 1000, ''),
+    logoDriveId: sanitizeString(settings.logoDriveId.trim(), 128, ''),
+    primaryColor: /^#[0-9a-fA-F]{6}$/.test(settings.primaryColor) ? settings.primaryColor : '#C89D54',
+    accentColor: /^#[0-9a-fA-F]{6}$/.test(settings.accentColor) ? settings.accentColor : '#8B261D',
+    backgroundColor: /^#[0-9a-fA-F]{6}$/.test(settings.backgroundColor) ? settings.backgroundColor : '#12100E',
+    themeMode: settings.themeMode === 'archival-ivory' ? 'archival-ivory' : 'classical-dark',
+    bgMusicUrl: sanitizeString(settings.bgMusicUrl.trim(), 1000, ''),
+    bgMusicTitle: sanitizeString(settings.bgMusicTitle.trim(), 160, ''),
+    bgMusicDriveId: sanitizeString(settings.bgMusicDriveId.trim(), 128, ''),
+    driveFolderId: sanitizeString(settings.driveFolderId.trim(), 128, ''),
+    customFieldDefs: settings.customFieldDefs.slice(0, 15).map((f) => ({
+      key: sanitizeString(f.key, 64),
+      label: sanitizeString(f.label, 100),
+    })),
+    defaultPaintings: settings.defaultPaintings.slice(0, 8).map((p) => ({
+      title: sanitizeString(p.title, 140),
+      caption: sanitizeString(p.caption, 400),
+      imageUrl: sanitizeString(p.imageUrl, 1000),
+      driveFileId: sanitizeString(p.driveFileId, 128),
+    })),
+    updatedBy: uid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'settings', 'museum'), payload, { merge: false });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, SETTINGS_DOC_PATH);
+  }
+}
+
+export async function saveExhibit(
+  exhibit: MuseumExhibit,
+  uid: string,
+  isNew: boolean
+): Promise<void> {
+  const safeId = exhibit.id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128);
+  const path = `${EXHIBITS_COLLECTION}/${safeId}`;
+
+  const basePayload = {
+    title: sanitizeString(exhibit.title.trim(), 140, 'Thiết bị HTV'),
+    accessionCode: sanitizeString(exhibit.accessionCode.trim(), 48, 'HTV-001'),
+    category: sanitizeString(exhibit.category.trim(), 64, 'Truyền hình'),
+    era: sanitizeString(exhibit.era.trim(), 64, 'Thập niên 1970'),
+    manufacturer: sanitizeString(exhibit.manufacturer.trim(), 120, ''),
+    description: sanitizeString(exhibit.description.trim(), 4000, ''),
+    thumbnailUrl: sanitizeString(exhibit.thumbnailUrl.trim(), 1000, ''),
+    thumbnailDriveId: sanitizeString(exhibit.thumbnailDriveId.trim(), 128, ''),
+    glbUrl: sanitizeString(exhibit.glbUrl.trim(), 1000, ''),
+    glbDriveId: sanitizeString(exhibit.glbDriveId.trim(), 128, ''),
+    glbFileName: sanitizeString(exhibit.glbFileName.trim(), 255, ''),
+    glbFileSize: Math.max(0, Number(exhibit.glbFileSize) || 0),
+    proceduralModelKey: exhibit.proceduralModelKey || 'none',
+    paintings: exhibit.paintings.slice(0, 8).map((p) => ({
+      title: sanitizeString(p.title, 140),
+      caption: sanitizeString(p.caption, 400),
+      imageUrl: sanitizeString(p.imageUrl, 1000),
+      driveFileId: sanitizeString(p.driveFileId, 128),
+    })),
+    customFields: exhibit.customFields.slice(0, 15).map((cf) => ({
+      key: sanitizeString(cf.key, 64),
+      label: sanitizeString(cf.label, 100),
+      value: sanitizeString(cf.value, 300),
+    })),
+    featured: Boolean(exhibit.featured),
+    orderIndex: Number(exhibit.orderIndex) || 0,
+    visibility: exhibit.visibility === 'draft' ? 'draft' : 'public',
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (isNew) {
+      await setDoc(doc(db, EXHIBITS_COLLECTION, safeId), {
+        ...basePayload,
+        ownerUid: uid,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(
+        doc(db, EXHIBITS_COLLECTION, safeId),
+        basePayload,
+        { merge: true }
+      );
+    }
+  } catch (error) {
+    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteExhibitDoc(exhibitId: string): Promise<void> {
+  const path = `${EXHIBITS_COLLECTION}/${exhibitId}`;
+  try {
+    await deleteDoc(doc(db, EXHIBITS_COLLECTION, exhibitId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function seedDefaultCollectionToCloud(uid: string): Promise<void> {
+  await saveMuseumSettings(DEFAULT_MUSEUM_SETTINGS, uid);
+  for (const exhibit of DEFAULT_EXHIBITS) {
+    await saveExhibit(exhibit, uid, true);
+  }
+}

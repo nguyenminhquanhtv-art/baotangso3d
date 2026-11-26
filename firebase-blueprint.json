@@ -1,0 +1,121 @@
+{
+  "entities": {
+    "MuseumSettings": {
+      "title": "MuseumSettings",
+      "description": "Global museum branding, theme colors, background music, custom metadata field definitions, and default gallery paintings.",
+      "type": "object",
+      "properties": {
+        "siteTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "siteSubtitle": { "type": "string", "maxLength": 200 },
+        "logoUrl": { "type": "string", "maxLength": 1000 },
+        "logoDriveId": { "type": "string", "maxLength": 128 },
+        "primaryColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "maxLength": 7 },
+        "accentColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "maxLength": 7 },
+        "backgroundColor": { "type": "string", "pattern": "^#[0-9a-fA-F]{6}$", "maxLength": 7 },
+        "themeMode": { "type": "string", "enum": ["classical-dark", "archival-ivory"], "maxLength": 32 },
+        "bgMusicUrl": { "type": "string", "maxLength": 1000 },
+        "bgMusicTitle": { "type": "string", "maxLength": 160 },
+        "bgMusicDriveId": { "type": "string", "maxLength": 128 },
+        "driveFolderId": { "type": "string", "maxLength": 128 },
+        "customFieldDefs": { "type": "array" },
+        "defaultPaintings": { "type": "array" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "siteTitle",
+        "siteSubtitle",
+        "logoUrl",
+        "logoDriveId",
+        "primaryColor",
+        "accentColor",
+        "backgroundColor",
+        "themeMode",
+        "bgMusicUrl",
+        "bgMusicTitle",
+        "bgMusicDriveId",
+        "driveFolderId",
+        "customFieldDefs",
+        "defaultPaintings",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
+    "MuseumExhibit": {
+      "title": "MuseumExhibit",
+      "description": "Vintage broadcast equipment artifact displayed in the 3D museum gallery.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "accessionCode": { "type": "string", "minLength": 1, "maxLength": 48 },
+        "category": { "type": "string", "maxLength": 64 },
+        "era": { "type": "string", "maxLength": 64 },
+        "manufacturer": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 4000 },
+        "thumbnailUrl": { "type": "string", "maxLength": 1000 },
+        "thumbnailDriveId": { "type": "string", "maxLength": 128 },
+        "glbUrl": { "type": "string", "maxLength": 1000 },
+        "glbDriveId": { "type": "string", "maxLength": 128 },
+        "glbFileName": { "type": "string", "maxLength": 255 },
+        "glbFileSize": { "type": "number" },
+        "proceduralModelKey": { "type": "string", "enum": ["camera", "microphone", "recorder", "none"], "maxLength": 32 },
+        "paintings": { "type": "array" },
+        "customFields": { "type": "array" },
+        "featured": { "type": "boolean" },
+        "orderIndex": { "type": "number" },
+        "visibility": { "type": "string", "enum": ["public", "draft"], "maxLength": 16 },
+        "ownerUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "accessionCode",
+        "category",
+        "era",
+        "manufacturer",
+        "description",
+        "thumbnailUrl",
+        "thumbnailDriveId",
+        "glbUrl",
+        "glbDriveId",
+        "glbFileName",
+        "glbFileSize",
+        "proceduralModelKey",
+        "paintings",
+        "customFields",
+        "featured",
+        "orderIndex",
+        "visibility",
+        "ownerUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized museum curator / administrator record.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 256 },
+        "role": { "type": "string", "enum": ["curator"], "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/MuseumSettings" },
+      "description": "Global museum settings document (museum)."
+    },
+    "/exhibits/{exhibitId}": {
+      "schema": { "$ref": "#/entities/MuseumExhibit" },
+      "description": "Publicly viewable vintage HTV broadcast exhibits managed by admins."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Administrator registry."
+    }
+  }
+}
