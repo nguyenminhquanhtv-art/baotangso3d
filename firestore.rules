@@ -44,6 +44,13 @@ service cloud.firestore {
         'siteSubtitle',
         'logoUrl',
         'logoDriveId',
+        'heroTitle',
+        'heroDescription',
+        'heroImageUrl',
+        'heritageEyebrow',
+        'heritageTitle',
+        'heritageDescription',
+        'footerText',
         'primaryColor',
         'accentColor',
         'backgroundColor',
@@ -62,6 +69,13 @@ service cloud.firestore {
         'siteSubtitle',
         'logoUrl',
         'logoDriveId',
+        'heroTitle',
+        'heroDescription',
+        'heroImageUrl',
+        'heritageEyebrow',
+        'heritageTitle',
+        'heritageDescription',
+        'footerText',
         'primaryColor',
         'accentColor',
         'backgroundColor',
@@ -79,6 +93,13 @@ service cloud.firestore {
       data.siteSubtitle is string && data.siteSubtitle.size() <= 200 &&
       data.logoUrl is string && data.logoUrl.size() <= 1000 &&
       data.logoDriveId is string && data.logoDriveId.size() <= 128 &&
+      data.heroTitle is string && data.heroTitle.size() <= 200 &&
+      data.heroDescription is string && data.heroDescription.size() <= 600 &&
+      data.heroImageUrl is string && data.heroImageUrl.size() <= 1000 &&
+      data.heritageEyebrow is string && data.heritageEyebrow.size() <= 120 &&
+      data.heritageTitle is string && data.heritageTitle.size() <= 200 &&
+      data.heritageDescription is string && data.heritageDescription.size() <= 1000 &&
+      data.footerText is string && data.footerText.size() <= 300 &&
       isHexColor(data.primaryColor) &&
       isHexColor(data.accentColor) &&
       isHexColor(data.backgroundColor) &&
@@ -182,6 +203,13 @@ service cloud.firestore {
           'siteSubtitle',
           'logoUrl',
           'logoDriveId',
+          'heroTitle',
+          'heroDescription',
+          'heroImageUrl',
+          'heritageEyebrow',
+          'heritageTitle',
+          'heritageDescription',
+          'footerText',
           'primaryColor',
           'accentColor',
           'backgroundColor',

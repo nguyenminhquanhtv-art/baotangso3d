@@ -1243,6 +1243,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
             <button
               type="button"
+              data-music-toggle="true"
               onClick={onToggleMusic}
               className="flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
             >

@@ -24,6 +24,13 @@ export interface MuseumSettings {
   siteSubtitle: string;
   logoUrl: string;
   logoDriveId: string;
+  heroTitle: string;
+  heroDescription: string;
+  heroImageUrl: string;
+  heritageEyebrow: string;
+  heritageTitle: string;
+  heritageDescription: string;
+  footerText: string;
   primaryColor: string;
   accentColor: string;
   backgroundColor: string;

@@ -9,9 +9,23 @@ class MuseumAudioController {
   private masterGain: GainNode | null = null;
   private isPlaying = false;
   private currentUrl = '';
+  private listeners = new Set<(playing: boolean) => void>();
 
   public getPlaying(): boolean {
     return this.isPlaying;
+  }
+
+  public subscribe(listener: (playing: boolean) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  private notify() {
+    for (const listener of this.listeners) {
+      listener(this.isPlaying);
+    }
   }
 
   public setSourceUrl(url: string) {
@@ -29,11 +43,10 @@ class MuseumAudioController {
       this.stop();
       return false;
     }
-    await this.play(url);
-    return this.isPlaying;
+    return this.play(url);
   }
 
-  public async play(url: string): Promise<void> {
+  public async play(url: string): Promise<boolean> {
     this.stop();
     this.currentUrl = url;
 
@@ -45,20 +58,49 @@ class MuseumAudioController {
         await audio.play();
         this.audioEl = audio;
         this.isPlaying = true;
-        return;
+        this.notify();
+        return true;
       } catch (err) {
+        const isAutoplayBlocked =
+          err instanceof DOMException && err.name === 'NotAllowedError';
+        if (isAutoplayBlocked) {
+          // Browser blocked autoplay before user gesture; wait for first touch/click
+          this.isPlaying = false;
+          this.notify();
+          return false;
+        }
         console.warn('Could not play external audio URL, falling back to ambient synth:', err);
       }
     }
 
-    this.startClassicalSynth();
+    return this.startClassicalSynth();
   }
 
-  private startClassicalSynth() {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
+  private async startClassicalSynth(): Promise<boolean> {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return false;
 
     const ctx = new AudioCtx();
+    if (ctx.state === 'suspended') {
+      try {
+        await Promise.race([
+          ctx.resume(),
+          new Promise<void>((resolve) => window.setTimeout(resolve, 120)),
+        ]);
+      } catch {
+        // ignore resume error
+      }
+    }
+
+    if ((ctx.state as string) !== 'running') {
+      void ctx.close().catch(() => undefined);
+      this.isPlaying = false;
+      this.notify();
+      return false;
+    }
+
     const master = ctx.createGain();
     master.gain.value = 0.08;
     master.connect(ctx.destination);
@@ -66,13 +108,14 @@ class MuseumAudioController {
     this.audioCtx = ctx;
     this.masterGain = master;
     this.isPlaying = true;
+    this.notify();
 
     // Warm classical D-minor / F-major chamber progressions
     const chords = [
       [146.83, 220.0, 261.63, 349.23], // Dm7
       [130.81, 196.0, 246.94, 329.63], // Cmaj7
       [116.54, 174.61, 220.0, 293.66], // Bbmaj7
-      [110.0, 164.81, 220.0, 277.18],  // A7
+      [110.0, 164.81, 220.0, 277.18], // A7
     ];
     let step = 0;
 
@@ -108,9 +151,11 @@ class MuseumAudioController {
 
     playChord();
     this.synthTimer = window.setInterval(playChord, 5000);
+    return true;
   }
 
   public stop() {
+    const changed = this.isPlaying;
     this.isPlaying = false;
     if (this.audioEl) {
       this.audioEl.pause();
@@ -122,9 +167,12 @@ class MuseumAudioController {
       this.synthTimer = null;
     }
     if (this.audioCtx) {
-      void this.audioCtx.close();
+      void this.audioCtx.close().catch(() => undefined);
       this.audioCtx = null;
       this.masterGain = null;
+    }
+    if (changed) {
+      this.notify();
     }
   }
 }

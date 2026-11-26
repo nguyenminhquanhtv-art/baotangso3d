@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import { ArrowUpRight, Box, Compass, Volume2, VolumeX } from 'lucide-react';
 import { AdminPortal } from './components/AdminPortal';
@@ -23,6 +23,8 @@ function MuseumApp() {
   const [adminOpen, setAdminOpen] = useState(false);
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
 
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const userMutedRef = useRef(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [driveToken, setDriveToken] = useState<string | null>(null);
 
@@ -31,9 +33,13 @@ function MuseumApp() {
       setFirebaseUser(user);
       setDriveToken(token);
     });
+    const unsubAudio = museumAudio.subscribe((playing) => {
+      setIsMusicPlaying(playing);
+    });
     const unsubSettings = subscribeMuseumSettings((data, exists) => {
       setSettings(data);
       setSettingsInCloud(exists);
+      setSettingsLoaded(true);
     });
     const unsubExhibits = subscribePublicExhibits((list, fromCloud) => {
       setExhibits(list);
@@ -42,6 +48,7 @@ function MuseumApp() {
 
     return () => {
       unsubAuth();
+      unsubAudio();
       unsubSettings();
       unsubExhibits();
       museumAudio.stop();
@@ -69,9 +76,61 @@ function MuseumApp() {
     museumAudio.setSourceUrl(resolvedMusicUrl);
   }, [resolvedMusicUrl]);
 
+  // Auto-play background music on load; if mobile/desktop browser blocks autoplay,
+  // start immediately on the visitor's very first tap/click anywhere on the page.
+  useEffect(() => {
+    if (!settingsLoaded || userMutedRef.current) return;
+
+    let cancelled = false;
+    let unlocking = false;
+    let cleanupListeners = () => {};
+
+    const tryStart = async () => {
+      if (cancelled || unlocking || userMutedRef.current || museumAudio.getPlaying()) return;
+      unlocking = true;
+      try {
+        const started = await museumAudio.play(resolvedMusicUrl);
+        if (started || cancelled) {
+          cleanupListeners();
+        }
+      } finally {
+        unlocking = false;
+      }
+    };
+
+    void tryStart().then(() => {
+      if (cancelled || userMutedRef.current || museumAudio.getPlaying()) return;
+      const onFirstGesture = (e: Event) => {
+        const target = e.target as HTMLElement | null;
+        if (target?.closest('[data-music-toggle="true"]')) return;
+        void tryStart();
+      };
+      window.addEventListener('pointerdown', onFirstGesture, { passive: true });
+      window.addEventListener('touchstart', onFirstGesture, { passive: true });
+      window.addEventListener('keydown', onFirstGesture, { passive: true });
+      cleanupListeners = () => {
+        window.removeEventListener('pointerdown', onFirstGesture);
+        window.removeEventListener('touchstart', onFirstGesture);
+        window.removeEventListener('keydown', onFirstGesture);
+      };
+    });
+
+    return () => {
+      cancelled = true;
+      cleanupListeners();
+    };
+  }, [settingsLoaded, resolvedMusicUrl]);
+
   const handleToggleMusic = async () => {
-    const playing = await museumAudio.toggle(resolvedMusicUrl);
-    setIsMusicPlaying(playing);
+    if (museumAudio.getPlaying()) {
+      userMutedRef.current = true;
+      museumAudio.stop();
+      setIsMusicPlaying(false);
+    } else {
+      userMutedRef.current = false;
+      const playing = await museumAudio.play(resolvedMusicUrl);
+      setIsMusicPlaying(playing);
+    }
   };
 
   const categories = useMemo(() => {
@@ -186,10 +245,10 @@ function MuseumApp() {
                 className="font-editorial mt-3 text-4xl font-semibold leading-[1.1] tracking-tight sm:text-5xl lg:text-6xl"
                 style={{ textWrap: 'balance' }}
               >
-                Lưu giữ ký ức phát thanh và truyền hình Sài Gòn
+                {settings.heroTitle || DEFAULT_MUSEUM_SETTINGS.heroTitle}
               </h1>
               <p className={`mt-5 max-w-xl text-base leading-relaxed ${mutedText}`}>
-                Khám phá bộ sưu tập thiết bị ghi hình, thu thanh và truyền dẫn cổ điển của Đài Phát thanh & Truyền hình TP. Hồ Chí Minh trong phòng trưng bày 3D tương tác 360 độ.
+                {settings.heroDescription || DEFAULT_MUSEUM_SETTINGS.heroDescription}
               </p>
 
               <div className="mt-8 flex flex-wrap items-center gap-4">
@@ -206,6 +265,7 @@ function MuseumApp() {
 
                 <button
                   type="button"
+                  data-music-toggle="true"
                   onClick={handleToggleMusic}
                   className={`flex items-center gap-2 rounded-lg border px-4 py-3 text-xs font-medium transition-colors whitespace-nowrap ${
                     isIvory
@@ -228,8 +288,8 @@ function MuseumApp() {
                 className={`h-full overflow-hidden rounded-2xl border ${dividerClass} shadow-2xl`}
               >
                 <img
-                  src={HERO_MUSEUM_IMAGE}
-                  alt="Đại sảnh Bảo tàng Thiết bị Cổ HTV"
+                  src={resolveDriveMediaUrl(settings.heroImageUrl || HERO_MUSEUM_IMAGE, 'image')}
+                  alt={settings.siteTitle}
                   referrerPolicy="no-referrer"
                   className="h-full min-h-[300px] w-full object-cover lg:h-full"
                 />
@@ -363,13 +423,13 @@ function MuseumApp() {
                 className="font-tabular text-xs uppercase tracking-widest"
                 style={{ color: settings.primaryColor }}
               >
-                01. Di sản kỹ thuật truyền hình
+                {settings.heritageEyebrow || DEFAULT_MUSEUM_SETTINGS.heritageEyebrow}
               </p>
               <h2 className="font-editorial mt-2 text-3xl font-semibold sm:text-4xl">
-                Từ những thước phim truyền hình đầu tiên đến không gian số 3D
+                {settings.heritageTitle || DEFAULT_MUSEUM_SETTINGS.heritageTitle}
               </h2>
               <p className={`mt-4 max-w-2xl text-base leading-relaxed ${mutedText}`}>
-                Mỗi máy quay trường quay, micro ruy-băng hay đầu băng từ từng phục vụ tại Đài Phát thanh và Truyền hình TP. Hồ Chí Minh đều được số hóa thành mô hình 3D chuẩn GLB, đặt trên bệ đá cẩm thạch giữa vòng tròn tranh tư liệu lịch sử để thế hệ trẻ hôm nay có thể xoay ngắm từng chi tiết cơ khí.
+                {settings.heritageDescription || DEFAULT_MUSEUM_SETTINGS.heritageDescription}
               </p>
             </div>
 
@@ -408,7 +468,7 @@ function MuseumApp() {
       {/* Clean Institutional Footer */}
       <footer className={`border-t ${dividerClass} py-8`}>
         <div className={`mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 text-xs ${mutedText}`}>
-          <span>{settings.siteTitle} · {settings.siteSubtitle}</span>
+          <span>{settings.footerText || `${settings.siteTitle} · ${settings.siteSubtitle}`}</span>
           <button
             type="button"
             onClick={() => setAdminOpen(true)}

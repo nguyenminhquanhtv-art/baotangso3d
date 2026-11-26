@@ -1716,6 +1716,161 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     </div>
                   </div>
 
+                  {/* Homepage Hero, Heritage & Footer Content */}
+                  <div className="rounded-xl border border-stone-800 bg-black/25 p-5 space-y-4">
+                    <div>
+                      <h4 className="text-sm font-semibold text-stone-200">
+                        Nội dung Trang chủ &amp; Chân trang (Hero / Lịch sử / Footer)
+                      </h4>
+                      <p className="mt-0.5 text-xs text-stone-400">
+                        Chỉnh sửa trực tiếp chữ đầu trang, đoạn giới thiệu di sản và thông tin cố định dưới chân trang mà không cần sửa code.
+                      </p>
+                    </div>
+
+                    <div className="space-y-3">
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Tiêu đề lớn đầu trang (Hero)
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={200}
+                          value={draftSettings.heroTitle}
+                          onChange={(e) =>
+                            setDraftSettings({ ...draftSettings, heroTitle: e.target.value })
+                          }
+                          placeholder="Ví dụ: Lưu giữ ký ức phát thanh và truyền hình Sài Gòn"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Mô tả ngắn đầu trang
+                        </label>
+                        <textarea
+                          rows={2}
+                          maxLength={600}
+                          value={draftSettings.heroDescription}
+                          onChange={(e) =>
+                            setDraftSettings({ ...draftSettings, heroDescription: e.target.value })
+                          }
+                          placeholder="Khám phá bộ sưu tập thiết bị..."
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs leading-relaxed text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <label className="block text-xs font-medium text-stone-300">
+                            Ảnh đại sảnh đầu trang (Hero)
+                          </label>
+                          <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs text-stone-200 hover:bg-stone-800">
+                            <Upload className="h-3.5 w-3.5" />
+                            <span>Tải ảnh lên Google Drive</span>
+                            <input
+                              type="file"
+                              accept="image/*"
+                              className="hidden"
+                              onChange={(e) => {
+                                const f = e.target.files?.[0];
+                                e.target.value = '';
+                                if (f) {
+                                  void handleUploadImageToDrive(f, (url) =>
+                                    setDraftSettings((prev) => ({
+                                      ...prev,
+                                      heroImageUrl: url,
+                                    }))
+                                  );
+                                }
+                              }}
+                            />
+                          </label>
+                        </div>
+                        <input
+                          type="text"
+                          maxLength={1000}
+                          value={draftSettings.heroImageUrl}
+                          onChange={(e) =>
+                            setDraftSettings({ ...draftSettings, heroImageUrl: e.target.value })
+                          }
+                          placeholder="URL ảnh đại sảnh (hoặc dùng ảnh mặc định)"
+                          className="w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="border-t border-stone-800/80 pt-4 space-y-3">
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        <div>
+                          <label className="block text-xs font-medium text-stone-300">
+                            Nhãn mục giới thiệu (Lịch sử HTV)
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={120}
+                            value={draftSettings.heritageEyebrow}
+                            onChange={(e) =>
+                              setDraftSettings({ ...draftSettings, heritageEyebrow: e.target.value })
+                            }
+                            placeholder="01. Di sản kỹ thuật truyền hình"
+                            className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-medium text-stone-300">
+                            Tiêu đề mục giới thiệu
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={200}
+                            value={draftSettings.heritageTitle}
+                            onChange={(e) =>
+                              setDraftSettings({ ...draftSettings, heritageTitle: e.target.value })
+                            }
+                            placeholder="Từ những thước phim truyền hình đầu tiên..."
+                            className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Đoạn văn giới thiệu di sản (mục 01. Di sản kỹ thuật truyền hình)
+                        </label>
+                        <textarea
+                          rows={3}
+                          maxLength={1000}
+                          value={draftSettings.heritageDescription}
+                          onChange={(e) =>
+                            setDraftSettings({
+                              ...draftSettings,
+                              heritageDescription: e.target.value,
+                            })
+                          }
+                          placeholder="Mỗi máy quay trường quay, micro ruy-băng hay đầu băng từ..."
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs leading-relaxed text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="border-t border-stone-800/80 pt-4">
+                      <label className="block text-xs font-medium text-stone-300">
+                        Thông tin cố định dưới chân trang (Footer)
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={300}
+                        value={draftSettings.footerText}
+                        onChange={(e) =>
+                          setDraftSettings({ ...draftSettings, footerText: e.target.value })
+                        }
+                        placeholder="Ví dụ: Bảo tàng Thiết bị Cổ HTV · Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh"
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                      />
+                    </div>
+                  </div>
+
                   <div className="flex justify-end">
                     <button
                       type="button"

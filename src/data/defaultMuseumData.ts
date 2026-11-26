@@ -34,6 +34,15 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   siteSubtitle: 'Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh',
   logoUrl: '',
   logoDriveId: '',
+  heroTitle: 'Lưu giữ ký ức phát thanh và truyền hình Sài Gòn',
+  heroDescription:
+    'Khám phá bộ sưu tập thiết bị ghi hình, thu thanh và truyền dẫn cổ điển của Đài Phát thanh & Truyền hình TP. Hồ Chí Minh trong phòng trưng bày 3D tương tác 360 độ.',
+  heroImageUrl: HERO_MUSEUM_IMAGE,
+  heritageEyebrow: '01. Di sản kỹ thuật truyền hình',
+  heritageTitle: 'Từ những thước phim truyền hình đầu tiên đến không gian số 3D',
+  heritageDescription:
+    'Mỗi máy quay trường quay, micro ruy-băng hay đầu băng từ từng phục vụ tại Đài Phát thanh và Truyền hình TP. Hồ Chí Minh đều được số hóa thành mô hình 3D chuẩn GLB, đặt trên bệ đá cẩm thạch giữa vòng tròn tranh tư liệu lịch sử để thế hệ trẻ hôm nay có thể xoay ngắm từng chi tiết cơ khí.',
+  footerText: 'Bảo tàng Thiết bị Cổ HTV · Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh',
   primaryColor: '#C89D54',
   accentColor: '#8B261D',
   backgroundColor: '#12100E',
