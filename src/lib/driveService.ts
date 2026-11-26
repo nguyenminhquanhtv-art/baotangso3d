@@ -1,4 +1,3 @@
-import firebaseConfig from '../../firebase-applet-config.json';
 import { DriveAssetFile, DriveQuotaInfo } from '../types/museum';
 
 const MUSEUM_FOLDER_NAME = 'HTV_Museum_Assets';
@@ -350,19 +349,25 @@ export function extractDriveFileId(input: string): string | null {
   return match ? match[1] : null;
 }
 
-export function resolveDriveMediaUrl(rawUrl: string): string {
+export function resolveDriveMediaUrl(
+  rawUrl: string,
+  kind: 'glb' | 'image' | 'audio' = 'image'
+): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
+  if (trimmed.startsWith('/api/drive-media/')) {
+    return trimmed;
+  }
   const isDriveRef =
-    trimmed.startsWith('/api/drive-media/') ||
     trimmed.includes('drive.google.com') ||
     trimmed.includes('drive.usercontent.google.com') ||
+    trimmed.includes('googleapis.com/drive/') ||
     /^[a-zA-Z0-9_-]{20,128}$/.test(trimmed);
 
   if (isDriveRef) {
     const fileId = extractDriveFileId(trimmed);
-    if (fileId && firebaseConfig.apiKey) {
-      return `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+    if (fileId) {
+      return `/api/drive-media/${encodeURIComponent(fileId)}?kind=${kind}`;
     }
   }
   return trimmed;

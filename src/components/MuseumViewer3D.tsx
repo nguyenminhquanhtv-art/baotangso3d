@@ -33,10 +33,10 @@ interface MuseumViewer3DProps {
 const _camTargetPos = new THREE.Vector3();
 const _orbitTarget = new THREE.Vector3();
 
-const GLB_CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB chunks stay well under Cloud Run's 32 MB response cap
+const GLB_CHUNK_SIZE = 3 * 1024 * 1024; // 3 MB chunks stay safely under Vercel (4.5 MB) and Cloud Run (32 MB) limits
 
 function normalizeGlbFetchUrl(rawUrl: string): string {
-  return resolveDriveMediaUrl(rawUrl);
+  return resolveDriveMediaUrl(rawUrl, 'glb');
 }
 
 async function readErrorMessage(res: Response): Promise<string> {
@@ -136,9 +136,37 @@ async function loadGlbArrayBufferWithChunks(
   const match = contentRange.match(/bytes\s+(\d+)-(\d+)\/(\d+|\*)/i);
   const firstBuf = new Uint8Array(await firstRes.arrayBuffer());
 
-  if (!match || match[3] === '*') {
+  if (!match) {
     onProgress(99, firstBuf.byteLength, firstBuf.byteLength);
     return firstBuf.buffer;
+  }
+
+  // Fallback if upstream did not report total size (`bytes 0-end/*`)
+  if (match[3] === '*') {
+    if (firstBuf.byteLength < GLB_CHUNK_SIZE) {
+      onProgress(99, firstBuf.byteLength, firstBuf.byteLength);
+      return firstBuf.buffer;
+    }
+    const parts: Uint8Array[] = [firstBuf];
+    let totalLoaded = firstBuf.byteLength;
+    let cursor = Number(match[2]) + 1;
+    while (true) {
+      onProgress(50, totalLoaded, 0);
+      const nextChunk = await fetchChunkWithRetry(url, cursor, cursor + GLB_CHUNK_SIZE - 1, signal);
+      if (nextChunk.byteLength === 0) break;
+      parts.push(nextChunk);
+      totalLoaded += nextChunk.byteLength;
+      if (nextChunk.byteLength < GLB_CHUNK_SIZE) break;
+      cursor += nextChunk.byteLength;
+    }
+    const merged = new Uint8Array(totalLoaded);
+    let offset = 0;
+    for (const part of parts) {
+      merged.set(part, offset);
+      offset += part.byteLength;
+    }
+    onProgress(99, totalLoaded, totalLoaded);
+    return merged.buffer;
   }
 
   const startByte = Number(match[1]);
@@ -654,7 +682,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       });
       if (painting.imageUrl) {
         textureLoader.load(
-          resolveDriveMediaUrl(painting.imageUrl),
+          resolveDriveMediaUrl(painting.imageUrl, 'image'),
           (tex) => {
             tex.colorSpace = THREE.SRGBColorSpace;
             tex.anisotropy = maxAniso;

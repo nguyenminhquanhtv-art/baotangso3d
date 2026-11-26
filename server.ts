@@ -213,18 +213,7 @@ async function openDriveMediaUpstream(
   range: string | undefined,
   signal: AbortSignal
 ): Promise<globalThis.Response> {
-  // 1) Primary: Google Drive API v3 public alt=media (supports files >50MB & Range with no HTML interstitial)
-  if (firebaseApiKey) {
-    const apiUrl = `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&key=${encodeURIComponent(firebaseApiKey)}`;
-    const { response } = await fetchDriveWithSafeRedirects(apiUrl, { method, range, signal });
-    const ct = response.headers.get('content-type') || '';
-    if ((response.ok || response.status === 206) && !ct.includes('text/html')) {
-      return response;
-    }
-    await response.body?.cancel().catch(() => undefined);
-  }
-
-  // 2) Fallback: drive.usercontent.google.com with automatic HTML virus-scan form bypass
+  // 1) Primary: drive.usercontent.google.com with automatic HTML virus-scan form bypass
   const primaryUrl = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`;
   const attempt1 = await fetchDriveWithSafeRedirects(primaryUrl, { method: 'GET', range, signal });
   const ct1 = attempt1.response.headers.get('content-type') || '';

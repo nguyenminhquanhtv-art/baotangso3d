@@ -61,7 +61,7 @@ function MuseumApp() {
   }, [settings]);
 
   const resolvedMusicUrl = useMemo(
-    () => resolveDriveMediaUrl(settings.bgMusicUrl),
+    () => resolveDriveMediaUrl(settings.bgMusicUrl, 'audio'),
     [settings.bgMusicUrl]
   );
 
@@ -112,7 +112,7 @@ function MuseumApp() {
           >
             {settings.logoUrl && (
               <img
-                src={resolveDriveMediaUrl(settings.logoUrl)}
+                src={resolveDriveMediaUrl(settings.logoUrl, 'image')}
                 alt={settings.siteTitle}
                 referrerPolicy="no-referrer"
                 className="h-8 w-8 rounded object-contain"
@@ -313,7 +313,7 @@ function MuseumApp() {
               >
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-stone-900">
                   <img
-                    src={resolveDriveMediaUrl(item.thumbnailUrl)}
+                    src={resolveDriveMediaUrl(item.thumbnailUrl, 'image')}
                     alt={item.title}
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
