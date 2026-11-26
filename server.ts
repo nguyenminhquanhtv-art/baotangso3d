@@ -134,11 +134,35 @@ function getSetCookieHeaders(headers: Headers): string[] {
   return single ? [single] : [];
 }
 
+const MAX_NODE_CHUNK_BYTES = 24 * 1024 * 1024; // 24 MiB stays safely under Cloud Run 32 MB cap
+const DRIVE_TARGET_CACHE_TTL_MS = 5 * 60 * 1000;
+
+interface CachedDriveTarget {
+  url: string;
+  cookie: string;
+  expiresAt: number;
+}
+
+const resolvedDriveTargets = new Map<string, CachedDriveTarget>();
+
+function cacheResolvedDriveTarget(fileId: string, url: string, cookie: string) {
+  if (!isAllowedDriveUrl(url)) return;
+  if (resolvedDriveTargets.size >= 100) {
+    const oldestKey = resolvedDriveTargets.keys().next().value;
+    if (oldestKey) resolvedDriveTargets.delete(oldestKey);
+  }
+  resolvedDriveTargets.set(fileId, {
+    url,
+    cookie,
+    expiresAt: Date.now() + DRIVE_TARGET_CACHE_TTL_MS,
+  });
+}
+
 async function fetchDriveWithSafeRedirects(
   initialUrl: string,
   options: { method?: string; range?: string; cookie?: string; signal?: AbortSignal } = {},
   maxRedirects = 6
-): Promise<{ response: globalThis.Response; cookie: string }> {
+): Promise<{ response: globalThis.Response; cookie: string; finalUrl: string }> {
   let currentUrl = initialUrl;
   let cookie = options.cookie || '';
 
@@ -166,12 +190,12 @@ async function fetchDriveWithSafeRedirects(
 
     if (resp.status >= 300 && resp.status < 400) {
       const loc = resp.headers.get('location');
-      if (!loc) return { response: resp, cookie };
+      if (!loc) return { response: resp, cookie, finalUrl: currentUrl };
       await resp.body?.cancel().catch(() => undefined);
       currentUrl = new URL(loc, currentUrl).toString();
       continue;
     }
-    return { response: resp, cookie };
+    return { response: resp, cookie, finalUrl: currentUrl };
   }
   throw new Error('Too many redirects');
 }
@@ -213,11 +237,29 @@ async function openDriveMediaUpstream(
   range: string | undefined,
   signal: AbortSignal
 ): Promise<globalThis.Response> {
+  const cached = resolvedDriveTargets.get(fileId);
+  if (cached && cached.expiresAt > Date.now()) {
+    const cachedAttempt = await fetchDriveWithSafeRedirects(cached.url, {
+      method,
+      range,
+      cookie: cached.cookie,
+      signal,
+    });
+    const cachedCt = cachedAttempt.response.headers.get('content-type') || '';
+    if ((cachedAttempt.response.ok || cachedAttempt.response.status === 206) && !cachedCt.includes('text/html')) {
+      cacheResolvedDriveTarget(fileId, cachedAttempt.finalUrl, cachedAttempt.cookie);
+      return cachedAttempt.response;
+    }
+    resolvedDriveTargets.delete(fileId);
+    await cachedAttempt.response.body?.cancel().catch(() => undefined);
+  }
+
   // 1) Primary: drive.usercontent.google.com with automatic HTML virus-scan form bypass
   const primaryUrl = `https://drive.usercontent.google.com/download?id=${encodeURIComponent(fileId)}&export=download&confirm=t`;
   const attempt1 = await fetchDriveWithSafeRedirects(primaryUrl, { method: 'GET', range, signal });
   const ct1 = attempt1.response.headers.get('content-type') || '';
   if ((attempt1.response.ok || attempt1.response.status === 206) && !ct1.includes('text/html')) {
+    cacheResolvedDriveTarget(fileId, attempt1.finalUrl, attempt1.cookie);
     return attempt1.response;
   }
 
@@ -233,6 +275,7 @@ async function openDriveMediaUpstream(
       });
       const ct2 = attempt2.response.headers.get('content-type') || '';
       if ((attempt2.response.ok || attempt2.response.status === 206) && !ct2.includes('text/html')) {
+        cacheResolvedDriveTarget(fileId, attempt2.finalUrl, attempt2.cookie);
         return attempt2.response;
       }
       await attempt2.response.body?.cancel().catch(() => undefined);
@@ -244,6 +287,10 @@ async function openDriveMediaUpstream(
   // 3) Final fallback: drive.google.com/uc
   const fallbackUrl = `https://drive.google.com/uc?export=download&confirm=t&id=${encodeURIComponent(fileId)}`;
   const attempt3 = await fetchDriveWithSafeRedirects(fallbackUrl, { method, range, signal });
+  const ct3 = attempt3.response.headers.get('content-type') || '';
+  if ((attempt3.response.ok || attempt3.response.status === 206) && !ct3.includes('text/html')) {
+    cacheResolvedDriveTarget(fileId, attempt3.finalUrl, attempt3.cookie);
+  }
   return attempt3.response;
 }
 
@@ -444,6 +491,8 @@ async function startServer() {
       res.setHeader('Content-Type', resolvedType);
       res.setHeader('Accept-Ranges', 'bytes');
       res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('X-Max-Chunk-Bytes', String(MAX_NODE_CHUNK_BYTES));
+      res.setHeader('Access-Control-Expose-Headers', 'X-Max-Chunk-Bytes, Content-Range, Content-Length');
 
       const contentRange = upstream.headers.get('content-range');
       if (contentRange) {
