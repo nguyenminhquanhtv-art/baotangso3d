@@ -27,6 +27,7 @@ import {
   formatBytes,
   getDriveStorageQuota,
   listDriveMuseumFiles,
+  resolveDriveMediaUrl,
   uploadFileToDrive,
 } from '../lib/driveService';
 import { googleLogout, googleSignInForDrive } from '../lib/firebase';
@@ -99,6 +100,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   onDriveSessionUpdated,
 }) => {
   const [adminToken, setAdminToken] = useState<string | null>(null);
+  const [backendAvailable, setBackendAvailable] = useState<boolean>(true);
   const [requiresClaim, setRequiresClaim] = useState(false);
   const [usingEnvPasscode, setUsingEnvPasscode] = useState(false);
   const [passcodeInput, setPasscodeInput] = useState('');
@@ -149,16 +151,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       const res = await fetch('/api/admin/status', {
         headers: adminToken ? { Authorization: `Bearer ${adminToken}` } : {},
       });
-      if (res.ok) {
+      const ct = res.headers.get('content-type') || '';
+      if (res.ok && ct.includes('application/json')) {
         const data = await res.json();
+        setBackendAvailable(true);
         setRequiresClaim(Boolean(data.requiresClaim));
         setUsingEnvPasscode(Boolean(data.usingEnvPasscode));
         if (!data.authenticated && adminToken) {
           setAdminToken(null);
         }
+      } else {
+        setBackendAvailable(false);
       }
     } catch {
-      // ignore network blip
+      setBackendAvailable(false);
     }
   }, [adminToken]);
 
@@ -244,22 +250,46 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     try {
       const { user, accessToken } = await googleSignInForDrive();
       onDriveSessionUpdated(user, accessToken);
-      const idToken = await user.getIdToken();
-      const res = await fetch('/api/admin/login-google', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setAuthError(data.error || 'Tài khoản Google không có quyền quản trị.');
-        return;
+
+      if (backendAvailable) {
+        const idToken = await user.getIdToken();
+        const res = await fetch('/api/admin/login-google', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idToken }),
+        });
+        const ct = res.headers.get('content-type') || '';
+        if (ct.includes('application/json')) {
+          const data = await res.json();
+          if (!res.ok) {
+            setAuthError(data.error || 'Tài khoản Google không có quyền quản trị.');
+            return;
+          }
+          setAdminToken(data.token);
+          setStatusMessage({
+            type: 'ok',
+            text: `Đã mở khóa Quản trị & kết nối Google Drive bằng tài khoản ${user.email}.`,
+          });
+          return;
+        }
       }
-      setAdminToken(data.token);
-      setStatusMessage({
-        type: 'ok',
-        text: `Đã mở khóa Quản trị & kết nối Google Drive bằng tài khoản ${user.email}.`,
-      });
+
+      // Static hosting mode (Firebase Hosting / Vercel): verify verified owner email directly
+      if (
+        user.email?.toLowerCase() === 'nguyenminhquanhtv@gmail.com' &&
+        user.emailVerified
+      ) {
+        setBackendAvailable(false);
+        setAdminToken('static-owner-session');
+        setStatusMessage({
+          type: 'ok',
+          text: `Đã mở khóa Quản trị & kết nối Google Drive bằng tài khoản ${user.email}.`,
+        });
+      } else {
+        setAuthError(
+          'Tài khoản Google này không có quyền quản trị (chỉ chấp nhận nguyenminhquanhtv@gmail.com).'
+        );
+      }
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'Đăng nhập Google thất bại.');
     } finally {
@@ -654,38 +684,44 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 {requiresClaim ? 'Tạo mật khẩu quản trị' : 'Mở khóa trang Quản trị'}
               </h3>
               <p className="mt-2 text-xs leading-relaxed text-stone-400">
-                {requiresClaim
+                {!backendAvailable
+                  ? 'Trang web đang chạy ở chế độ Web Tĩnh miễn phí (Firebase Hosting / Vercel). Bấm nút bên dưới để mở khóa Quản trị & kết nối Google Drive bằng tài khoản Google chủ sở hữu.'
+                  : requiresClaim
                   ? 'Hệ thống chưa có mật khẩu mặc định. Hãy tự nhập mật khẩu bạn muốn đặt (tối thiểu 6 ký tự), hoặc bấm mở khóa trực tiếp bằng tài khoản Google chủ sở hữu bên dưới.'
                   : 'Nhập mật khẩu quản trị bạn đã đặt (hoặc biến ADMIN_PASSCODE trong Secrets), hoặc mở khóa nhanh bằng tài khoản Google chủ sở hữu.'}
               </p>
 
               <div className="mt-5 space-y-4">
-                <div>
-                  <label className="block text-xs font-medium text-stone-300">Mật khẩu quản trị</label>
-                  <input
-                    type="password"
-                    required
-                    minLength={6}
-                    value={passcodeInput}
-                    onChange={(e) => setPasscodeInput(e.target.value)}
-                    placeholder="Nhập mật khẩu (tối thiểu 6 ký tự)"
-                    className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-500"
-                  />
-                </div>
+                {backendAvailable && (
+                  <>
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">Mật khẩu quản trị</label>
+                      <input
+                        type="password"
+                        required
+                        minLength={6}
+                        value={passcodeInput}
+                        onChange={(e) => setPasscodeInput(e.target.value)}
+                        placeholder="Nhập mật khẩu (tối thiểu 6 ký tự)"
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-500"
+                      />
+                    </div>
 
-                {requiresClaim && (
-                  <div>
-                    <label className="block text-xs font-medium text-stone-300">Xác nhận mật khẩu</label>
-                    <input
-                      type="password"
-                      required
-                      minLength={6}
-                      value={confirmPasscodeInput}
-                      onChange={(e) => setConfirmPasscodeInput(e.target.value)}
-                      placeholder="Nhập lại mật khẩu"
-                      className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-500"
-                    />
-                  </div>
+                    {requiresClaim && (
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">Xác nhận mật khẩu</label>
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          value={confirmPasscodeInput}
+                          onChange={(e) => setConfirmPasscodeInput(e.target.value)}
+                          placeholder="Nhập lại mật khẩu"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2.5 text-sm text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {authError && (
@@ -694,23 +730,27 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </p>
                 )}
 
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="museum-gold-sheen w-full rounded-lg px-4 py-2.5 text-sm font-semibold text-stone-950 transition-opacity disabled:opacity-60"
-                >
-                  {authLoading
-                    ? 'Đang xác thực...'
-                    : requiresClaim
-                    ? 'Thiết lập mật khẩu & Mở khóa'
-                    : 'Mở khóa bằng mật khẩu'}
-                </button>
+                {backendAvailable && (
+                  <>
+                    <button
+                      type="submit"
+                      disabled={authLoading}
+                      className="museum-gold-sheen w-full rounded-lg px-4 py-2.5 text-sm font-semibold text-stone-950 transition-opacity disabled:opacity-60"
+                    >
+                      {authLoading
+                        ? 'Đang xác thực...'
+                        : requiresClaim
+                        ? 'Thiết lập mật khẩu & Mở khóa'
+                        : 'Mở khóa bằng mật khẩu'}
+                    </button>
 
-                <div className="relative flex items-center py-1">
-                  <div className="flex-grow border-t border-stone-800" />
-                  <span className="mx-3 shrink text-[11px] text-stone-500">hoặc</span>
-                  <div className="flex-grow border-t border-stone-800" />
-                </div>
+                    <div className="relative flex items-center py-1">
+                      <div className="flex-grow border-t border-stone-800" />
+                      <span className="mx-3 shrink text-[11px] text-stone-500">hoặc</span>
+                      <div className="flex-grow border-t border-stone-800" />
+                    </div>
+                  </>
+                )}
 
                 <button
                   type="button"
@@ -966,7 +1006,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       >
                         <div className="relative aspect-[4/3] w-full overflow-hidden bg-stone-900">
                           <img
-                            src={item.thumbnailUrl}
+                            src={resolveDriveMediaUrl(item.thumbnailUrl)}
                             alt={item.title}
                             referrerPolicy="no-referrer"
                             className="h-full w-full object-cover"
@@ -1778,7 +1818,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     <h4 className="font-editorial text-2xl font-semibold text-amber-100">
                       Đổi mật khẩu quản trị
                     </h4>
-                    {usingEnvPasscode ? (
+                    {!backendAvailable ? (
+                      <p className="text-xs leading-relaxed text-stone-400">
+                        Trang web đang chạy ở chế độ Web Tĩnh (Firebase Hosting / Vercel). Quyền quản trị được bảo vệ trực tiếp qua xác thực tài khoản Google chủ sở hữu (<code className="text-amber-300">nguyenminhquanhtv@gmail.com</code>) và luật bảo mật Firebase Firestore Rules.
+                      </p>
+                    ) : usingEnvPasscode ? (
                       <p className="text-xs leading-relaxed text-stone-400">
                         Mật khẩu quản trị hiện đang được khóa theo biến môi trường{' '}
                         <code className="text-amber-300">ADMIN_PASSCODE</code>. Hãy cập nhật trong phần Settings → Secrets nếu cần đổi.

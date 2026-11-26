@@ -6,6 +6,7 @@ import { ErrorBoundary } from './components/ErrorBoundary';
 import { MuseumViewer3D } from './components/MuseumViewer3D';
 import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS, HERO_MUSEUM_IMAGE } from './data/defaultMuseumData';
 import { museumAudio } from './lib/ambientAudio';
+import { resolveDriveMediaUrl } from './lib/driveService';
 import { initAuth } from './lib/firebase';
 import { subscribeMuseumSettings, subscribePublicExhibits } from './lib/museumStore';
 import { MuseumExhibit, MuseumSettings } from './types/museum';
@@ -59,12 +60,17 @@ function MuseumApp() {
     document.title = settings.siteTitle;
   }, [settings]);
 
+  const resolvedMusicUrl = useMemo(
+    () => resolveDriveMediaUrl(settings.bgMusicUrl),
+    [settings.bgMusicUrl]
+  );
+
   useEffect(() => {
-    museumAudio.setSourceUrl(settings.bgMusicUrl);
-  }, [settings.bgMusicUrl]);
+    museumAudio.setSourceUrl(resolvedMusicUrl);
+  }, [resolvedMusicUrl]);
 
   const handleToggleMusic = async () => {
-    const playing = await museumAudio.toggle(settings.bgMusicUrl);
+    const playing = await museumAudio.toggle(resolvedMusicUrl);
     setIsMusicPlaying(playing);
   };
 
@@ -106,7 +112,7 @@ function MuseumApp() {
           >
             {settings.logoUrl && (
               <img
-                src={settings.logoUrl}
+                src={resolveDriveMediaUrl(settings.logoUrl)}
                 alt={settings.siteTitle}
                 referrerPolicy="no-referrer"
                 className="h-8 w-8 rounded object-contain"
@@ -307,7 +313,7 @@ function MuseumApp() {
               >
                 <div className="relative aspect-[4/3] w-full overflow-hidden bg-stone-900">
                   <img
-                    src={item.thumbnailUrl}
+                    src={resolveDriveMediaUrl(item.thumbnailUrl)}
                     alt={item.title}
                     referrerPolicy="no-referrer"
                     className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"

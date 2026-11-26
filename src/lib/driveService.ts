@@ -1,3 +1,4 @@
+import firebaseConfig from '../../firebase-applet-config.json';
 import { DriveAssetFile, DriveQuotaInfo } from '../types/museum';
 
 const MUSEUM_FOLDER_NAME = 'HTV_Museum_Assets';
@@ -344,6 +345,25 @@ export function extractDriveFileId(input: string): string | null {
   const match =
     trimmed.match(/\/d\/([a-zA-Z0-9_-]{10,128})/) ||
     trimmed.match(/[?&]id=([a-zA-Z0-9_-]{10,128})/) ||
-    trimmed.match(/\/api\/drive-media\/([a-zA-Z0-9_-]{10,128})/);
+    trimmed.match(/\/api\/drive-media\/([a-zA-Z0-9_-]{10,128})/) ||
+    trimmed.match(/\/drive\/v3\/files\/([a-zA-Z0-9_-]{10,128})/);
   return match ? match[1] : null;
+}
+
+export function resolveDriveMediaUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return '';
+  const isDriveRef =
+    trimmed.startsWith('/api/drive-media/') ||
+    trimmed.includes('drive.google.com') ||
+    trimmed.includes('drive.usercontent.google.com') ||
+    /^[a-zA-Z0-9_-]{20,128}$/.test(trimmed);
+
+  if (isDriveRef) {
+    const fileId = extractDriveFileId(trimmed);
+    if (fileId && firebaseConfig.apiKey) {
+      return `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media&key=${encodeURIComponent(firebaseConfig.apiKey)}`;
+    }
+  }
+  return trimmed;
 }

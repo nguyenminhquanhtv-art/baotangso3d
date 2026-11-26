@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_PAINTINGS } from '../data/defaultMuseumData';
-import { extractDriveFileId, formatBytes } from '../lib/driveService';
+import { formatBytes, resolveDriveMediaUrl } from '../lib/driveService';
 import { buildProceduralExhibit } from '../three/proceduralExhibits';
 import { GalleryPainting, MuseumExhibit } from '../types/museum';
 
@@ -36,15 +36,7 @@ const _orbitTarget = new THREE.Vector3();
 const GLB_CHUNK_SIZE = 8 * 1024 * 1024; // 8 MB chunks stay well under Cloud Run's 32 MB response cap
 
 function normalizeGlbFetchUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) return '';
-  if (trimmed.includes('drive.google.com') || trimmed.includes('drive.usercontent.google.com')) {
-    const driveId = extractDriveFileId(trimmed);
-    if (driveId) {
-      return `/api/drive-media/${driveId}?kind=glb`;
-    }
-  }
-  return trimmed;
+  return resolveDriveMediaUrl(rawUrl);
 }
 
 async function readErrorMessage(res: Response): Promise<string> {
@@ -662,7 +654,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       });
       if (painting.imageUrl) {
         textureLoader.load(
-          painting.imageUrl,
+          resolveDriveMediaUrl(painting.imageUrl),
           (tex) => {
             tex.colorSpace = THREE.SRGBColorSpace;
             tex.anisotropy = maxAniso;
