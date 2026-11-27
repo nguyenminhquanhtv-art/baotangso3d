@@ -15,6 +15,38 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      (function () {
+        function showBootFallback(msg) {
+          var root = document.getElementById('root');
+          if (!root || root.childElementCount > 0) return;
+          var box = document.createElement('div');
+          box.style.cssText = 'min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;background:#12100E;color:#F4EFE6;font-family:-apple-system,BlinkMacSystemFont,sans-serif;text-align:center;';
+          var card = document.createElement('div');
+          card.style.cssText = 'max-width:420px;border:1px solid rgba(200,157,84,0.35);border-radius:16px;padding:24px;background:#1B1714;';
+          var h = document.createElement('h2');
+          h.style.cssText = 'margin:0 0 10px;font-size:20px;color:#FDE68A;';
+          h.textContent = 'Trình duyệt cần tải lại trang';
+          var p = document.createElement('p');
+          p.style.cssText = 'margin:0 0 14px;font-size:13px;line-height:1.5;color:#D6D3D1;';
+          p.textContent = msg || 'Không thể khởi tạo giao diện trên trình duyệt hiện tại. Hãy bấm Tải lại hoặc mở bằng trình duyệt Safari / Chrome.';
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.textContent = 'Tải lại trang';
+          btn.style.cssText = 'background:#C89D54;color:#12100E;border:0;border-radius:8px;padding:10px 18px;font-weight:600;font-size:13px;cursor:pointer;';
+          btn.onclick = function () { window.location.reload(); };
+          card.appendChild(h);
+          card.appendChild(p);
+          card.appendChild(btn);
+          box.appendChild(card);
+          root.appendChild(box);
+        }
+        window.addEventListener('error', function (e) {
+          if (e && e.message && e.message.indexOf('WebSocket') !== -1) return;
+          showBootFallback(e && e.message ? 'Lỗi khởi chạy: ' + e.message : '');
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

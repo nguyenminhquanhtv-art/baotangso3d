@@ -1,15 +1,20 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import { ArrowUpRight, Box, Compass, Volume2, VolumeX } from 'lucide-react';
-import { AdminPortal } from './components/AdminPortal';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import { MuseumViewer3D } from './components/MuseumViewer3D';
 import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS, HERO_MUSEUM_IMAGE } from './data/defaultMuseumData';
 import { museumAudio } from './lib/ambientAudio';
 import { resolveDriveMediaUrl } from './lib/driveService';
 import { initAuth } from './lib/firebase';
 import { subscribeMuseumSettings, subscribePublicExhibits } from './lib/museumStore';
 import { MuseumExhibit, MuseumSettings } from './types/museum';
+
+const MuseumViewer3D = lazy(() =>
+  import('./components/MuseumViewer3D').then((m) => ({ default: m.MuseumViewer3D }))
+);
+const AdminPortal = lazy(() =>
+  import('./components/AdminPortal').then((m) => ({ default: m.AdminPortal }))
+);
 
 function MuseumApp() {
   const [settings, setSettings] = useState<MuseumSettings>(DEFAULT_MUSEUM_SETTINGS);
@@ -21,6 +26,7 @@ function MuseumApp() {
   const [activeCategory, setActiveCategory] = useState<string>('Tất cả');
   const [selectedExhibit, setSelectedExhibit] = useState<MuseumExhibit | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
+  const [adminEverOpened, setAdminEverOpened] = useState(false);
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
 
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -221,7 +227,10 @@ function MuseumApp() {
           <div className="flex items-center shrink-0">
             <button
               type="button"
-              onClick={() => setAdminOpen(true)}
+              onClick={() => {
+                setAdminEverOpened(true);
+                setAdminOpen(true);
+              }}
               className="museum-gold-sheen rounded-lg px-4 py-2 text-xs font-semibold text-stone-950 transition-transform active:scale-[0.98] whitespace-nowrap shrink-0"
             >
               Quản trị
@@ -471,7 +480,10 @@ function MuseumApp() {
           <span>{settings.footerText || `${settings.siteTitle} · ${settings.siteSubtitle}`}</span>
           <button
             type="button"
-            onClick={() => setAdminOpen(true)}
+            onClick={() => {
+              setAdminEverOpened(true);
+              setAdminOpen(true);
+            }}
             className="hover:underline underline-offset-4"
           >
             Cổng quản trị & Tải mô hình .GLB
@@ -481,30 +493,50 @@ function MuseumApp() {
 
       {/* Interactive 3D Space Modal */}
       {selectedExhibit && (
-        <MuseumViewer3D
-          exhibit={selectedExhibit}
-          defaultPaintings={settings.defaultPaintings}
-          isMusicPlaying={isMusicPlaying}
-          onToggleMusic={handleToggleMusic}
-          onClose={() => setSelectedExhibit(null)}
-        />
+        <Suspense
+          fallback={
+            <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0d0b09]/95 text-amber-200 text-sm">
+              Đang mở phòng trưng bày 3D…
+            </div>
+          }
+        >
+          <MuseumViewer3D
+            exhibit={selectedExhibit}
+            defaultPaintings={settings.defaultPaintings}
+            isMusicPlaying={isMusicPlaying}
+            onToggleMusic={handleToggleMusic}
+            onClose={() => setSelectedExhibit(null)}
+          />
+        </Suspense>
       )}
 
       {/* Password-Protected Admin Portal */}
-      <AdminPortal
-        open={adminOpen}
-        onClose={() => setAdminOpen(false)}
-        settings={settings}
-        settingsInCloud={settingsInCloud}
-        exhibits={exhibits}
-        exhibitsInCloud={exhibitsInCloud}
-        firebaseUser={firebaseUser}
-        driveToken={driveToken}
-        onDriveSessionUpdated={(u, t) => {
-          setFirebaseUser(u);
-          setDriveToken(t);
-        }}
-      />
+      {adminEverOpened && (
+        <Suspense
+          fallback={
+            adminOpen ? (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 text-amber-200 text-sm">
+                Đang mở cổng quản trị…
+              </div>
+            ) : null
+          }
+        >
+          <AdminPortal
+            open={adminOpen}
+            onClose={() => setAdminOpen(false)}
+            settings={settings}
+            settingsInCloud={settingsInCloud}
+            exhibits={exhibits}
+            exhibitsInCloud={exhibitsInCloud}
+            firebaseUser={firebaseUser}
+            driveToken={driveToken}
+            onDriveSessionUpdated={(u, t) => {
+              setFirebaseUser(u);
+              setDriveToken(t);
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }
