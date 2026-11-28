@@ -794,7 +794,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
     // Contact shadow plane on top of pedestal (offset +0.015 so zero z-fighting)
     const contactShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.85, 1.85),
+      new THREE.PlaneGeometry(1.75, 1.75),
       new THREE.MeshBasicMaterial({
         map: createRadialShadowTexture(),
         transparent: true,
@@ -805,6 +805,268 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     contactShadow.rotation.x = -Math.PI / 2;
     contactShadow.position.y = 0.955;
     roomGroup.add(contactShadow);
+
+    // Optional: Museum Glass Display Case ("Lồng kính trưng bày")
+    if (exhibit.hasGlassCase) {
+      const vitrineBaseTrim = new THREE.Mesh(
+        new THREE.BoxGeometry(1.98, 0.06, 1.98),
+        goldTrimMat
+      );
+      vitrineBaseTrim.position.y = 0.91;
+      vitrineBaseTrim.receiveShadow = true;
+      roomGroup.add(vitrineBaseTrim);
+
+      const vitrineDeck = new THREE.Mesh(
+        new THREE.BoxGeometry(1.88, 0.025, 1.88),
+        marbleMat
+      );
+      vitrineDeck.position.y = 0.938;
+      vitrineDeck.receiveShadow = true;
+      roomGroup.add(vitrineDeck);
+
+      const vitrineHalf = 0.93;
+      const vitrineBottomY = 0.95;
+      const vitrineHeight = 2.02;
+      const vitrineTopY = vitrineBottomY + vitrineHeight;
+
+      // 4 brass corner mullions
+      const mullionGeo = new THREE.BoxGeometry(0.046, vitrineHeight, 0.046);
+      const corners: Array<[number, number]> = [
+        [-vitrineHalf, -vitrineHalf],
+        [vitrineHalf, -vitrineHalf],
+        [vitrineHalf, vitrineHalf],
+        [-vitrineHalf, vitrineHalf],
+      ];
+      for (const [cx, cz] of corners) {
+        const post = new THREE.Mesh(mullionGeo, goldTrimMat);
+        post.position.set(cx, vitrineBottomY + vitrineHeight / 2, cz);
+        post.castShadow = !isSoftwareGl;
+        roomGroup.add(post);
+
+        const finial = new THREE.Mesh(new THREE.ConeGeometry(0.036, 0.07, 4), goldTrimMat);
+        finial.rotation.y = Math.PI / 4;
+        finial.position.set(cx, vitrineTopY + 0.045, cz);
+        roomGroup.add(finial);
+      }
+
+      // Top cornice brass frame (4 perimeter rails)
+      const railLen = vitrineHalf * 2 + 0.05;
+      const xRailGeo = new THREE.BoxGeometry(railLen, 0.05, 0.055);
+      const zRailGeo = new THREE.BoxGeometry(0.055, 0.05, railLen);
+      for (const sign of [-1, 1]) {
+        const railFB = new THREE.Mesh(xRailGeo, goldTrimMat);
+        railFB.position.set(0, vitrineTopY, sign * vitrineHalf);
+        roomGroup.add(railFB);
+
+        const railLR = new THREE.Mesh(zRailGeo, goldTrimMat);
+        railLR.position.set(sign * vitrineHalf, vitrineTopY, 0);
+        roomGroup.add(railLR);
+      }
+
+      // Tempered museum glass panels (4 walls + top glass)
+      const glassMat = new THREE.MeshPhysicalMaterial({
+        color: 0xeaf6ff,
+        roughness: 0.04,
+        metalness: 0.02,
+        transmission: isSoftwareGl ? 0 : 0.9,
+        ior: 1.5,
+        thickness: 0.05,
+        clearcoat: 1.0,
+        transparent: true,
+        opacity: isSoftwareGl ? 0.16 : 1,
+        depthWrite: false,
+      });
+
+      const paneSpan = vitrineHalf * 2 - 0.046;
+      const sidePaneGeo = new THREE.PlaneGeometry(paneSpan, vitrineHeight - 0.04);
+      const paneSides: Array<{ pos: [number, number, number]; rotY: number }> = [
+        { pos: [0, vitrineBottomY + vitrineHeight / 2, vitrineHalf], rotY: 0 },
+        { pos: [0, vitrineBottomY + vitrineHeight / 2, -vitrineHalf], rotY: Math.PI },
+        { pos: [vitrineHalf, vitrineBottomY + vitrineHeight / 2, 0], rotY: Math.PI / 2 },
+        { pos: [-vitrineHalf, vitrineBottomY + vitrineHeight / 2, 0], rotY: -Math.PI / 2 },
+      ];
+      for (const side of paneSides) {
+        const pane = new THREE.Mesh(sidePaneGeo, glassMat);
+        pane.position.set(...side.pos);
+        pane.rotation.y = side.rotY;
+        pane.renderOrder = 4;
+        roomGroup.add(pane);
+      }
+
+      const topPane = new THREE.Mesh(new THREE.PlaneGeometry(paneSpan, paneSpan), glassMat);
+      topPane.rotation.x = -Math.PI / 2;
+      topPane.position.y = vitrineTopY + 0.015;
+      topPane.renderOrder = 4;
+      roomGroup.add(topPane);
+    }
+
+    // Optional: 4 Small Spotlight Pillars around the pedestal ("4 trụ đèn spotlight nhỏ")
+    const miniSpotLights: THREE.SpotLight[] = [];
+    const miniSpotLensMats: THREE.MeshStandardMaterial[] = [];
+    if (exhibit.hasSpotlights) {
+      const matteBlackMetal = new THREE.MeshStandardMaterial({
+        color: 0x1a1816,
+        roughness: 0.45,
+        metalness: 0.65,
+      });
+      const spotRadius = 1.66;
+      const spotTarget = new THREE.Vector3(0, 1.65, 0);
+
+      for (let i = 0; i < 4; i++) {
+        const angle = (i * Math.PI) / 2 + Math.PI / 4;
+        const px = Math.sin(angle) * spotRadius;
+        const pz = Math.cos(angle) * spotRadius;
+
+        const pillar = new THREE.Group();
+        pillar.position.set(px, 0, pz);
+
+        // Weighted circular brass base
+        const basePlate = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.17, 0.05, 24), goldTrimMat);
+        basePlate.position.y = 0.025;
+        basePlate.receiveShadow = true;
+        pillar.add(basePlate);
+
+        const baseCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.065, 0.06, 20), matteBlackMetal);
+        baseCollar.position.y = 0.08;
+        pillar.add(baseCollar);
+
+        // Slender telescopic shaft
+        const lowerShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.028, 0.92, 16), matteBlackMetal);
+        lowerShaft.position.y = 0.56;
+        lowerShaft.castShadow = !isSoftwareGl;
+        pillar.add(lowerShaft);
+
+        const midRing = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.04, 16), goldTrimMat);
+        midRing.position.y = 1.02;
+        pillar.add(midRing);
+
+        const upperShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.02, 0.4, 16), goldTrimMat);
+        upperShaft.position.y = 1.24;
+        pillar.add(upperShaft);
+
+        // Articulated spotlight head aimed directly at the exhibit center
+        const headPivot = new THREE.Group();
+        headPivot.position.set(0, 1.46, 0);
+        headPivot.lookAt(spotTarget.x - px, spotTarget.y - 1.46, spotTarget.z - pz);
+
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.052, 0.2, 24), matteBlackMetal);
+        barrel.rotation.x = Math.PI / 2;
+        headPivot.add(barrel);
+
+        const frontBezel = new THREE.Mesh(new THREE.TorusGeometry(0.066, 0.009, 10, 24), goldTrimMat);
+        frontBezel.position.z = 0.1;
+        headPivot.add(frontBezel);
+
+        const lensMat = new THREE.MeshStandardMaterial({
+          color: 0xfff5d6,
+          emissive: 0xffd78a,
+          emissiveIntensity: 2.1,
+          roughness: 0.2,
+        });
+        miniSpotLensMats.push(lensMat);
+        const lensDisc = new THREE.Mesh(new THREE.CircleGeometry(0.056, 20), lensMat);
+        lensDisc.position.z = 0.102;
+        headPivot.add(lensDisc);
+
+        pillar.add(headPivot);
+        roomGroup.add(pillar);
+
+        const spotLight = new THREE.SpotLight(0xffe1a8, 12, 7.5, Math.PI / 6, 0.72, 1.5);
+        spotLight.position.set(px, 1.46, pz);
+        spotLight.target.position.copy(spotTarget);
+        roomGroup.add(spotLight);
+        roomGroup.add(spotLight.target);
+        miniSpotLights.push(spotLight);
+      }
+    }
+
+    // Optional: 4 Gold Stanchion Pillars with Draped Red Velvet Ropes ("4 trụ vàng có vải đỏ")
+    if (exhibit.hasVelvetStanchions) {
+      const stanchionRadius = 2.24;
+      const ropeHookY = 0.88;
+      const postPositions: THREE.Vector3[] = [];
+
+      const velvetMat = new THREE.MeshPhysicalMaterial({
+        color: 0x8d1418,
+        roughness: 0.85,
+        metalness: 0.04,
+        sheen: 1.0,
+        sheenRoughness: 0.5,
+        sheenColor: new THREE.Color(0xff525a),
+      });
+
+      for (let i = 0; i < 4; i++) {
+        const angle = (i * Math.PI) / 2 + Math.PI / 4;
+        const sx = Math.sin(angle) * stanchionRadius;
+        const sz = Math.cos(angle) * stanchionRadius;
+        postPositions.push(new THREE.Vector3(sx, ropeHookY, sz));
+
+        const postGroup = new THREE.Group();
+        postGroup.position.set(sx, 0, sz);
+
+        // Stepped domed brass base
+        const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.21, 0.045, 28), goldTrimMat);
+        foot.position.y = 0.0225;
+        foot.receiveShadow = true;
+        postGroup.add(foot);
+
+        const dome = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.165, 0.055, 28), goldTrimMat);
+        dome.position.y = 0.072;
+        postGroup.add(dome);
+
+        // Polished vertical brass column
+        const column = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.88, 24), goldTrimMat);
+        column.position.y = 0.54;
+        column.castShadow = !isSoftwareGl;
+        postGroup.add(column);
+
+        // Rope collar ring + ball finial crown
+        const ropeRing = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.01, 12, 24), goldTrimMat);
+        ropeRing.rotation.x = Math.PI / 2;
+        ropeRing.position.y = ropeHookY;
+        postGroup.add(ropeRing);
+
+        const neckCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.034, 0.035, 24), goldTrimMat);
+        neckCollar.position.y = 0.985;
+        postGroup.add(neckCollar);
+
+        const sphereFinial = new THREE.Mesh(new THREE.SphereGeometry(0.058, 24, 18), goldTrimMat);
+        sphereFinial.position.y = 1.045;
+        postGroup.add(sphereFinial);
+
+        roomGroup.add(postGroup);
+      }
+
+      // Connect adjacent gold stanchions with draped crimson velvet ropes
+      for (let i = 0; i < 4; i++) {
+        const a = postPositions[i];
+        const b = postPositions[(i + 1) % 4];
+        const dir = new THREE.Vector3().subVectors(b, a).normalize();
+        const start = a.clone().addScaledVector(dir, 0.055);
+        const end = b.clone().addScaledVector(dir, -0.055);
+        const mid = new THREE.Vector3().addVectors(start, end).multiplyScalar(0.5);
+        const q1 = new THREE.Vector3().lerpVectors(start, end, 0.25);
+        const q3 = new THREE.Vector3().lerpVectors(start, end, 0.75);
+
+        q1.y -= 0.17;
+        mid.y -= 0.25;
+        q3.y -= 0.17;
+
+        const ropeCurve = new THREE.CatmullRomCurve3([start, q1, mid, q3, end]);
+        const ropeGeo = new THREE.TubeGeometry(ropeCurve, 26, 0.026, 12, false);
+        const ropeMesh = new THREE.Mesh(ropeGeo, velvetMat);
+        ropeMesh.castShadow = !isSoftwareGl;
+        roomGroup.add(ropeMesh);
+
+        // Brass snap clasps at both rope ends
+        for (const claspPos of [start, end]) {
+          const clasp = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.06, 16), goldTrimMat);
+          clasp.position.copy(claspPos);
+          clasp.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+          roomGroup.add(clasp);
+        }
+      }
+    }
 
     scene.add(roomGroup);
 
@@ -906,6 +1168,9 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     const mountProceduralFallback = () => {
       if (disposed) return;
       const built = buildProceduralExhibit(exhibit.proceduralModelKey, isSoftwareGl);
+      if (exhibit.hasGlassCase) {
+        built.group.scale.setScalar(0.75);
+      }
       exhibitHolder.add(built.group);
       activeModelUpdate = built.update;
       setLoadProgress(null);
@@ -952,7 +1217,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                 const size = box.getSize(new THREE.Vector3());
                 const maxDim = Math.max(size.x, size.y, size.z);
                 if (Number.isFinite(maxDim) && maxDim > 0) {
-                  const scale = 1.72 / maxDim;
+                  const maxFit = exhibit.hasGlassCase ? 1.28 : 1.72;
+                  const scale = maxFit / maxDim;
                   model.scale.setScalar(scale);
                   model.updateMatrixWorld(true);
                 }
@@ -1056,11 +1322,25 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
           keyLight.intensity = 2.4;
           hemiLight.intensity = 1.05;
           heroSpot.intensity = 18;
+          for (const sl of miniSpotLights) {
+            sl.color.setHex(0xfff7e6);
+            sl.intensity = 10;
+          }
+          for (const lm of miniSpotLensMats) {
+            lm.emissive.setHex(0xfff4d4);
+          }
         } else {
           keyLight.color.setHex(0xffe4b5);
           keyLight.intensity = 2.1;
           hemiLight.intensity = 0.72;
           heroSpot.intensity = 22;
+          for (const sl of miniSpotLights) {
+            sl.color.setHex(0xffe1a8);
+            sl.intensity = 12;
+          }
+          for (const lm of miniSpotLensMats) {
+            lm.emissive.setHex(0xffd78a);
+          }
         }
         requestRender();
       },

@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Save,
   Smartphone,
+  Sparkles,
   Trash2,
   Upload,
   X,
@@ -83,6 +84,9 @@ const EMPTY_EXHIBIT = (
   paintings: DEFAULT_PAINTINGS.slice(0, 4),
   customFields: customFieldDefs.map((d) => ({ key: d.key, label: d.label, value: '' })),
   featured: false,
+  hasGlassCase: false,
+  hasSpotlights: false,
+  hasVelvetStanchions: false,
   orderIndex,
   visibility: 'public',
   ownerUid,
@@ -1242,6 +1246,79 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     </div>
                   </div>
 
+                  {/* 3D Vitrine, Spotlights & Velvet Stanchions */}
+                  <div className="rounded-xl border border-amber-500/25 bg-black/30 p-5 space-y-3">
+                    <div>
+                      <h4 className="text-sm font-semibold text-amber-200">
+                        Trang trí &amp; Khung trưng bày 3D trong phòng 360°
+                      </h4>
+                      <p className="mt-0.5 text-xs text-stone-400">
+                        Chọn các phụ kiện trưng bày trang trọng xung quanh thiết bị khi khách mở xem 3D.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
+                      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-stone-800 bg-black/40 p-3 text-xs text-stone-200 transition-colors hover:border-amber-500/40">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editingExhibit.hasGlassCase)}
+                          onChange={(e) =>
+                            setEditingExhibit({
+                              ...editingExhibit,
+                              hasGlassCase: e.target.checked,
+                            })
+                          }
+                          className="mt-0.5 h-4 w-4 accent-amber-500"
+                        />
+                        <span>
+                          <strong className="block text-amber-100">Lồng kính bảo quản</strong>
+                          <span className="mt-0.5 block text-[11px] text-stone-400">
+                            Đặt thiết bị bên trong tủ kính khung đồng trang trọng.
+                          </span>
+                        </span>
+                      </label>
+
+                      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-stone-800 bg-black/40 p-3 text-xs text-stone-200 transition-colors hover:border-amber-500/40">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editingExhibit.hasSpotlights)}
+                          onChange={(e) =>
+                            setEditingExhibit({
+                              ...editingExhibit,
+                              hasSpotlights: e.target.checked,
+                            })
+                          }
+                          className="mt-0.5 h-4 w-4 accent-amber-500"
+                        />
+                        <span>
+                          <strong className="block text-amber-100">4 trụ đèn Spotlight</strong>
+                          <span className="mt-0.5 block text-[11px] text-stone-400">
+                            4 trụ đèn nhỏ bố trí 4 góc chiếu sáng trực tiếp vào hiện vật.
+                          </span>
+                        </span>
+                      </label>
+
+                      <label className="flex cursor-pointer items-start gap-2.5 rounded-lg border border-stone-800 bg-black/40 p-3 text-xs text-stone-200 transition-colors hover:border-amber-500/40">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(editingExhibit.hasVelvetStanchions)}
+                          onChange={(e) =>
+                            setEditingExhibit({
+                              ...editingExhibit,
+                              hasVelvetStanchions: e.target.checked,
+                            })
+                          }
+                          className="mt-0.5 h-4 w-4 accent-amber-500"
+                        />
+                        <span>
+                          <strong className="block text-amber-100">4 trụ vàng dây nhung đỏ</strong>
+                          <span className="mt-0.5 block text-[11px] text-stone-400">
+                            4 cột đồng vàng kèm dây nhung đỏ rủ quanh thiết bị &amp; lồng kính.
+                          </span>
+                        </span>
+                      </label>
+                    </div>
+                  </div>
+
                   {/* Thumbnail Upload */}
                   <div className="rounded-xl border border-stone-800 bg-black/25 p-5 space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1714,6 +1791,111 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         className="rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white"
                       />
                     </div>
+                  </div>
+
+                  {/* Seasonal Holiday Theme: Noel Snow & Tet Hoa Mai */}
+                  <div className="rounded-xl border border-amber-500/25 bg-black/30 p-5 space-y-4">
+                    <div className="flex items-center gap-2">
+                      <Sparkles className="h-4 w-4 text-amber-300" />
+                      <div>
+                        <h4 className="text-sm font-semibold text-amber-200">
+                          Hiệu ứng Lễ hội &amp; Chủ đề Mùa (Noel / Tết)
+                        </h4>
+                        <p className="text-xs text-stone-400">
+                          Bật hiệu ứng tuyết rơi Noel hoặc hoa mai vàng kèm câu đối chúc Tết trên toàn trang bảo tàng.
+                        </p>
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">
+                        Chế độ chủ đề mùa đang bật
+                      </label>
+                      <select
+                        value={draftSettings.seasonalTheme}
+                        onChange={(e) =>
+                          setDraftSettings({
+                            ...draftSettings,
+                            seasonalTheme: e.target.value as MuseumSettings['seasonalTheme'],
+                          })
+                        }
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                      >
+                        <option value="none">Mặc định (Không bật hiệu ứng lễ hội)</option>
+                        <option value="noel">Giáng Sinh (Noel) — Hiệu ứng Tuyết rơi</option>
+                        <option value="tet">Tết Nguyên Đán — Hoa mai vàng &amp; Câu đối chúc Tết</option>
+                      </select>
+                    </div>
+
+                    {draftSettings.seasonalTheme === 'noel' && (
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Lời chúc Giáng Sinh (hiển thị trên dải băng Noel)
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={200}
+                          value={draftSettings.noelGreeting}
+                          onChange={(e) =>
+                            setDraftSettings({ ...draftSettings, noelGreeting: e.target.value })
+                          }
+                          placeholder="Giáng Sinh An Lành · Mùa Lễ Hội tại Bảo tàng Thiết bị Cổ HTV"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    )}
+
+                    {draftSettings.seasonalTheme === 'tet' && (
+                      <div className="space-y-3 border-t border-stone-800/80 pt-3">
+                        <div>
+                          <label className="block text-xs font-medium text-stone-300">
+                            Tiêu đề / Lời chúc Tết chính
+                          </label>
+                          <input
+                            type="text"
+                            maxLength={200}
+                            value={draftSettings.tetGreeting}
+                            onChange={(e) =>
+                              setDraftSettings({ ...draftSettings, tetGreeting: e.target.value })
+                            }
+                            placeholder="Chúc Mừng Năm Mới · An Khang Thịnh Vượng"
+                            className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                          />
+                        </div>
+                        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                          <div>
+                            <label className="block text-xs font-medium text-stone-300">
+                              Câu đối / Lời chúc Tết vế trái
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={160}
+                              value={draftSettings.tetCoupletLeft}
+                              onChange={(e) =>
+                                setDraftSettings({ ...draftSettings, tetCoupletLeft: e.target.value })
+                              }
+                              placeholder="Xuân an khang giữ trọn di sản"
+                              className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-xs font-medium text-stone-300">
+                              Câu đối / Lời chúc Tết vế phải
+                            </label>
+                            <input
+                              type="text"
+                              maxLength={160}
+                              value={draftSettings.tetCoupletRight}
+                              onChange={(e) =>
+                                setDraftSettings({ ...draftSettings, tetCoupletRight: e.target.value })
+                              }
+                              placeholder="Tết thịnh vượng tỏa sáng sóng vàng"
+                              className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Homepage Hero, Heritage & Footer Content */}

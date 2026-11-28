@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { User } from 'firebase/auth';
 import { ArrowUpRight, Box, Compass, Volume2, VolumeX } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import { SeasonalBanner, SeasonalParticles } from './components/SeasonalOverlay';
 import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS, HERO_MUSEUM_IMAGE } from './data/defaultMuseumData';
 import { museumAudio } from './lib/ambientAudio';
 import { resolveDriveMediaUrl } from './lib/driveService';
@@ -238,6 +239,9 @@ function MuseumApp() {
           </div>
         </div>
       </header>
+
+      <SeasonalParticles theme={settings.seasonalTheme} />
+      <SeasonalBanner settings={settings} isIvory={isIvory} />
 
       {/* Hero Section */}
       <main id="top">

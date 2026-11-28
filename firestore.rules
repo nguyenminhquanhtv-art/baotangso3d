@@ -55,6 +55,11 @@ service cloud.firestore {
         'accentColor',
         'backgroundColor',
         'themeMode',
+        'seasonalTheme',
+        'noelGreeting',
+        'tetGreeting',
+        'tetCoupletLeft',
+        'tetCoupletRight',
         'bgMusicUrl',
         'bgMusicTitle',
         'bgMusicDriveId',
@@ -80,6 +85,11 @@ service cloud.firestore {
         'accentColor',
         'backgroundColor',
         'themeMode',
+        'seasonalTheme',
+        'noelGreeting',
+        'tetGreeting',
+        'tetCoupletLeft',
+        'tetCoupletRight',
         'bgMusicUrl',
         'bgMusicTitle',
         'bgMusicDriveId',
@@ -104,6 +114,11 @@ service cloud.firestore {
       isHexColor(data.accentColor) &&
       isHexColor(data.backgroundColor) &&
       data.themeMode in ['classical-dark', 'archival-ivory'] &&
+      data.seasonalTheme in ['none', 'noel', 'tet'] &&
+      data.noelGreeting is string && data.noelGreeting.size() <= 200 &&
+      data.tetGreeting is string && data.tetGreeting.size() <= 200 &&
+      data.tetCoupletLeft is string && data.tetCoupletLeft.size() <= 160 &&
+      data.tetCoupletRight is string && data.tetCoupletRight.size() <= 160 &&
       data.bgMusicUrl is string && data.bgMusicUrl.size() <= 1000 &&
       data.bgMusicTitle is string && data.bgMusicTitle.size() <= 160 &&
       data.bgMusicDriveId is string && data.bgMusicDriveId.size() <= 128 &&
@@ -131,6 +146,9 @@ service cloud.firestore {
         'glbFileName',
         'glbFileSize',
         'proceduralModelKey',
+        'hasGlassCase',
+        'hasSpotlights',
+        'hasVelvetStanchions',
         'paintings',
         'customFields',
         'featured',
@@ -154,6 +172,9 @@ service cloud.firestore {
         'glbFileName',
         'glbFileSize',
         'proceduralModelKey',
+        'hasGlassCase',
+        'hasSpotlights',
+        'hasVelvetStanchions',
         'paintings',
         'customFields',
         'featured',
@@ -176,6 +197,9 @@ service cloud.firestore {
       data.glbFileName is string && data.glbFileName.size() <= 255 &&
       data.glbFileSize is number && data.glbFileSize >= 0 &&
       data.proceduralModelKey in ['camera', 'microphone', 'recorder', 'none'] &&
+      data.hasGlassCase is bool &&
+      data.hasSpotlights is bool &&
+      data.hasVelvetStanchions is bool &&
       data.paintings is list && data.paintings.size() <= 8 &&
       (data.paintings.size() == 0 || data.paintings[0] is map) &&
       data.customFields is list && data.customFields.size() <= 15 &&
@@ -214,6 +238,11 @@ service cloud.firestore {
           'accentColor',
           'backgroundColor',
           'themeMode',
+          'seasonalTheme',
+          'noelGreeting',
+          'tetGreeting',
+          'tetCoupletLeft',
+          'tetCoupletRight',
           'bgMusicUrl',
           'bgMusicTitle',
           'bgMusicDriveId',
@@ -251,6 +280,9 @@ service cloud.firestore {
           'glbFileName',
           'glbFileSize',
           'proceduralModelKey',
+          'hasGlassCase',
+          'hasSpotlights',
+          'hasVelvetStanchions',
           'paintings',
           'customFields',
           'featured',

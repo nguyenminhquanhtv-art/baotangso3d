@@ -50,6 +50,12 @@ export function subscribeMuseumSettings(
           accentColor: sanitizeString(raw.accentColor, 7, DEFAULT_MUSEUM_SETTINGS.accentColor),
           backgroundColor: sanitizeString(raw.backgroundColor, 7, DEFAULT_MUSEUM_SETTINGS.backgroundColor),
           themeMode: raw.themeMode === 'archival-ivory' ? 'archival-ivory' : 'classical-dark',
+          seasonalTheme:
+            raw.seasonalTheme === 'noel' || raw.seasonalTheme === 'tet' ? raw.seasonalTheme : 'none',
+          noelGreeting: sanitizeString(raw.noelGreeting, 200, DEFAULT_MUSEUM_SETTINGS.noelGreeting),
+          tetGreeting: sanitizeString(raw.tetGreeting, 200, DEFAULT_MUSEUM_SETTINGS.tetGreeting),
+          tetCoupletLeft: sanitizeString(raw.tetCoupletLeft, 160, DEFAULT_MUSEUM_SETTINGS.tetCoupletLeft),
+          tetCoupletRight: sanitizeString(raw.tetCoupletRight, 160, DEFAULT_MUSEUM_SETTINGS.tetCoupletRight),
           bgMusicUrl: sanitizeString(raw.bgMusicUrl, 1000, ''),
           bgMusicTitle: sanitizeString(raw.bgMusicTitle, 160, DEFAULT_MUSEUM_SETTINGS.bgMusicTitle),
           bgMusicDriveId: sanitizeString(raw.bgMusicDriveId, 128, ''),
@@ -139,6 +145,9 @@ function mapExhibitDoc(id: string, raw: Record<string, unknown>): MuseumExhibit 
     glbFileName: sanitizeString(raw.glbFileName, 255, ''),
     glbFileSize: typeof raw.glbFileSize === 'number' ? raw.glbFileSize : 0,
     proceduralModelKey: modelKey,
+    hasGlassCase: Boolean(raw.hasGlassCase),
+    hasSpotlights: Boolean(raw.hasSpotlights),
+    hasVelvetStanchions: Boolean(raw.hasVelvetStanchions),
     paintings: Array.isArray(raw.paintings) ? raw.paintings.slice(0, 8) : [],
     customFields: Array.isArray(raw.customFields) ? raw.customFields.slice(0, 15) : [],
     featured: Boolean(raw.featured),
@@ -165,6 +174,14 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
     accentColor: /^#[0-9a-fA-F]{6}$/.test(settings.accentColor) ? settings.accentColor : '#8B261D',
     backgroundColor: /^#[0-9a-fA-F]{6}$/.test(settings.backgroundColor) ? settings.backgroundColor : '#12100E',
     themeMode: settings.themeMode === 'archival-ivory' ? 'archival-ivory' : 'classical-dark',
+    seasonalTheme:
+      settings.seasonalTheme === 'noel' || settings.seasonalTheme === 'tet'
+        ? settings.seasonalTheme
+        : 'none',
+    noelGreeting: sanitizeString(settings.noelGreeting.trim(), 200, ''),
+    tetGreeting: sanitizeString(settings.tetGreeting.trim(), 200, ''),
+    tetCoupletLeft: sanitizeString(settings.tetCoupletLeft.trim(), 160, ''),
+    tetCoupletRight: sanitizeString(settings.tetCoupletRight.trim(), 160, ''),
     bgMusicUrl: sanitizeString(settings.bgMusicUrl.trim(), 1000, ''),
     bgMusicTitle: sanitizeString(settings.bgMusicTitle.trim(), 160, ''),
     bgMusicDriveId: sanitizeString(settings.bgMusicDriveId.trim(), 128, ''),
@@ -212,6 +229,9 @@ export async function saveExhibit(
     glbFileName: sanitizeString(exhibit.glbFileName.trim(), 255, ''),
     glbFileSize: Math.max(0, Number(exhibit.glbFileSize) || 0),
     proceduralModelKey: exhibit.proceduralModelKey || 'none',
+    hasGlassCase: Boolean(exhibit.hasGlassCase),
+    hasSpotlights: Boolean(exhibit.hasSpotlights),
+    hasVelvetStanchions: Boolean(exhibit.hasVelvetStanchions),
     paintings: exhibit.paintings.slice(0, 8).map((p) => ({
       title: sanitizeString(p.title, 140),
       caption: sanitizeString(p.caption, 400),

@@ -18,6 +18,7 @@ export interface GalleryPainting {
 
 export type ProceduralModelKey = 'camera' | 'microphone' | 'recorder' | 'none';
 export type MuseumThemeMode = 'classical-dark' | 'archival-ivory';
+export type SeasonalTheme = 'none' | 'noel' | 'tet';
 
 export interface MuseumSettings {
   siteTitle: string;
@@ -35,6 +36,11 @@ export interface MuseumSettings {
   accentColor: string;
   backgroundColor: string;
   themeMode: MuseumThemeMode;
+  seasonalTheme: SeasonalTheme;
+  noelGreeting: string;
+  tetGreeting: string;
+  tetCoupletLeft: string;
+  tetCoupletRight: string;
   bgMusicUrl: string;
   bgMusicTitle: string;
   bgMusicDriveId: string;
@@ -58,6 +64,9 @@ export interface MuseumExhibit {
   glbFileName: string;
   glbFileSize: number;
   proceduralModelKey: ProceduralModelKey;
+  hasGlassCase: boolean;
+  hasSpotlights: boolean;
+  hasVelvetStanchions: boolean;
   paintings: GalleryPainting[];
   customFields: CustomFieldValue[];
   featured: boolean;
