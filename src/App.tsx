@@ -169,7 +169,15 @@ function MuseumApp() {
                 className="h-7 w-7 shrink-0 rounded object-contain"
               />
             )}
-            <span className="font-editorial truncate max-w-[190px] sm:max-w-[260px] lg:max-w-[300px] text-base sm:text-xl font-bold tracking-tight text-[#FBF5E9]">
+            <span
+              className="font-editorial truncate max-w-[190px] sm:max-w-[260px] lg:max-w-[300px] text-base sm:text-xl font-bold tracking-tight text-[#FBF5E9]"
+              style={{
+                fontSize: settings.textStyles?.siteTitle?.fontSize
+                  ? `${Math.max(12, Math.min(28, settings.textStyles.siteTitle.fontSize))}px`
+                  : undefined,
+                color: settings.textStyles?.siteTitle?.color || undefined,
+              }}
+            >
               {settings.siteTitle}
             </span>
           </button>
@@ -200,6 +208,12 @@ function MuseumApp() {
               className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[180px] truncate ${
                 currentRoom === 'paintings' && !selectedExhibit ? 'text-amber-300 underline' : ''
               }`}
+              style={{
+                color:
+                  currentRoom !== 'paintings' && settings.textStyles?.leftHallTitle?.color
+                    ? settings.textStyles.leftHallTitle.color
+                    : undefined,
+              }}
             >
               {settings.leftHallTitle}
             </button>
@@ -214,6 +228,14 @@ function MuseumApp() {
               className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[210px] truncate ${
                 currentRoom === 'exhibits' || selectedExhibit ? 'text-amber-300 underline' : ''
               }`}
+              style={{
+                color:
+                  currentRoom !== 'exhibits' &&
+                  !selectedExhibit &&
+                  settings.textStyles?.rightHallTitle?.color
+                    ? settings.textStyles.rightHallTitle.color
+                    : undefined,
+              }}
             >
               {settings.rightHallTitle}
             </button>

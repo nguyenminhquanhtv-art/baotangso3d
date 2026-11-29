@@ -36,6 +36,7 @@
         "customFieldDefs": { "type": "array" },
         "defaultPaintings": { "type": "array" },
         "artGalleryPaintings": { "type": "array" },
+        "textStyles": { "type": "object" },
         "updatedBy": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -102,6 +103,7 @@
         "orderIndex": { "type": "number" },
         "visibility": { "type": "string", "enum": ["public", "draft"], "maxLength": 16 },
         "ownerUid": { "type": "string", "maxLength": 128 },
+        "textStyles": { "type": "object" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

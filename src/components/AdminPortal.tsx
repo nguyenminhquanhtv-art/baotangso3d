@@ -52,8 +52,10 @@ import {
   MuseumExhibit,
   MuseumSettings,
   MuseumVisitStats,
+  TextStyleConfig,
 } from '../types/museum';
 import { ConfirmModal } from './ConfirmModal';
+import { TextStyleControl } from './TextStyleControl';
 
 interface AdminPortalProps {
   open: boolean;
@@ -89,7 +91,14 @@ const EMPTY_EXHIBIT = (
   glbFileSize: 0,
   proceduralModelKey: 'camera',
   paintings: DEFAULT_PAINTINGS.slice(0, 4),
-  customFields: customFieldDefs.map((d) => ({ key: d.key, label: d.label, value: '' })),
+  customFields: customFieldDefs.map((d) => ({
+    key: d.key,
+    label: d.label,
+    value: '',
+    fontSize: d.fontSize,
+    color: d.color,
+  })),
+  textStyles: {},
   featured: false,
   hasGlassCase: false,
   hasSpotlights: false,
@@ -138,6 +147,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [draftSettings, setDraftSettings] = useState<MuseumSettings>(settings);
   const [savingSettings, setSavingSettings] = useState(false);
   const [newFieldLabel, setNewFieldLabel] = useState('');
+  const [newFieldStyle, setNewFieldStyle] = useState<TextStyleConfig>({
+    fontSize: 12,
+    color: '#FEF3C7',
+  });
 
   // Change password state
   const [currentPwd, setCurrentPwd] = useState('');
@@ -598,6 +611,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
+  const updateSettingTextStyle = (key: string, next: TextStyleConfig) => {
+    setDraftSettings((prev) => ({
+      ...prev,
+      textStyles: {
+        ...(prev.textStyles || {}),
+        [key]: next,
+      },
+    }));
+  };
+
+  const updateExhibitTextStyle = (key: string, next: TextStyleConfig) => {
+    setEditingExhibit((prev) =>
+      prev
+        ? {
+            ...prev,
+            textStyles: {
+              ...(prev.textStyles || {}),
+              [key]: next,
+            },
+          }
+        : null
+    );
+  };
+
   const handleAddCustomFieldDef = () => {
     const label = newFieldLabel.trim();
     if (!label) return;
@@ -619,7 +656,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
     setDraftSettings((prev) => ({
       ...prev,
-      customFieldDefs: [...prev.customFieldDefs, { key, label }],
+      customFieldDefs: [
+        ...prev.customFieldDefs,
+        {
+          key,
+          label,
+          fontSize: newFieldStyle.fontSize,
+          color: newFieldStyle.color,
+        },
+      ],
     }));
     setNewFieldLabel('');
   };
@@ -1074,13 +1119,18 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               type="button"
                               onClick={() => {
                                 setIsNewExhibit(false);
-                                // Merge any newly added global custom fields
-                                const existingMap = new Map(item.customFields.map((c) => [c.key, c.value]));
-                                const mergedFields = draftSettings.customFieldDefs.map((def) => ({
-                                  key: def.key,
-                                  label: def.label,
-                                  value: existingMap.get(def.key) || '',
-                                }));
+                                // Merge any newly added global custom fields while preserving text styles
+                                const existingMap = new Map(item.customFields.map((c) => [c.key, c]));
+                                const mergedFields = draftSettings.customFieldDefs.map((def) => {
+                                  const prevField = existingMap.get(def.key);
+                                  return {
+                                    key: def.key,
+                                    label: def.label,
+                                    value: prevField?.value || '',
+                                    fontSize: prevField?.fontSize ?? def.fontSize,
+                                    color: prevField?.color ?? def.color,
+                                  };
+                                });
                                 setEditingExhibit({ ...item, customFields: mergedFields });
                               }}
                               className="flex-1 rounded-lg border border-amber-500/30 bg-amber-950/40 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-900/60"
@@ -1131,6 +1181,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         placeholder="Ví dụ: Máy quay Truyền hình Sony BVP-300"
                         className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
                       />
+                      <TextStyleControl
+                        value={editingExhibit.textStyles?.title}
+                        defaultSize={30}
+                        defaultColor="#FAEBC2"
+                        minSize={14}
+                        maxSize={48}
+                        onChange={(next) => updateExhibitTextStyle('title', next)}
+                      />
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-stone-300">Mã hiện vật *</label>
@@ -1143,6 +1201,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           setEditingExhibit({ ...editingExhibit, accessionCode: e.target.value })
                         }
                         className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 font-tabular text-sm text-white outline-none focus:border-amber-500"
+                      />
+                      <TextStyleControl
+                        value={editingExhibit.textStyles?.accessionCode}
+                        defaultSize={22}
+                        defaultColor="#3C290C"
+                        minSize={10}
+                        maxSize={36}
+                        onChange={(next) => updateExhibitTextStyle('accessionCode', next)}
                       />
                     </div>
                     <div>
@@ -1168,6 +1234,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         onChange={(e) => setEditingExhibit({ ...editingExhibit, era: e.target.value })}
                         className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
                       />
+                      <TextStyleControl
+                        label="Cỡ & màu thông số"
+                        value={editingExhibit.textStyles?.meta}
+                        defaultSize={19}
+                        defaultColor="#E0B35A"
+                        minSize={10}
+                        maxSize={32}
+                        onChange={(next) => updateExhibitTextStyle('meta', next)}
+                      />
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-stone-300">Hãng chế tạo</label>
@@ -1179,6 +1254,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           setEditingExhibit({ ...editingExhibit, manufacturer: e.target.value })
                         }
                         className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
+                      />
+                      <TextStyleControl
+                        label="Cỡ & màu hãng"
+                        value={editingExhibit.textStyles?.meta}
+                        defaultSize={19}
+                        defaultColor="#E0B35A"
+                        minSize={10}
+                        maxSize={32}
+                        onChange={(next) => updateExhibitTextStyle('meta', next)}
                       />
                     </div>
                     <div>
@@ -1202,6 +1286,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       value={editingExhibit.description}
                       onChange={(e) => setEditingExhibit({ ...editingExhibit, description: e.target.value })}
                       className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
+                    />
+                    <TextStyleControl
+                      value={editingExhibit.textStyles?.description}
+                      defaultSize={14}
+                      defaultColor="#E7E5E4"
+                      minSize={11}
+                      maxSize={28}
+                      onChange={(next) => updateExhibitTextStyle('description', next)}
                     />
                   </div>
 
@@ -1410,6 +1502,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               }}
                               className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
                             />
+                            <TextStyleControl
+                              value={{ fontSize: cf.fontSize, color: cf.color }}
+                              defaultSize={12}
+                              defaultColor="#FEF3C7"
+                              minSize={10}
+                              maxSize={26}
+                              onChange={(nextStyle) => {
+                                const next = [...editingExhibit.customFields];
+                                next[idx] = {
+                                  ...cf,
+                                  fontSize: nextStyle.fontSize,
+                                  color: nextStyle.color,
+                                };
+                                setEditingExhibit({ ...editingExhibit, customFields: next });
+                              }}
+                            />
                           </div>
                         ))}
                       </div>
@@ -1450,63 +1558,117 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       {editingExhibit.paintings.map((p: GalleryPainting, idx: number) => (
                         <div
                           key={idx}
-                          className="grid grid-cols-1 gap-2 rounded-lg border border-stone-800 bg-black/40 p-3 md:grid-cols-3"
+                          className="space-y-2 rounded-lg border border-stone-800 bg-black/40 p-3"
                         >
-                          <input
-                            type="text"
-                            value={p.title}
-                            onChange={(e) => {
-                              const next = [...editingExhibit.paintings];
-                              next[idx] = { ...p, title: e.target.value };
-                              setEditingExhibit({ ...editingExhibit, paintings: next });
-                            }}
-                            placeholder="Tiêu đề bức tranh"
-                            className="rounded border border-stone-700 bg-black/50 px-2.5 py-1.5 text-xs text-white"
-                          />
-                          <input
-                            type="text"
-                            value={p.imageUrl}
-                            onChange={(e) => {
-                              const next = [...editingExhibit.paintings];
-                              next[idx] = { ...p, imageUrl: e.target.value };
-                              setEditingExhibit({ ...editingExhibit, paintings: next });
-                            }}
-                            placeholder="Đường dẫn ảnh tranh"
-                            className="rounded border border-stone-700 bg-black/50 px-2.5 py-1.5 text-xs text-white"
-                          />
-                          <div className="flex items-center gap-2">
-                            <label className="flex-1 cursor-pointer rounded border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-center text-xs text-stone-200 hover:bg-stone-800">
-                              <span>Tải ảnh lên Drive</span>
+                          <div className="grid grid-cols-1 gap-2 md:grid-cols-3">
+                            <div>
                               <input
-                                type="file"
-                                accept="image/*"
-                                className="hidden"
+                                type="text"
+                                value={p.title}
                                 onChange={(e) => {
-                                  const f = e.target.files?.[0];
-                                  if (f) {
-                                    void handleUploadImageToDrive(f, (url, fileId) =>
-                                      setEditingExhibit((prev) => {
-                                        if (!prev) return null;
-                                        const next = [...prev.paintings];
-                                        next[idx] = { ...next[idx], imageUrl: url, driveFileId: fileId };
-                                        return { ...prev, paintings: next };
-                                      })
-                                    );
-                                  }
+                                  const next = [...editingExhibit.paintings];
+                                  next[idx] = { ...p, title: e.target.value };
+                                  setEditingExhibit({ ...editingExhibit, paintings: next });
+                                }}
+                                placeholder="Tiêu đề bức tranh"
+                                className="w-full rounded border border-stone-700 bg-black/50 px-2.5 py-1.5 text-xs text-white"
+                              />
+                              <TextStyleControl
+                                label="Tiêu đề tranh"
+                                value={{ fontSize: p.titleFontSize, color: p.titleColor }}
+                                defaultSize={20}
+                                defaultColor="#FEF3C7"
+                                minSize={12}
+                                maxSize={36}
+                                onChange={(nextStyle) => {
+                                  const next = [...editingExhibit.paintings];
+                                  next[idx] = {
+                                    ...p,
+                                    titleFontSize: nextStyle.fontSize,
+                                    titleColor: nextStyle.color,
+                                  };
+                                  setEditingExhibit({ ...editingExhibit, paintings: next });
                                 }}
                               />
-                            </label>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                const next = editingExhibit.paintings.filter((_, i) => i !== idx);
+                            </div>
+                            <div>
+                              <input
+                                type="text"
+                                value={p.imageUrl}
+                                onChange={(e) => {
+                                  const next = [...editingExhibit.paintings];
+                                  next[idx] = { ...p, imageUrl: e.target.value };
+                                  setEditingExhibit({ ...editingExhibit, paintings: next });
+                                }}
+                                placeholder="Đường dẫn ảnh tranh"
+                                className="w-full rounded border border-stone-700 bg-black/50 px-2.5 py-1.5 text-xs text-white"
+                              />
+                            </div>
+                            <div className="flex items-start gap-2">
+                              <label className="flex-1 cursor-pointer rounded border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-center text-xs text-stone-200 hover:bg-stone-800">
+                                <span>Tải ảnh lên Drive</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    if (f) {
+                                      void handleUploadImageToDrive(f, (url, fileId) =>
+                                        setEditingExhibit((prev) => {
+                                          if (!prev) return null;
+                                          const next = [...prev.paintings];
+                                          next[idx] = { ...next[idx], imageUrl: url, driveFileId: fileId };
+                                          return { ...prev, paintings: next };
+                                        })
+                                      );
+                                    }
+                                  }}
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const next = editingExhibit.paintings.filter((_, i) => i !== idx);
+                                  setEditingExhibit({ ...editingExhibit, paintings: next });
+                                }}
+                                className="rounded border border-red-500/30 p-1.5 text-red-300 hover:bg-red-950/60"
+                                aria-label="Xóa tranh"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <div>
+                            <input
+                              type="text"
+                              maxLength={600}
+                              value={p.caption}
+                              onChange={(e) => {
+                                const next = [...editingExhibit.paintings];
+                                next[idx] = { ...p, caption: e.target.value };
                                 setEditingExhibit({ ...editingExhibit, paintings: next });
                               }}
-                              className="rounded border border-red-500/30 p-1.5 text-red-300 hover:bg-red-950/60"
-                              aria-label="Xóa tranh"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
+                              placeholder="Chú thích bức tranh (hiển thị khi bấm vào tranh)"
+                              className="w-full rounded border border-stone-700 bg-black/50 px-2.5 py-1.5 text-xs text-white"
+                            />
+                            <TextStyleControl
+                              label="Chú thích tranh"
+                              value={{ fontSize: p.captionFontSize, color: p.captionColor }}
+                              defaultSize={12}
+                              defaultColor="#D6D3D1"
+                              minSize={10}
+                              maxSize={26}
+                              onChange={(nextStyle) => {
+                                const next = [...editingExhibit.paintings];
+                                next[idx] = {
+                                  ...p,
+                                  captionFontSize: nextStyle.fontSize,
+                                  captionColor: nextStyle.color,
+                                };
+                                setEditingExhibit({ ...editingExhibit, paintings: next });
+                              }}
+                            />
                           </div>
                         </div>
                       ))}
@@ -1714,44 +1876,87 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                     }}
                                     className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
                                   />
+                                  <TextStyleControl
+                                    value={{ fontSize: painting.titleFontSize, color: painting.titleColor }}
+                                    defaultSize={30}
+                                    defaultColor="#FAEBC2"
+                                    minSize={14}
+                                    maxSize={48}
+                                    onChange={(nextStyle) => {
+                                      setDraftSettings((prev) => {
+                                        const next = [...(prev.artGalleryPaintings || [])];
+                                        if (next[idx]) {
+                                          next[idx] = {
+                                            ...next[idx],
+                                            titleFontSize: nextStyle.fontSize,
+                                            titleColor: nextStyle.color,
+                                          };
+                                        }
+                                        return { ...prev, artGalleryPaintings: next };
+                                      });
+                                    }}
+                                  />
                                 </div>
-                                <div className="grid grid-cols-2 gap-2">
-                                  <div>
-                                    <label className="block text-xs text-stone-400">Tác giả / Nguồn</label>
-                                    <input
-                                      type="text"
-                                      maxLength={120}
-                                      value={painting.artist || ''}
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        setDraftSettings((prev) => {
-                                          const next = [...(prev.artGalleryPaintings || [])];
-                                          if (next[idx]) next[idx] = { ...next[idx], artist: val };
-                                          return { ...prev, artGalleryPaintings: next };
-                                        });
-                                      }}
-                                      placeholder="Ví dụ: Tư liệu HTV"
-                                      className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
-                                    />
+                                <div>
+                                  <div className="grid grid-cols-2 gap-2">
+                                    <div>
+                                      <label className="block text-xs text-stone-400">Tác giả / Nguồn</label>
+                                      <input
+                                        type="text"
+                                        maxLength={120}
+                                        value={painting.artist || ''}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          setDraftSettings((prev) => {
+                                            const next = [...(prev.artGalleryPaintings || [])];
+                                            if (next[idx]) next[idx] = { ...next[idx], artist: val };
+                                            return { ...prev, artGalleryPaintings: next };
+                                          });
+                                        }}
+                                        placeholder="Ví dụ: Tư liệu HTV"
+                                        className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                                      />
+                                    </div>
+                                    <div>
+                                      <label className="block text-xs text-stone-400">Năm sáng tác</label>
+                                      <input
+                                        type="text"
+                                        maxLength={40}
+                                        value={painting.year || ''}
+                                        onChange={(e) => {
+                                          const val = e.target.value;
+                                          setDraftSettings((prev) => {
+                                            const next = [...(prev.artGalleryPaintings || [])];
+                                            if (next[idx]) next[idx] = { ...next[idx], year: val };
+                                            return { ...prev, artGalleryPaintings: next };
+                                          });
+                                        }}
+                                        placeholder="1975"
+                                        className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                                      />
+                                    </div>
                                   </div>
-                                  <div>
-                                    <label className="block text-xs text-stone-400">Năm sáng tác</label>
-                                    <input
-                                      type="text"
-                                      maxLength={40}
-                                      value={painting.year || ''}
-                                      onChange={(e) => {
-                                        const val = e.target.value;
-                                        setDraftSettings((prev) => {
-                                          const next = [...(prev.artGalleryPaintings || [])];
-                                          if (next[idx]) next[idx] = { ...next[idx], year: val };
-                                          return { ...prev, artGalleryPaintings: next };
-                                        });
-                                      }}
-                                      placeholder="1975"
-                                      className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
-                                    />
-                                  </div>
+                                  <TextStyleControl
+                                    label="Tác giả & Năm"
+                                    value={{ fontSize: painting.metaFontSize, color: painting.metaColor }}
+                                    defaultSize={19}
+                                    defaultColor="#E0B35A"
+                                    minSize={10}
+                                    maxSize={30}
+                                    onChange={(nextStyle) => {
+                                      setDraftSettings((prev) => {
+                                        const next = [...(prev.artGalleryPaintings || [])];
+                                        if (next[idx]) {
+                                          next[idx] = {
+                                            ...next[idx],
+                                            metaFontSize: nextStyle.fontSize,
+                                            metaColor: nextStyle.color,
+                                          };
+                                        }
+                                        return { ...prev, artGalleryPaintings: next };
+                                      });
+                                    }}
+                                  />
                                 </div>
                               </div>
 
@@ -1789,6 +1994,26 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   }}
                                   placeholder="Mô tả nội dung, bối cảnh lịch sử của bức tranh..."
                                   className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                                />
+                                <TextStyleControl
+                                  value={{ fontSize: painting.captionFontSize, color: painting.captionColor }}
+                                  defaultSize={14}
+                                  defaultColor="#E7E5E4"
+                                  minSize={10}
+                                  maxSize={28}
+                                  onChange={(nextStyle) => {
+                                    setDraftSettings((prev) => {
+                                      const next = [...(prev.artGalleryPaintings || [])];
+                                      if (next[idx]) {
+                                        next[idx] = {
+                                          ...next[idx],
+                                          captionFontSize: nextStyle.fontSize,
+                                          captionColor: nextStyle.color,
+                                        };
+                                      }
+                                      return { ...prev, artGalleryPaintings: next };
+                                    });
+                                  }}
                                 />
                               </div>
                             </div>
@@ -1946,6 +2171,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           placeholder="BẢO TÀNG SỐ HTV"
                           className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm font-semibold text-amber-100 outline-none focus:border-amber-500"
                         />
+                        <TextStyleControl
+                          value={draftSettings.textStyles?.lobbyPlaqueTitle}
+                          defaultSize={68}
+                          defaultColor="#241202"
+                          minSize={24}
+                          maxSize={92}
+                          onChange={(next) => updateSettingTextStyle('lobbyPlaqueTitle', next)}
+                        />
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-stone-300">
@@ -1960,6 +2193,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           }
                           placeholder="Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh"
                           className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                        <TextStyleControl
+                          value={draftSettings.textStyles?.lobbyPlaqueSubtitle}
+                          defaultSize={26}
+                          defaultColor="#382005"
+                          minSize={14}
+                          maxSize={44}
+                          onChange={(next) => updateSettingTextStyle('lobbyPlaqueSubtitle', next)}
                         />
                       </div>
                       <div>
@@ -1976,6 +2217,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           placeholder="Phòng Triển lãm Tranh"
                           className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
                         />
+                        <TextStyleControl
+                          value={draftSettings.textStyles?.leftHallTitle}
+                          defaultSize={36}
+                          defaultColor="#FFF4D6"
+                          minSize={16}
+                          maxSize={54}
+                          onChange={(next) => updateSettingTextStyle('leftHallTitle', next)}
+                        />
                       </div>
                       <div>
                         <label className="block text-xs font-medium text-stone-300">
@@ -1990,6 +2239,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           }
                           placeholder="Phòng Triển lãm Thiết bị Truyền hình Cổ"
                           className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                        <TextStyleControl
+                          value={draftSettings.textStyles?.rightHallTitle}
+                          defaultSize={36}
+                          defaultColor="#FFF4D6"
+                          minSize={16}
+                          maxSize={54}
+                          onChange={(next) => updateSettingTextStyle('rightHallTitle', next)}
                         />
                       </div>
                     </div>
@@ -2007,6 +2264,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         }
                         className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
                       />
+                      <TextStyleControl
+                        value={draftSettings.textStyles?.siteTitle}
+                        defaultSize={20}
+                        defaultColor="#FBF5E9"
+                        minSize={12}
+                        maxSize={30}
+                        onChange={(next) => updateSettingTextStyle('siteTitle', next)}
+                      />
                     </div>
                     <div>
                       <label className="block text-xs font-medium text-stone-300">Dòng mô tả đơn vị</label>
@@ -2018,6 +2283,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           setDraftSettings({ ...draftSettings, siteSubtitle: e.target.value })
                         }
                         className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
+                      />
+                      <TextStyleControl
+                        value={draftSettings.textStyles?.siteSubtitle}
+                        defaultSize={13}
+                        defaultColor="#D6D3D1"
+                        minSize={10}
+                        maxSize={24}
+                        onChange={(next) => updateSettingTextStyle('siteSubtitle', next)}
                       />
                     </div>
                   </div>
@@ -2150,24 +2423,36 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </label>
                     </div>
                     <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                      <input
-                        type="text"
-                        value={draftSettings.bgMusicTitle}
-                        onChange={(e) =>
-                          setDraftSettings({ ...draftSettings, bgMusicTitle: e.target.value })
-                        }
-                        placeholder="Tên bản nhạc nền"
-                        className="rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white"
-                      />
-                      <input
-                        type="text"
-                        value={draftSettings.bgMusicUrl}
-                        onChange={(e) =>
-                          setDraftSettings({ ...draftSettings, bgMusicUrl: e.target.value })
-                        }
-                        placeholder="URL nhạc nền (để trống sẽ phát hòa âm cổ điển tích hợp sẵn)"
-                        className="rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white"
-                      />
+                      <div>
+                        <input
+                          type="text"
+                          value={draftSettings.bgMusicTitle}
+                          onChange={(e) =>
+                            setDraftSettings({ ...draftSettings, bgMusicTitle: e.target.value })
+                          }
+                          placeholder="Tên bản nhạc nền"
+                          className="w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white"
+                        />
+                        <TextStyleControl
+                          value={draftSettings.textStyles?.bgMusicTitle}
+                          defaultSize={12}
+                          defaultColor="#F5F5F4"
+                          minSize={10}
+                          maxSize={24}
+                          onChange={(next) => updateSettingTextStyle('bgMusicTitle', next)}
+                        />
+                      </div>
+                      <div>
+                        <input
+                          type="text"
+                          value={draftSettings.bgMusicUrl}
+                          onChange={(e) =>
+                            setDraftSettings({ ...draftSettings, bgMusicUrl: e.target.value })
+                          }
+                          placeholder="URL nhạc nền (để trống sẽ phát hòa âm cổ điển tích hợp sẵn)"
+                          className="w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white"
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -2220,6 +2505,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           placeholder="Giáng Sinh An Lành · Mùa Lễ Hội tại Bảo tàng Thiết bị Cổ HTV"
                           className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
                         />
+                        <TextStyleControl
+                          value={draftSettings.textStyles?.noelGreeting}
+                          defaultSize={16}
+                          defaultColor="#FEF3C7"
+                          minSize={11}
+                          maxSize={34}
+                          onChange={(next) => updateSettingTextStyle('noelGreeting', next)}
+                        />
                       </div>
                     )}
 
@@ -2239,6 +2532,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             placeholder="Chúc Mừng Năm Mới · An Khang Thịnh Vượng"
                             className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
                           />
+                          <TextStyleControl
+                            value={draftSettings.textStyles?.tetGreeting}
+                            defaultSize={18}
+                            defaultColor="#FEF08A"
+                            minSize={12}
+                            maxSize={36}
+                            onChange={(next) => updateSettingTextStyle('tetGreeting', next)}
+                          />
                         </div>
                         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                           <div>
@@ -2255,6 +2556,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               placeholder="Xuân an khang giữ trọn di sản"
                               className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
                             />
+                            <TextStyleControl
+                              value={draftSettings.textStyles?.tetCoupletLeft}
+                              defaultSize={14}
+                              defaultColor="#FDE68A"
+                              minSize={11}
+                              maxSize={30}
+                              onChange={(next) => updateSettingTextStyle('tetCoupletLeft', next)}
+                            />
                           </div>
                           <div>
                             <label className="block text-xs font-medium text-stone-300">
@@ -2269,6 +2578,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               }
                               placeholder="Tết thịnh vượng tỏa sáng sóng vàng"
                               className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                            />
+                            <TextStyleControl
+                              value={draftSettings.textStyles?.tetCoupletRight}
+                              defaultSize={14}
+                              defaultColor="#FDE68A"
+                              minSize={11}
+                              maxSize={30}
+                              onChange={(next) => updateSettingTextStyle('tetCoupletRight', next)}
                             />
                           </div>
                         </div>
@@ -2302,6 +2619,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           placeholder="Ví dụ: Lưu giữ ký ức phát thanh và truyền hình Sài Gòn"
                           className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm text-white outline-none focus:border-amber-500"
                         />
+                        <TextStyleControl
+                          value={draftSettings.textStyles?.heroTitle}
+                          defaultSize={36}
+                          defaultColor="#FBF5E9"
+                          minSize={16}
+                          maxSize={64}
+                          onChange={(next) => updateSettingTextStyle('heroTitle', next)}
+                        />
                       </div>
 
                       <div>
@@ -2317,6 +2642,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           }
                           placeholder="Khám phá bộ sưu tập thiết bị..."
                           className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs leading-relaxed text-white outline-none focus:border-amber-500"
+                        />
+                        <TextStyleControl
+                          value={draftSettings.textStyles?.heroDescription}
+                          defaultSize={15}
+                          defaultColor="#D6D3D1"
+                          minSize={11}
+                          maxSize={28}
+                          onChange={(next) => updateSettingTextStyle('heroDescription', next)}
                         />
                       </div>
 
@@ -2376,6 +2709,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             placeholder="01. Di sản kỹ thuật truyền hình"
                             className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
                           />
+                          <TextStyleControl
+                            value={draftSettings.textStyles?.heritageEyebrow}
+                            defaultSize={12}
+                            defaultColor="#FCD34D"
+                            minSize={10}
+                            maxSize={24}
+                            onChange={(next) => updateSettingTextStyle('heritageEyebrow', next)}
+                          />
                         </div>
                         <div>
                           <label className="block text-xs font-medium text-stone-300">
@@ -2390,6 +2731,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             }
                             placeholder="Từ những thước phim truyền hình đầu tiên..."
                             className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                          />
+                          <TextStyleControl
+                            value={draftSettings.textStyles?.heritageTitle}
+                            defaultSize={28}
+                            defaultColor="#FBF5E9"
+                            minSize={14}
+                            maxSize={48}
+                            onChange={(next) => updateSettingTextStyle('heritageTitle', next)}
                           />
                         </div>
                       </div>
@@ -2411,6 +2760,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           placeholder="Mỗi máy quay trường quay, micro ruy-băng hay đầu băng từ..."
                           className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs leading-relaxed text-white outline-none focus:border-amber-500"
                         />
+                        <TextStyleControl
+                          value={draftSettings.textStyles?.heritageDescription}
+                          defaultSize={15}
+                          defaultColor="#D6D3D1"
+                          minSize={11}
+                          maxSize={28}
+                          onChange={(next) => updateSettingTextStyle('heritageDescription', next)}
+                        />
                       </div>
                     </div>
 
@@ -2427,6 +2784,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         }
                         placeholder="Ví dụ: Bảo tàng Thiết bị Cổ HTV · Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh"
                         className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                      />
+                      <TextStyleControl
+                        value={draftSettings.textStyles?.footerText}
+                        defaultSize={11}
+                        defaultColor="#A8A29E"
+                        minSize={10}
+                        maxSize={24}
+                        onChange={(next) => updateSettingTextStyle('footerText', next)}
                       />
                     </div>
                   </div>
@@ -2457,45 +2822,92 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     </p>
                   </div>
 
-                  <div className="flex gap-3">
-                    <input
-                      type="text"
-                      maxLength={80}
-                      value={newFieldLabel}
-                      onChange={(e) => setNewFieldLabel(e.target.value)}
-                      placeholder="Nhập tên trường mới (ví dụ: Tần số phát sóng, Trọng lượng, Người hiến tặng...)"
-                      className="flex-1 rounded-lg border border-stone-700 bg-black/50 px-4 py-2.5 text-sm text-white outline-none focus:border-amber-500"
+                  <div className="space-y-2 rounded-xl border border-stone-800 bg-black/25 p-4">
+                    <div className="flex flex-wrap gap-3">
+                      <input
+                        type="text"
+                        maxLength={80}
+                        value={newFieldLabel}
+                        onChange={(e) => setNewFieldLabel(e.target.value)}
+                        placeholder="Nhập tên trường mới (ví dụ: Tần số phát sóng, Trọng lượng, Người hiến tặng...)"
+                        className="min-w-[240px] flex-1 rounded-lg border border-stone-700 bg-black/50 px-4 py-2.5 text-sm text-white outline-none focus:border-amber-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCustomFieldDef}
+                        className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-5 py-2.5 text-xs font-semibold text-stone-950 whitespace-nowrap"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>Thêm trường</span>
+                      </button>
+                    </div>
+                    <TextStyleControl
+                      label="Size & màu mặc định cho trường mới"
+                      value={newFieldStyle}
+                      defaultSize={12}
+                      defaultColor="#FEF3C7"
+                      minSize={10}
+                      maxSize={26}
+                      onChange={setNewFieldStyle}
                     />
-                    <button
-                      type="button"
-                      onClick={handleAddCustomFieldDef}
-                      className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-5 py-2.5 text-xs font-semibold text-stone-950 whitespace-nowrap"
-                    >
-                      <Plus className="h-4 w-4" />
-                      <span>Thêm trường</span>
-                    </button>
                   </div>
 
                   <div className="divide-y divide-stone-800 rounded-xl border border-stone-800 bg-[#1a1613]">
-                    {draftSettings.customFieldDefs.map((def) => (
-                      <div key={def.key} className="flex items-center justify-between px-4 py-3">
-                        <div>
-                          <p className="text-sm font-medium text-stone-100">{def.label}</p>
-                          <p className="font-tabular text-[11px] text-stone-500">Mã trường: {def.key}</p>
+                    {draftSettings.customFieldDefs.map((def, defIdx) => (
+                      <div key={def.key} className="space-y-2 px-4 py-3">
+                        <div className="flex items-center justify-between gap-3">
+                          <div className="min-w-0 flex-1">
+                            <input
+                              type="text"
+                              maxLength={80}
+                              value={def.label}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setDraftSettings((prev) => {
+                                  const next = [...prev.customFieldDefs];
+                                  if (next[defIdx]) next[defIdx] = { ...next[defIdx], label: val };
+                                  return { ...prev, customFieldDefs: next };
+                                });
+                              }}
+                              className="w-full max-w-md rounded border border-stone-700/80 bg-black/40 px-2.5 py-1 text-sm font-medium text-stone-100 outline-none focus:border-amber-500"
+                            />
+                            <p className="mt-1 font-tabular text-[11px] text-stone-500">Mã trường: {def.key}</p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftSettings((prev) => ({
+                                ...prev,
+                                customFieldDefs: prev.customFieldDefs.filter((d) => d.key !== def.key),
+                              }))
+                            }
+                            className="rounded-lg border border-red-500/30 p-1.5 text-red-300 hover:bg-red-950/60"
+                            aria-label={`Xóa trường ${def.label}`}
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setDraftSettings((prev) => ({
-                              ...prev,
-                              customFieldDefs: prev.customFieldDefs.filter((d) => d.key !== def.key),
-                            }))
+                        <TextStyleControl
+                          label="Cỡ & màu mặc định của trường"
+                          value={{ fontSize: def.fontSize, color: def.color }}
+                          defaultSize={12}
+                          defaultColor="#FEF3C7"
+                          minSize={10}
+                          maxSize={26}
+                          onChange={(nextStyle) =>
+                            setDraftSettings((prev) => {
+                              const next = [...prev.customFieldDefs];
+                              if (next[defIdx]) {
+                                next[defIdx] = {
+                                  ...next[defIdx],
+                                  fontSize: nextStyle.fontSize,
+                                  color: nextStyle.color,
+                                };
+                              }
+                              return { ...prev, customFieldDefs: next };
+                            })
                           }
-                          className="rounded-lg border border-red-500/30 p-1.5 text-red-300 hover:bg-red-950/60"
-                          aria-label={`Xóa trường ${def.label}`}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        />
                       </div>
                     ))}
                   </div>

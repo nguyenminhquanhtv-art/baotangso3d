@@ -20,7 +20,7 @@ import {
 import { DEFAULT_PAINTINGS } from '../data/defaultMuseumData';
 import { formatBytes, resolveDriveMediaUrl } from '../lib/driveService';
 import { buildProceduralExhibit } from '../three/proceduralExhibits';
-import { GalleryPainting, MuseumExhibit } from '../types/museum';
+import { GalleryPainting, MuseumExhibit, TextStyleConfig } from '../types/museum';
 
 interface MuseumViewer3DProps {
   exhibit: MuseumExhibit;
@@ -422,7 +422,9 @@ function createMarbleTexture(): THREE.CanvasTexture {
 function drawPlaqueCanvas(
   ctx: CanvasRenderingContext2D,
   title: string,
-  code: string
+  code: string,
+  titleStyle?: TextStyleConfig,
+  codeStyle?: TextStyleConfig
 ) {
   const grad = ctx.createLinearGradient(0, 0, 640, 192);
   grad.addColorStop(0, '#c89d54');
@@ -438,33 +440,37 @@ function drawPlaqueCanvas(
   const safeTitle = (title || '').normalize('NFC');
   const safeCode = (code || '').normalize('NFC');
 
-  ctx.fillStyle = '#1b1206';
-  ctx.font = 'bold 34px "Cormorant Garamond", "Times New Roman", "Noto Serif", serif';
+  ctx.fillStyle = titleStyle?.color || '#1b1206';
+  const tSize = Math.max(18, Math.min(48, titleStyle?.fontSize ?? 34));
+  ctx.font = `bold ${tSize}px "Cormorant Garamond", "Times New Roman", "Noto Serif", serif`;
   ctx.textAlign = 'center';
   const truncated = safeTitle.length > 34 ? `${safeTitle.slice(0, 32)}…` : safeTitle;
   ctx.fillText(truncated, 320, 82);
 
-  ctx.font = '600 22px "JetBrains Mono", monospace';
-  ctx.fillStyle = '#3c290c';
+  const cSize = Math.max(12, Math.min(34, codeStyle?.fontSize ?? 22));
+  ctx.font = `600 ${cSize}px "JetBrains Mono", monospace`;
+  ctx.fillStyle = codeStyle?.color || '#3c290c';
   ctx.fillText(safeCode, 320, 134);
 }
 
 function createPlaqueCanvasTexture(
   title: string,
-  code: string
+  code: string,
+  titleStyle?: TextStyleConfig,
+  codeStyle?: TextStyleConfig
 ): { texture: THREE.CanvasTexture; redraw: () => void } {
   const canvas = document.createElement('canvas');
   canvas.width = 640;
   canvas.height = 192;
   const ctx = canvas.getContext('2d')!;
-  drawPlaqueCanvas(ctx, title, code);
+  drawPlaqueCanvas(ctx, title, code, titleStyle, codeStyle);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return {
     texture,
     redraw: () => {
-      drawPlaqueCanvas(ctx, title, code);
+      drawPlaqueCanvas(ctx, title, code, titleStyle, codeStyle);
       texture.needsUpdate = true;
     },
   };
@@ -802,7 +808,12 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     roomGroup.add(pedestalTop);
 
     // Engraved brass plaque on front of pedestal
-    const plaqueData = createPlaqueCanvasTexture(exhibit.title, exhibit.accessionCode);
+    const plaqueData = createPlaqueCanvasTexture(
+      exhibit.title,
+      exhibit.accessionCode,
+      exhibit.textStyles?.title,
+      exhibit.textStyles?.accessionCode
+    );
     const plaqueMat = new THREE.MeshStandardMaterial({
       map: plaqueData.texture,
       metalness: 0.78,
@@ -1508,10 +1519,26 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
             <span>Trở về sảnh</span>
           </button>
           <div className="min-w-0">
-            <p className="font-tabular text-[11px] uppercase tracking-widest text-amber-400/90">
+            <p
+              className="font-tabular text-[11px] uppercase tracking-widest text-amber-400/90"
+              style={{
+                fontSize: exhibit.textStyles?.accessionCode?.fontSize
+                  ? `${Math.max(10, Math.min(20, exhibit.textStyles.accessionCode.fontSize))}px`
+                  : undefined,
+                color: exhibit.textStyles?.accessionCode?.color || undefined,
+              }}
+            >
               {exhibit.accessionCode} · {exhibit.category}
             </p>
-            <h2 className="font-editorial truncate text-lg sm:text-xl font-semibold text-amber-50">
+            <h2
+              className="font-editorial truncate text-lg sm:text-xl font-semibold text-amber-50"
+              style={{
+                fontSize: exhibit.textStyles?.title?.fontSize
+                  ? `${Math.max(14, Math.min(32, exhibit.textStyles.title.fontSize))}px`
+                  : undefined,
+                color: exhibit.textStyles?.title?.color || undefined,
+              }}
+            >
               {exhibit.title}
             </h2>
           </div>
@@ -1569,7 +1596,15 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
               <p className="font-tabular text-[11px] uppercase tracking-widest text-amber-400">
                 Bức tranh số 0{selectedPainting.index + 1}
               </p>
-              <h3 className="font-editorial mt-1 text-xl font-semibold text-amber-100">
+              <h3
+                className="font-editorial mt-1 text-xl font-semibold text-amber-100"
+                style={{
+                  fontSize: selectedPainting.painting.titleFontSize
+                    ? `${Math.max(14, Math.min(32, selectedPainting.painting.titleFontSize))}px`
+                    : undefined,
+                  color: selectedPainting.painting.titleColor || undefined,
+                }}
+              >
                 {selectedPainting.painting.title}
               </h3>
             </div>
@@ -1582,7 +1617,15 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
               <X className="h-4 w-4" />
             </button>
           </div>
-          <p className="mt-2.5 text-xs leading-relaxed text-stone-300">
+          <p
+            className="mt-2.5 text-xs leading-relaxed text-stone-300"
+            style={{
+              fontSize: selectedPainting.painting.captionFontSize
+                ? `${Math.max(10, Math.min(22, selectedPainting.painting.captionFontSize))}px`
+                : undefined,
+              color: selectedPainting.painting.captionColor || undefined,
+            }}
+          >
             {selectedPainting.painting.caption || 'Tư liệu lịch sử trưng bày xung quanh hiện vật.'}
           </p>
           <button
@@ -1600,10 +1643,26 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         <aside className="fixed bottom-24 left-4 z-20 max-h-[65vh] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-amber-500/30 bg-[#171310]/95 p-5 shadow-2xl">
           <div className="flex items-start justify-between gap-3 border-b border-amber-500/20 pb-3">
             <div>
-              <p className="font-tabular text-[11px] uppercase tracking-widest text-amber-400">
+              <p
+                className="font-tabular text-[11px] uppercase tracking-widest text-amber-400"
+                style={{
+                  fontSize: exhibit.textStyles?.accessionCode?.fontSize
+                    ? `${Math.max(10, Math.min(22, exhibit.textStyles.accessionCode.fontSize))}px`
+                    : undefined,
+                  color: exhibit.textStyles?.accessionCode?.color || undefined,
+                }}
+              >
                 {exhibit.accessionCode}
               </p>
-              <h3 className="font-editorial mt-0.5 text-2xl font-semibold text-amber-100">
+              <h3
+                className="font-editorial mt-0.5 text-2xl font-semibold text-amber-100"
+                style={{
+                  fontSize: exhibit.textStyles?.title?.fontSize
+                    ? `${Math.max(14, Math.min(40, exhibit.textStyles.title.fontSize))}px`
+                    : undefined,
+                  color: exhibit.textStyles?.title?.color || undefined,
+                }}
+              >
                 {exhibit.title}
               </h3>
             </div>
@@ -1617,28 +1676,78 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
             </button>
           </div>
 
-          <p className="mt-3 text-sm leading-relaxed text-stone-200">{exhibit.description}</p>
+          <p
+            className="mt-3 text-sm leading-relaxed text-stone-200"
+            style={{
+              fontSize: exhibit.textStyles?.description?.fontSize
+                ? `${Math.max(11, Math.min(26, exhibit.textStyles.description.fontSize))}px`
+                : undefined,
+              color: exhibit.textStyles?.description?.color || undefined,
+            }}
+          >
+            {exhibit.description}
+          </p>
 
           <dl className="mt-4 divide-y divide-stone-800 border-t border-stone-800 text-xs">
             <div className="flex justify-between gap-4 py-2">
               <dt className="text-stone-400">Phân loại</dt>
-              <dd className="font-medium text-stone-100">{exhibit.category}</dd>
+              <dd
+                className="font-medium text-stone-100"
+                style={{
+                  fontSize: exhibit.textStyles?.meta?.fontSize
+                    ? `${Math.max(10, Math.min(22, exhibit.textStyles.meta.fontSize))}px`
+                    : undefined,
+                  color: exhibit.textStyles?.meta?.color || undefined,
+                }}
+              >
+                {exhibit.category}
+              </dd>
             </div>
             <div className="flex justify-between gap-4 py-2">
               <dt className="text-stone-400">Niên đại</dt>
-              <dd className="font-medium text-stone-100">{exhibit.era}</dd>
+              <dd
+                className="font-medium text-stone-100"
+                style={{
+                  fontSize: exhibit.textStyles?.meta?.fontSize
+                    ? `${Math.max(10, Math.min(22, exhibit.textStyles.meta.fontSize))}px`
+                    : undefined,
+                  color: exhibit.textStyles?.meta?.color || undefined,
+                }}
+              >
+                {exhibit.era}
+              </dd>
             </div>
             {exhibit.manufacturer && (
               <div className="flex justify-between gap-4 py-2">
                 <dt className="text-stone-400">Hãng chế tạo</dt>
-                <dd className="font-medium text-stone-100">{exhibit.manufacturer}</dd>
+                <dd
+                  className="font-medium text-stone-100"
+                  style={{
+                    fontSize: exhibit.textStyles?.meta?.fontSize
+                      ? `${Math.max(10, Math.min(22, exhibit.textStyles.meta.fontSize))}px`
+                      : undefined,
+                    color: exhibit.textStyles?.meta?.color || undefined,
+                  }}
+                >
+                  {exhibit.manufacturer}
+                </dd>
               </div>
             )}
             {exhibit.customFields.map((cf) =>
               cf.value ? (
                 <div key={cf.key} className="flex justify-between gap-4 py-2">
                   <dt className="text-stone-400">{cf.label}</dt>
-                  <dd className="text-right font-medium text-amber-100">{cf.value}</dd>
+                  <dd
+                    className="text-right font-medium text-amber-100"
+                    style={{
+                      fontSize: cf.fontSize
+                        ? `${Math.max(10, Math.min(24, cf.fontSize))}px`
+                        : undefined,
+                      color: cf.color || undefined,
+                    }}
+                  >
+                    {cf.value}
+                  </dd>
                 </div>
               ) : null
             )}

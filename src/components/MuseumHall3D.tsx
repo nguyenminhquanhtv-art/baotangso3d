@@ -15,7 +15,12 @@ import {
   X,
 } from 'lucide-react';
 import { resolveDriveMediaUrl } from '../lib/driveService';
-import { GalleryPainting, MuseumExhibit, MuseumSettings } from '../types/museum';
+import {
+  AnimatedVisitor,
+  populateMuseumVisitors,
+  updateMuseumVisitors,
+} from '../three/museumVisitors';
+import { GalleryPainting, MuseumExhibit, MuseumSettings, TextStyleConfig } from '../types/museum';
 
 export type HallRoom = 'lobby' | 'paintings' | 'exhibits';
 
@@ -269,7 +274,9 @@ const MUSEUM_SANS_FONT = '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
 function createGoldPlaqueTexture(
   title: string,
   subtitle: string,
-  redrawTasks?: Array<() => void>
+  redrawTasks?: Array<() => void>,
+  titleStyle?: TextStyleConfig,
+  subtitleStyle?: TextStyleConfig
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
@@ -324,18 +331,22 @@ function createGoldPlaqueTexture(
     ctx.fillText('KHÔNG GIAN DI SẢN TRỰC TUYẾN'.normalize('NFC'), 512, 102);
 
     const displayTitle = (title || 'BẢO TÀNG SỐ HTV').normalize('NFC').trim();
-    ctx.font = `bold 68px ${MUSEUM_SERIF_FONT}`;
+    const baseTitleSize = Math.max(24, Math.min(92, titleStyle?.fontSize ?? 68));
+    ctx.font = `bold ${baseTitleSize}px ${MUSEUM_SERIF_FONT}`;
     let titleLines = wrapCanvasText(ctx, displayTitle, 860);
     if (titleLines.length > 2) {
-      ctx.font = `bold 48px ${MUSEUM_SERIF_FONT}`;
+      const reduced = Math.max(22, Math.round(baseTitleSize * 0.72));
+      ctx.font = `bold ${reduced}px ${MUSEUM_SERIF_FONT}`;
       titleLines = wrapCanvasText(ctx, displayTitle, 860).slice(0, 2);
     }
+    const lineStep = Math.max(36, Math.round(baseTitleSize * 1.03));
     const titleStartY = titleLines.length > 1 ? 210 : 238;
+    const titleFill = titleStyle?.color || '#241202';
     titleLines.forEach((ln, idx) => {
-      const y = titleStartY + idx * 70;
-      ctx.fillStyle = 'rgba(255, 250, 222, 0.72)';
+      const y = titleStartY + idx * lineStep;
+      ctx.fillStyle = 'rgba(255, 250, 222, 0.55)';
       ctx.fillText(ln, 512, y + 2);
-      ctx.fillStyle = '#241202';
+      ctx.fillStyle = titleFill;
       ctx.fillText(ln, 512, y);
     });
 
@@ -345,11 +356,12 @@ function createGoldPlaqueTexture(
     const sub = (subtitle || 'Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh')
       .normalize('NFC')
       .trim();
-    ctx.font = `600 26px ${MUSEUM_SERIF_FONT}`;
+    const subSize = Math.max(14, Math.min(44, subtitleStyle?.fontSize ?? 26));
+    ctx.font = `600 ${subSize}px ${MUSEUM_SERIF_FONT}`;
     const subLines = wrapCanvasText(ctx, sub, 840).slice(0, 2);
     subLines.forEach((ln, idx) => {
-      ctx.fillStyle = '#382005';
-      ctx.fillText(ln, 512, 392 + idx * 34);
+      ctx.fillStyle = subtitleStyle?.color || '#382005';
+      ctx.fillText(ln, 512, 392 + idx * Math.round(subSize * 1.28));
     });
   };
 
@@ -368,7 +380,8 @@ function createGoldPlaqueTexture(
 function createDoorSignTexture(
   label: string,
   kicker: string,
-  redrawTasks?: Array<() => void>
+  redrawTasks?: Array<() => void>,
+  labelStyle?: TextStyleConfig
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
@@ -396,12 +409,14 @@ function createDoorSignTexture(
     ctx.font = `600 22px ${MUSEUM_SERIF_FONT}`;
     ctx.fillText((kicker || '').normalize('NFC'), 384, 56);
 
-    ctx.fillStyle = '#fff4d6';
-    ctx.font = `bold 36px ${MUSEUM_SERIF_FONT}`;
+    ctx.fillStyle = labelStyle?.color || '#fff4d6';
+    const labelSize = Math.max(18, Math.min(54, labelStyle?.fontSize ?? 36));
+    ctx.font = `bold ${labelSize}px ${MUSEUM_SERIF_FONT}`;
     const lines = wrapCanvasText(ctx, (label || '').normalize('NFC'), 670).slice(0, 2);
     const startY = lines.length > 1 ? 114 : 132;
+    const step = Math.max(26, Math.round(labelSize * 1.15));
     lines.forEach((ln, idx) => {
-      ctx.fillText(ln, 384, startY + idx * 42);
+      ctx.fillText(ln, 384, startY + idx * step);
     });
   };
 
@@ -420,7 +435,9 @@ function createDoorSignTexture(
 function createItemPlaqueTexture(
   title: string,
   subtitle: string,
-  redrawTasks?: Array<() => void>
+  redrawTasks?: Array<() => void>,
+  titleStyle?: TextStyleConfig,
+  subtitleStyle?: TextStyleConfig
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 640;
@@ -444,16 +461,19 @@ function createItemPlaqueTexture(
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#faebc2';
-    ctx.font = `bold 30px ${MUSEUM_SERIF_FONT}`;
+    ctx.fillStyle = titleStyle?.color || '#faebc2';
+    const titleSize = Math.max(16, Math.min(44, titleStyle?.fontSize ?? 30));
+    ctx.font = `bold ${titleSize}px ${MUSEUM_SERIF_FONT}`;
     const safeTitle = (title || 'Hiện vật trưng bày').normalize('NFC');
     const lines = wrapCanvasText(ctx, safeTitle, 570).slice(0, 2);
-    const y0 = lines.length > 1 ? 56 : 66;
-    lines.forEach((ln, idx) => ctx.fillText(ln, 320, y0 + idx * 32));
+    const y0 = lines.length > 1 ? 54 : 66;
+    const step = Math.max(22, Math.round(titleSize * 1.08));
+    lines.forEach((ln, idx) => ctx.fillText(ln, 320, y0 + idx * step));
 
     if (subtitle) {
-      ctx.fillStyle = '#e0b35a';
-      ctx.font = `500 19px ${MUSEUM_SANS_FONT}`;
+      ctx.fillStyle = subtitleStyle?.color || '#e0b35a';
+      const subSize = Math.max(12, Math.min(28, subtitleStyle?.fontSize ?? 19));
+      ctx.font = `500 ${subSize}px ${MUSEUM_SANS_FONT}`;
       ctx.fillText(subtitle.normalize('NFC').slice(0, 48), 320, 124);
     }
   };
@@ -1155,7 +1175,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         createGoldPlaqueTexture(
           settings.lobbyPlaqueTitle,
           settings.lobbyPlaqueSubtitle,
-          canvasRedrawTasks
+          canvasRedrawTasks,
+          settings.textStyles?.lobbyPlaqueTitle,
+          settings.textStyles?.lobbyPlaqueSubtitle
         )
       );
       plaqueTex.anisotropy = maxAniso;
@@ -1274,7 +1296,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         // Ornate gilded signboard suspended cleanly over the arch
         const signTex = registerDisposable(
-          createDoorSignTexture(opts.title, opts.kicker, canvasRedrawTasks)
+          createDoorSignTexture(
+            opts.title,
+            opts.kicker,
+            canvasRedrawTasks,
+            opts.target === 'paintings'
+              ? settings.textStyles?.leftHallTitle
+              : settings.textStyles?.rightHallTitle
+          )
         );
         signTex.anisotropy = maxAniso;
         const signFrame = new THREE.Mesh(
@@ -1593,7 +1622,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         createDoorSignTexture(
           isPaintingsRoom ? settings.leftHallTitle : settings.rightHallTitle,
           settings.lobbyPlaqueTitle,
-          canvasRedrawTasks
+          canvasRedrawTasks,
+          isPaintingsRoom
+            ? settings.textStyles?.leftHallTitle
+            : settings.textStyles?.rightHallTitle
         )
       );
       farSignTex.anisotropy = maxAniso;
@@ -1668,6 +1700,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         subtitle: string;
         imageUrl: string;
         hoverHint: string;
+        titleStyle?: TextStyleConfig;
+        subtitleStyle?: TextStyleConfig;
       }) => {
         const isLeft = opts.index % 2 === 0;
         const row = Math.floor(opts.index / 2);
@@ -1763,7 +1797,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         // Engraved museum plaque beneath frame
         const plaqueTex = registerDisposable(
-          createItemPlaqueTexture(opts.title, opts.subtitle, canvasRedrawTasks)
+          createItemPlaqueTexture(
+            opts.title,
+            opts.subtitle,
+            canvasRedrawTasks,
+            opts.titleStyle,
+            opts.subtitleStyle
+          )
         );
         plaqueTex.anisotropy = maxAniso;
         const plaqueMesh = new THREE.Mesh(
@@ -1813,6 +1853,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             subtitle: metaParts.join(' · ') || 'Tranh tư liệu lịch sử',
             imageUrl: p.imageUrl,
             hoverHint: 'Nhấn để phóng to & đọc thông tin tác phẩm',
+            titleStyle: { fontSize: p.titleFontSize, color: p.titleColor },
+            subtitleStyle: { fontSize: p.metaFontSize, color: p.metaColor },
           });
         });
       } else {
@@ -1823,6 +1865,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             subtitle: `${ex.accessionCode} · ${ex.era}`,
             imageUrl: ex.thumbnailUrl,
             hoverHint: 'Nhấn để mở mô hình 3D xoay 360°',
+            titleStyle: ex.textStyles?.title,
+            subtitleStyle: ex.textStyles?.meta,
           });
         });
       }
@@ -1830,6 +1874,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       camera.position.set(0, 2.15, corridorCurrentZ);
       camera.lookAt(0, 2.4, corridorCurrentZ - 6);
     }
+
+    // Populate authentic Vietnamese museum visitors (Cựu chiến binh, Áo dài, Trẻ em)
+    const visitorsEndZ =
+      room === 'lobby'
+        ? -8
+        : -(Math.max(3, Math.ceil((room === 'paintings' ? paintingsList.length : exhibits.length) / 2)) * 4.4 + 4.4);
+    const museumVisitors: AnimatedVisitor[] = populateMuseumVisitors({
+      scene,
+      room,
+      endZ: visitorsEndZ,
+      disposables,
+    });
 
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
@@ -1840,6 +1896,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let renderBusy = false;
     let renderDirty = false;
     let lastTickTime = performance.now();
+    let visitorElapsed = 0;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -1873,10 +1930,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (disposed) return;
         renderDirty = false;
         const now = performance.now();
-        const dt = Math.min(0.05, Math.max(0.001, (now - lastTickTime) / 1000));
+        const rawDt = Math.max(0.001, (now - lastTickTime) / 1000);
+        const dt = Math.min(0.05, rawDt);
         lastTickTime = now;
+        visitorElapsed += Math.min(0.15, rawDt);
 
-        let needsMoreFrames = false;
+        updateMuseumVisitors(museumVisitors, visitorElapsed);
+
+        let needsMoreFrames = museumVisitors.length > 0;
 
         if (doorAnim) {
           doorAnim.elapsed += dt;
@@ -2204,6 +2265,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     settings.lobbyPlaqueSubtitle,
     settings.leftHallTitle,
     settings.rightHallTitle,
+    settings.textStyles,
     paintingsList,
     exhibits,
     initialCorridorZ,
@@ -2286,16 +2348,40 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 <p className="font-tabular text-[11px] uppercase tracking-widest text-amber-400">
                   {settings.leftHallTitle} · Bức số {activePaintingIdx + 1}/{paintingsList.length}
                 </p>
-                <h3 className="font-editorial mt-2 text-2xl font-semibold text-amber-100">
+                <h3
+                  className="font-editorial mt-2 font-semibold text-amber-100"
+                  style={{
+                    fontSize: activePainting.titleFontSize
+                      ? `${Math.max(14, Math.min(48, activePainting.titleFontSize))}px`
+                      : '24px',
+                    color: activePainting.titleColor || undefined,
+                  }}
+                >
                   {activePainting.title}
                 </h3>
                 {(activePainting.artist || activePainting.year) && (
-                  <p className="mt-1.5 text-xs text-stone-400">
+                  <p
+                    className="mt-1.5 text-stone-400"
+                    style={{
+                      fontSize: activePainting.metaFontSize
+                        ? `${Math.max(10, Math.min(28, activePainting.metaFontSize))}px`
+                        : '12px',
+                      color: activePainting.metaColor || undefined,
+                    }}
+                  >
                     {[activePainting.artist, activePainting.year].filter(Boolean).join(' · ')}
                   </p>
                 )}
                 <div className="my-4 h-px bg-amber-500/20" />
-                <p className="text-sm leading-relaxed text-stone-200">
+                <p
+                  className="leading-relaxed text-stone-200"
+                  style={{
+                    fontSize: activePainting.captionFontSize
+                      ? `${Math.max(11, Math.min(28, activePainting.captionFontSize))}px`
+                      : '14px',
+                    color: activePainting.captionColor || undefined,
+                  }}
+                >
                   {activePainting.caption || 'Tác phẩm trưng bày tại Không gian Di sản HTV.'}
                 </p>
               </div>
@@ -2434,7 +2520,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           )}
         </div>
         {settings.footerText && (
-          <p className="mt-1.5 hidden text-center text-[11px] text-stone-400/80 sm:block">
+          <p
+            className="mt-1.5 hidden text-center text-[11px] text-stone-400/80 sm:block"
+            style={{
+              fontSize: settings.textStyles?.footerText?.fontSize
+                ? `${Math.max(10, Math.min(24, settings.textStyles.footerText.fontSize))}px`
+                : undefined,
+              color: settings.textStyles?.footerText?.color || undefined,
+            }}
+          >
             {settings.footerText}
           </p>
         )}

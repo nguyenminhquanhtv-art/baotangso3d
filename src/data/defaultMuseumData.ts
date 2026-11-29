@@ -75,6 +75,7 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   ],
   defaultPaintings: DEFAULT_PAINTINGS,
   artGalleryPaintings: DEFAULT_PAINTINGS,
+  textStyles: {},
 };
 
 export const DEFAULT_EXHIBITS: MuseumExhibit[] = [

@@ -106,6 +106,7 @@ service cloud.firestore {
         'customFieldDefs',
         'defaultPaintings',
         'artGalleryPaintings',
+        'textStyles',
         'updatedBy',
         'updatedAt'
       ]) &&
@@ -143,6 +144,7 @@ service cloud.firestore {
       (data.defaultPaintings.size() == 0 || data.defaultPaintings[0] is map) &&
       data.artGalleryPaintings is list && data.artGalleryPaintings.size() <= 50 &&
       (data.artGalleryPaintings.size() == 0 || data.artGalleryPaintings[0] is map) &&
+      (!('textStyles' in data) || (data.textStyles is map && data.textStyles.size() <= 40)) &&
       data.updatedBy is string && data.updatedBy == request.auth.uid &&
       data.updatedAt == request.time;
     }
@@ -197,6 +199,7 @@ service cloud.firestore {
         'orderIndex',
         'visibility',
         'ownerUid',
+        'textStyles',
         'createdAt',
         'updatedAt'
       ]) &&
@@ -224,6 +227,7 @@ service cloud.firestore {
       data.orderIndex is number &&
       data.visibility in ['public', 'draft'] &&
       data.ownerUid is string && data.ownerUid.size() <= 128 &&
+      (!('textStyles' in data) || (data.textStyles is map && data.textStyles.size() <= 20)) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
     }
@@ -270,6 +274,7 @@ service cloud.firestore {
           'customFieldDefs',
           'defaultPaintings',
           'artGalleryPaintings',
+          'textStyles',
           'updatedBy',
           'updatedAt'
         ]);
@@ -309,6 +314,7 @@ service cloud.firestore {
           'featured',
           'orderIndex',
           'visibility',
+          'textStyles',
           'updatedAt'
         ]);
       allow delete: if isValidId(exhibitId) && isAdmin();

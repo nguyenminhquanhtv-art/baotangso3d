@@ -1,12 +1,23 @@
+export interface TextStyleConfig {
+  fontSize?: number;
+  color?: string;
+}
+
+export type TextStyleMap = Record<string, TextStyleConfig>;
+
 export interface CustomFieldDef {
   key: string;
   label: string;
+  fontSize?: number;
+  color?: string;
 }
 
 export interface CustomFieldValue {
   key: string;
   label: string;
   value: string;
+  fontSize?: number;
+  color?: string;
 }
 
 export interface GalleryPainting {
@@ -16,6 +27,12 @@ export interface GalleryPainting {
   driveFileId: string;
   artist?: string;
   year?: string;
+  titleFontSize?: number;
+  titleColor?: string;
+  metaFontSize?: number;
+  metaColor?: string;
+  captionFontSize?: number;
+  captionColor?: string;
 }
 
 export type ProceduralModelKey = 'camera' | 'microphone' | 'recorder' | 'none';
@@ -54,6 +71,7 @@ export interface MuseumSettings {
   customFieldDefs: CustomFieldDef[];
   defaultPaintings: GalleryPainting[];
   artGalleryPaintings: GalleryPainting[];
+  textStyles?: TextStyleMap;
 }
 
 export interface MuseumExhibit {
@@ -80,6 +98,7 @@ export interface MuseumExhibit {
   orderIndex: number;
   visibility: 'public' | 'draft';
   ownerUid: string;
+  textStyles?: TextStyleMap;
 }
 
 export interface DriveQuotaInfo {

@@ -12,7 +12,13 @@ import {
   where,
 } from 'firebase/firestore';
 import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS } from '../data/defaultMuseumData';
-import { MuseumExhibit, MuseumSettings, MuseumVisitStats } from '../types/museum';
+import {
+  MuseumExhibit,
+  MuseumSettings,
+  MuseumVisitStats,
+  TextStyleConfig,
+  TextStyleMap,
+} from '../types/museum';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
 const SETTINGS_DOC_PATH = 'settings/museum';
@@ -21,6 +27,40 @@ const EXHIBITS_COLLECTION = 'exhibits';
 function sanitizeString(val: unknown, maxLen: number, fallback = ''): string {
   if (typeof val !== 'string') return fallback.normalize('NFC');
   return val.normalize('NFC').slice(0, maxLen);
+}
+
+function sanitizeFontSize(val: unknown): number | undefined {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return undefined;
+  const clamped = Math.round(val);
+  if (clamped < 8 || clamped > 140) return undefined;
+  return clamped;
+}
+
+function sanitizeColorHex(val: unknown): string | undefined {
+  if (typeof val !== 'string') return undefined;
+  const trimmed = val.trim();
+  return /^#[0-9a-fA-F]{6}$/.test(trimmed) ? trimmed : undefined;
+}
+
+function sanitizeTextStyleMap(raw: unknown, maxEntries = 30): TextStyleMap {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: TextStyleMap = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    if (count >= maxEntries) break;
+    const key = sanitizeString(k, 64).replace(/[^a-zA-Z0-9_-]/g, '');
+    if (!key || !v || typeof v !== 'object' || Array.isArray(v)) continue;
+    const rec = v as Record<string, unknown>;
+    const fontSize = sanitizeFontSize(rec.fontSize);
+    const color = sanitizeColorHex(rec.color);
+    if (fontSize === undefined && color === undefined) continue;
+    const entry: TextStyleConfig = {};
+    if (fontSize !== undefined) entry.fontSize = fontSize;
+    if (color !== undefined) entry.color = color;
+    result[key] = entry;
+    count++;
+  }
+  return result;
 }
 
 export function subscribeMuseumSettings(
@@ -91,6 +131,7 @@ export function subscribeMuseumSettings(
           artGalleryPaintings: Array.isArray(raw.artGalleryPaintings)
             ? raw.artGalleryPaintings.slice(0, 50)
             : DEFAULT_MUSEUM_SETTINGS.artGalleryPaintings,
+          textStyles: sanitizeTextStyleMap(raw.textStyles, 40),
         },
         true
       );
@@ -179,6 +220,7 @@ function mapExhibitDoc(id: string, raw: Record<string, unknown>): MuseumExhibit 
     orderIndex: typeof raw.orderIndex === 'number' ? raw.orderIndex : 0,
     visibility: raw.visibility === 'draft' ? 'draft' : 'public',
     ownerUid: sanitizeString(raw.ownerUid, 128, ''),
+    textStyles: sanitizeTextStyleMap(raw.textStyles, 20),
   };
 }
 
@@ -231,24 +273,51 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
     bgMusicTitle: sanitizeString(settings.bgMusicTitle.trim(), 160, ''),
     bgMusicDriveId: sanitizeString(settings.bgMusicDriveId.trim(), 128, ''),
     driveFolderId: sanitizeString(settings.driveFolderId.trim(), 128, ''),
-    customFieldDefs: settings.customFieldDefs.slice(0, 15).map((f) => ({
-      key: sanitizeString(f.key, 64),
-      label: sanitizeString(f.label, 100),
-    })),
-    defaultPaintings: settings.defaultPaintings.slice(0, 8).map((p) => ({
-      title: sanitizeString(p.title, 140),
-      caption: sanitizeString(p.caption, 400),
-      imageUrl: sanitizeString(p.imageUrl, 1000),
-      driveFileId: sanitizeString(p.driveFileId, 128),
-    })),
-    artGalleryPaintings: (settings.artGalleryPaintings || []).slice(0, 50).map((p) => ({
-      title: sanitizeString(p.title.trim(), 140, 'Tác phẩm trưng bày'),
-      caption: sanitizeString(p.caption.trim(), 1000),
-      imageUrl: sanitizeString(p.imageUrl.trim(), 1000),
-      driveFileId: sanitizeString(p.driveFileId.trim(), 128),
-      artist: sanitizeString((p.artist || '').trim(), 120),
-      year: sanitizeString((p.year || '').trim(), 40),
-    })),
+    customFieldDefs: settings.customFieldDefs.slice(0, 15).map((f) => {
+      const fs = sanitizeFontSize(f.fontSize);
+      const col = sanitizeColorHex(f.color);
+      return {
+        key: sanitizeString(f.key, 64),
+        label: sanitizeString(f.label, 100),
+        ...(fs !== undefined ? { fontSize: fs } : {}),
+        ...(col !== undefined ? { color: col } : {}),
+      };
+    }),
+    defaultPaintings: settings.defaultPaintings.slice(0, 8).map((p) => {
+      const tfs = sanitizeFontSize(p.titleFontSize);
+      const tcol = sanitizeColorHex(p.titleColor);
+      return {
+        title: sanitizeString(p.title, 140),
+        caption: sanitizeString(p.caption, 400),
+        imageUrl: sanitizeString(p.imageUrl, 1000),
+        driveFileId: sanitizeString(p.driveFileId, 128),
+        ...(tfs !== undefined ? { titleFontSize: tfs } : {}),
+        ...(tcol !== undefined ? { titleColor: tcol } : {}),
+      };
+    }),
+    artGalleryPaintings: (settings.artGalleryPaintings || []).slice(0, 50).map((p) => {
+      const tfs = sanitizeFontSize(p.titleFontSize);
+      const tcol = sanitizeColorHex(p.titleColor);
+      const mfs = sanitizeFontSize(p.metaFontSize);
+      const mcol = sanitizeColorHex(p.metaColor);
+      const cfs = sanitizeFontSize(p.captionFontSize);
+      const ccol = sanitizeColorHex(p.captionColor);
+      return {
+        title: sanitizeString(p.title.trim(), 140, 'Tác phẩm trưng bày'),
+        caption: sanitizeString(p.caption.trim(), 1000),
+        imageUrl: sanitizeString(p.imageUrl.trim(), 1000),
+        driveFileId: sanitizeString(p.driveFileId.trim(), 128),
+        artist: sanitizeString((p.artist || '').trim(), 120),
+        year: sanitizeString((p.year || '').trim(), 40),
+        ...(tfs !== undefined ? { titleFontSize: tfs } : {}),
+        ...(tcol !== undefined ? { titleColor: tcol } : {}),
+        ...(mfs !== undefined ? { metaFontSize: mfs } : {}),
+        ...(mcol !== undefined ? { metaColor: mcol } : {}),
+        ...(cfs !== undefined ? { captionFontSize: cfs } : {}),
+        ...(ccol !== undefined ? { captionColor: ccol } : {}),
+      };
+    }),
+    textStyles: sanitizeTextStyleMap(settings.textStyles, 40),
     updatedBy: uid,
     updatedAt: serverTimestamp(),
   };
@@ -285,17 +354,30 @@ export async function saveExhibit(
     hasGlassCase: Boolean(exhibit.hasGlassCase),
     hasSpotlights: Boolean(exhibit.hasSpotlights),
     hasVelvetStanchions: Boolean(exhibit.hasVelvetStanchions),
-    paintings: exhibit.paintings.slice(0, 8).map((p) => ({
-      title: sanitizeString(p.title, 140),
-      caption: sanitizeString(p.caption, 400),
-      imageUrl: sanitizeString(p.imageUrl, 1000),
-      driveFileId: sanitizeString(p.driveFileId, 128),
-    })),
-    customFields: exhibit.customFields.slice(0, 15).map((cf) => ({
-      key: sanitizeString(cf.key, 64),
-      label: sanitizeString(cf.label, 100),
-      value: sanitizeString(cf.value, 300),
-    })),
+    paintings: exhibit.paintings.slice(0, 8).map((p) => {
+      const tfs = sanitizeFontSize(p.titleFontSize);
+      const tcol = sanitizeColorHex(p.titleColor);
+      return {
+        title: sanitizeString(p.title, 140),
+        caption: sanitizeString(p.caption, 400),
+        imageUrl: sanitizeString(p.imageUrl, 1000),
+        driveFileId: sanitizeString(p.driveFileId, 128),
+        ...(tfs !== undefined ? { titleFontSize: tfs } : {}),
+        ...(tcol !== undefined ? { titleColor: tcol } : {}),
+      };
+    }),
+    customFields: exhibit.customFields.slice(0, 15).map((cf) => {
+      const fs = sanitizeFontSize(cf.fontSize);
+      const col = sanitizeColorHex(cf.color);
+      return {
+        key: sanitizeString(cf.key, 64),
+        label: sanitizeString(cf.label, 100),
+        value: sanitizeString(cf.value, 300),
+        ...(fs !== undefined ? { fontSize: fs } : {}),
+        ...(col !== undefined ? { color: col } : {}),
+      };
+    }),
+    textStyles: sanitizeTextStyleMap(exhibit.textStyles, 20),
     featured: Boolean(exhibit.featured),
     orderIndex: Number(exhibit.orderIndex) || 0,
     visibility: exhibit.visibility === 'draft' ? 'draft' : 'public',

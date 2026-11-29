@@ -187,7 +187,15 @@ export const SeasonalBanner: React.FC<SeasonalBannerProps> = ({ settings, isIvor
           <span aria-hidden="true" className="text-sky-200">
             ❄
           </span>
-          <span className="font-editorial text-sm sm:text-base font-semibold text-amber-100">
+          <span
+            className="font-editorial text-sm sm:text-base font-semibold text-amber-100"
+            style={{
+              fontSize: settings.textStyles?.noelGreeting?.fontSize
+                ? `${Math.max(11, Math.min(34, settings.textStyles.noelGreeting.fontSize))}px`
+                : undefined,
+              color: settings.textStyles?.noelGreeting?.color || undefined,
+            }}
+          >
             {settings.noelGreeting}
           </span>
           <span aria-hidden="true" className="text-sky-200">
@@ -211,7 +219,15 @@ export const SeasonalBanner: React.FC<SeasonalBannerProps> = ({ settings, isIvor
       <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-2 text-center lg:grid-cols-12 lg:gap-4">
         <div className="lg:col-span-4">
           {settings.tetCoupletLeft.trim() && (
-            <p className="rounded border border-amber-400/35 bg-black/25 px-3 py-1 font-editorial text-sm italic text-amber-200">
+            <p
+              className="rounded border border-amber-400/35 bg-black/25 px-3 py-1 font-editorial text-sm italic text-amber-200"
+              style={{
+                fontSize: settings.textStyles?.tetCoupletLeft?.fontSize
+                  ? `${Math.max(11, Math.min(30, settings.textStyles.tetCoupletLeft.fontSize))}px`
+                  : undefined,
+                color: settings.textStyles?.tetCoupletLeft?.color || undefined,
+              }}
+            >
               “{settings.tetCoupletLeft}”
             </p>
           )}
@@ -223,7 +239,15 @@ export const SeasonalBanner: React.FC<SeasonalBannerProps> = ({ settings, isIvor
               <span aria-hidden="true" className="text-yellow-300">
                 ✿
               </span>
-              <p className="font-editorial text-base sm:text-lg font-bold tracking-wide text-yellow-200">
+              <p
+                className="font-editorial text-base sm:text-lg font-bold tracking-wide text-yellow-200"
+                style={{
+                  fontSize: settings.textStyles?.tetGreeting?.fontSize
+                    ? `${Math.max(12, Math.min(36, settings.textStyles.tetGreeting.fontSize))}px`
+                    : undefined,
+                  color: settings.textStyles?.tetGreeting?.color || undefined,
+                }}
+              >
                 {settings.tetGreeting}
               </p>
               <span aria-hidden="true" className="text-yellow-300">
@@ -235,7 +259,15 @@ export const SeasonalBanner: React.FC<SeasonalBannerProps> = ({ settings, isIvor
 
         <div className="lg:col-span-4">
           {settings.tetCoupletRight.trim() && (
-            <p className="rounded border border-amber-400/35 bg-black/25 px-3 py-1 font-editorial text-sm italic text-amber-200">
+            <p
+              className="rounded border border-amber-400/35 bg-black/25 px-3 py-1 font-editorial text-sm italic text-amber-200"
+              style={{
+                fontSize: settings.textStyles?.tetCoupletRight?.fontSize
+                  ? `${Math.max(11, Math.min(30, settings.textStyles.tetCoupletRight.fontSize))}px`
+                  : undefined,
+                color: settings.textStyles?.tetCoupletRight?.color || undefined,
+              }}
+            >
               “{settings.tetCoupletRight}”
             </p>
           )}
