@@ -20,6 +20,7 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Tv,
   Upload,
   X,
 } from 'lucide-react';
@@ -500,6 +501,57 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
+  const handleUploadLobbyTvVideoToDrive = async (file: File) => {
+    const isMp4 =
+      file.name.toLowerCase().endsWith('.mp4') ||
+      file.type === 'video/mp4' ||
+      file.type.startsWith('video/');
+    if (!isMp4) {
+      setStatusMessage({
+        type: 'err',
+        text: 'Vui lòng chọn tệp video định dạng .mp4 để phát mượt trên Tivi Đại sảnh.',
+      });
+      return;
+    }
+    if (quota && !quota.isUnlimited && file.size > quota.remaining) {
+      setStatusMessage({
+        type: 'err',
+        text: `Tệp ${file.name} (${formatBytes(file.size)}) vượt quá dung lượng trống trên Google Drive (${formatBytes(quota.remaining)}).`,
+      });
+      return;
+    }
+    const ready = await ensureDriveReady();
+    if (!ready) return;
+    setUploadPercent(1);
+    setStatusMessage(null);
+    try {
+      const uploaded = await uploadFileToDrive(ready.token, file, ready.folderId, 'video', (p) =>
+        setUploadPercent(p)
+      );
+      setDraftSettings((prev) => ({
+        ...prev,
+        lobbyTvVideoUrl: uploaded.proxyUrl,
+        lobbyTvVideoDriveId: uploaded.fileId,
+        lobbyTvVideoTitle:
+          prev.lobbyTvVideoTitle && prev.lobbyTvVideoTitle !== 'Phim Giới thiệu Bảo tàng Số HTV'
+            ? prev.lobbyTvVideoTitle
+            : file.name.replace(/\.[^.]+$/, ''),
+      }));
+      setStatusMessage({
+        type: 'ok',
+        text: `Đã tải video ${uploaded.name} (${formatBytes(uploaded.size)}) lên Google Drive cho Tivi Đại sảnh 16:9.`,
+      });
+      await refreshDriveStatus(ready.token, ready.folderId);
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Tải video MP4 thất bại.',
+      });
+    } finally {
+      setUploadPercent(null);
+    }
+  };
+
   const handleSaveExhibit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingExhibit || !firebaseUser) {
@@ -596,10 +648,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     setSavingSettings(true);
     setStatusMessage(null);
     try {
-      await saveMuseumSettings(draftSettings, firebaseUser.uid);
+      let nextTvUrl = (draftSettings.lobbyTvVideoUrl || '').trim();
+      let nextTvDriveId = (draftSettings.lobbyTvVideoDriveId || '').trim();
+      if (nextTvUrl.includes('drive.google.com')) {
+        const extractedTvId = extractDriveFileId(nextTvUrl);
+        if (extractedTvId) {
+          nextTvDriveId = extractedTvId;
+          nextTvUrl = `/api/drive-media/${extractedTvId}?kind=video`;
+        }
+      }
+      const nextSettings: MuseumSettings = {
+        ...draftSettings,
+        lobbyTvVideoUrl: nextTvUrl,
+        lobbyTvVideoDriveId: nextTvDriveId,
+      };
+      await saveMuseumSettings(nextSettings, firebaseUser.uid);
       setStatusMessage({
         type: 'ok',
-        text: 'Đã cập nhật giao diện, logo, màu sắc, nhạc nền và trường dữ liệu lên toàn hệ thống!',
+        text: 'Đã cập nhật giao diện, logo, tivi đại sảnh, nhạc nền và trường dữ liệu lên toàn hệ thống!',
       });
     } catch (err) {
       setStatusMessage({
@@ -2453,6 +2519,146 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           className="w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white"
                         />
                       </div>
+                    </div>
+                  </div>
+
+                  {/* 16:9 Grand Lobby TV MP4 Upload & Idle Text */}
+                  <div className="rounded-xl border border-amber-500/30 bg-black/30 p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Tv className="h-4 w-4 text-amber-300" />
+                        <div>
+                          <h4 className="text-sm font-semibold text-amber-200">
+                            Tivi Đại sảnh 16:9 (Video MP4 &amp; Chữ chào mừng)
+                          </h4>
+                          <p className="text-xs text-stone-400">
+                            Khi khách bấm phát video trên tivi đại sảnh, nhạc nền web tự dừng và tự phát lại khi video kết thúc.
+                          </p>
+                        </div>
+                      </div>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-amber-500/40 bg-stone-900 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-stone-800">
+                        <Upload className="h-3.5 w-3.5 text-amber-300" />
+                        <span>Tải file MP4 lên Google Drive</span>
+                        <input
+                          type="file"
+                          accept="video/mp4,video/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) void handleUploadLobbyTvVideoToDrive(f);
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {uploadPercent !== null && (
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-amber-200">
+                          <span>Đang tải tệp lên Google Drive...</span>
+                          <span className="font-tabular">{uploadPercent}%</span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
+                          <div
+                            className="h-full bg-amber-400 transition-all"
+                            style={{ width: `${uploadPercent}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Tiêu đề chương trình / Video trên Tivi
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={160}
+                          value={draftSettings.lobbyTvVideoTitle}
+                          onChange={(e) =>
+                            setDraftSettings({
+                              ...draftSettings,
+                              lobbyTvVideoTitle: e.target.value,
+                            })
+                          }
+                          placeholder="Phim Giới thiệu Bảo tàng Số HTV"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                        <TextStyleControl
+                          value={draftSettings.textStyles?.lobbyTvVideoTitle}
+                          defaultSize={22}
+                          defaultColor="#F8DF9B"
+                          minSize={12}
+                          maxSize={34}
+                          onChange={(next) => updateSettingTextStyle('lobbyTvVideoTitle', next)}
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="block text-xs font-medium text-stone-300">
+                            Đường dẫn tệp MP4 (Google Drive / URL trực tiếp)
+                          </label>
+                          {draftSettings.lobbyTvVideoUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDraftSettings({
+                                  ...draftSettings,
+                                  lobbyTvVideoUrl: '',
+                                  lobbyTvVideoDriveId: '',
+                                })
+                              }
+                              className="text-[11px] text-red-300 hover:text-red-200"
+                            >
+                              Xóa video
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          maxLength={1000}
+                          value={draftSettings.lobbyTvVideoUrl}
+                          onChange={(e) =>
+                            setDraftSettings({
+                              ...draftSettings,
+                              lobbyTvVideoUrl: e.target.value,
+                              lobbyTvVideoDriveId:
+                                extractDriveFileId(e.target.value) || draftSettings.lobbyTvVideoDriveId,
+                            })
+                          }
+                          placeholder="Tải file .mp4 bằng nút bên trên hoặc dán link Google Drive"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">
+                        Dòng chữ hiển thị trên Tivi khi chưa phát / khi đã phát hết file
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={300}
+                        value={draftSettings.lobbyTvIdleMessage}
+                        onChange={(e) =>
+                          setDraftSettings({
+                            ...draftSettings,
+                            lobbyTvIdleMessage: e.target.value,
+                          })
+                        }
+                        placeholder="Chào mừng bạn đến tham quan bảo tàng số HTV"
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                      />
+                      <TextStyleControl
+                        value={draftSettings.textStyles?.lobbyTvIdleMessage}
+                        defaultSize={46}
+                        defaultColor="#FBE9B8"
+                        minSize={20}
+                        maxSize={72}
+                        onChange={(next) => updateSettingTextStyle('lobbyTvIdleMessage', next)}
+                      />
                     </div>
                   </div>
 

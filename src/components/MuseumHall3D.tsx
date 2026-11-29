@@ -10,7 +10,9 @@ import {
   ChevronUp,
   Compass,
   Frame,
+  Play,
   RotateCw,
+  Square,
   Tv,
   X,
 } from 'lucide-react';
@@ -31,6 +33,7 @@ interface MuseumHall3DProps {
   initialCorridorZ: number;
   onRoomChange: (nextRoom: HallRoom, corridorZ?: number) => void;
   onSelectExhibit: (exhibit: MuseumExhibit, corridorZ: number) => void;
+  onLobbyTvPlaybackChange?: (playing: boolean) => void;
 }
 
 interface DoorAnimState {
@@ -533,6 +536,124 @@ function createArtworkPlaceholderTexture(
   return tex;
 }
 
+function createLobbyTvIdleTexture(
+  idleMessage: string,
+  videoTitle: string,
+  hasVideo: boolean,
+  redrawTasks?: Array<() => void>,
+  idleStyle?: TextStyleConfig,
+  titleStyle?: TextStyleConfig
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1280;
+  canvas.height = 720;
+  const ctx = canvas.getContext('2d')!;
+
+  const draw = () => {
+    const bg = ctx.createRadialGradient(640, 320, 40, 640, 360, 760);
+    bg.addColorStop(0, '#2a1d13');
+    bg.addColorStop(0.58, '#17100b');
+    bg.addColorStop(1, '#0b0806');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1280, 720);
+
+    // Subtle studio scanline sheen
+    ctx.fillStyle = 'rgba(245, 200, 110, 0.035)';
+    for (let y = 0; y < 720; y += 6) {
+      ctx.fillRect(0, y, 1280, 1);
+    }
+
+    // Outer & inner broadcast gold border
+    ctx.strokeStyle = '#d4a34a';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(26, 26, 1228, 668);
+    ctx.strokeStyle = 'rgba(245, 212, 138, 0.42)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(42, 42, 1196, 636);
+
+    // Corner broadcast brackets
+    ctx.fillStyle = '#f2cc7b';
+    const bracketSize = 26;
+    for (const [bx, by, sx, sy] of [
+      [34, 34, 1, 1],
+      [1246, 34, -1, 1],
+      [34, 686, 1, -1],
+      [1246, 686, -1, -1],
+    ]) {
+      ctx.fillRect(bx, by, sx * bracketSize, sy * 4);
+      ctx.fillRect(bx, by, sx * 4, sy * bracketSize);
+    }
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Top studio eyebrow
+    ctx.fillStyle = '#d9ac56';
+    ctx.font = `600 22px ${MUSEUM_SANS_FONT}`;
+    ctx.fillText('HTV · ĐÀI TRUYỀN HÌNH THÀNH PHỐ HỒ CHÍ MINH'.normalize('NFC'), 640, 112);
+
+    ctx.fillStyle = 'rgba(225, 178, 92, 0.5)';
+    ctx.fillRect(420, 146, 440, 2);
+
+    // Main Welcome / Idle Message (Admin editable)
+    const msg = (idleMessage || 'Chào mừng bạn đến tham quan bảo tàng số HTV')
+      .normalize('NFC')
+      .trim();
+    const baseMsgSize = Math.max(20, Math.min(72, idleStyle?.fontSize ?? 46));
+    ctx.font = `700 ${baseMsgSize}px ${MUSEUM_SERIF_FONT}`;
+    let msgLines = wrapCanvasText(ctx, msg, 1060);
+    if (msgLines.length > 3) {
+      const reduced = Math.max(20, Math.round(baseMsgSize * 0.78));
+      ctx.font = `700 ${reduced}px ${MUSEUM_SERIF_FONT}`;
+      msgLines = wrapCanvasText(ctx, msg, 1060).slice(0, 3);
+    }
+    const lineHeight = Math.max(34, Math.round(baseMsgSize * 1.24));
+    const startY = 330 - ((msgLines.length - 1) * lineHeight) / 2;
+    const msgFill = idleStyle?.color || '#FBE9B8';
+
+    msgLines.forEach((ln, idx) => {
+      const y = startY + idx * lineHeight;
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+      ctx.fillText(ln, 640, y + 3);
+      ctx.fillStyle = msgFill;
+      ctx.fillText(ln, 640, y);
+    });
+
+    // Bottom Call-to-Action Pill
+    const pillW = 780;
+    const pillH = 74;
+    const pillX = 640 - pillW / 2;
+    const pillY = 548;
+    ctx.fillStyle = hasVideo ? 'rgba(212, 163, 74, 0.18)' : 'rgba(255, 255, 255, 0.05)';
+    ctx.fillRect(pillX, pillY, pillW, pillH);
+    ctx.strokeStyle = hasVideo ? '#e5b860' : 'rgba(212, 163, 74, 0.4)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(pillX, pillY, pillW, pillH);
+
+    const titleSize = Math.max(14, Math.min(34, titleStyle?.fontSize ?? 22));
+    ctx.font = `600 ${titleSize}px ${MUSEUM_SANS_FONT}`;
+    ctx.fillStyle = hasVideo ? titleStyle?.color || '#F8DF9B' : '#A8A29E';
+    const ctaText = hasVideo
+      ? `▶  Nhấn vào tivi để phát: ${(videoTitle || 'Video giới thiệu HTV').normalize('NFC')}`.slice(
+          0,
+          64
+        )
+      : 'Màn hình Đại sảnh 16:9 · Chưa có video MP4 (tải lên trong Quản trị)'.normalize('NFC');
+    ctx.fillText(ctaText, 640, pillY + pillH / 2);
+  };
+
+  draw();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  if (redrawTasks) {
+    redrawTasks.push(() => {
+      draw();
+      tex.needsUpdate = true;
+    });
+  }
+  return tex;
+}
+
 export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   settings,
   exhibits,
@@ -540,6 +661,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   initialCorridorZ,
   onRoomChange,
   onSelectExhibit,
+  onLobbyTvPlaybackChange,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [hoveredTarget, setHoveredTarget] = useState<{
@@ -550,17 +672,22 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   } | null>(null);
   const [activePaintingIdx, setActivePaintingIdx] = useState<number | null>(null);
   const [webglLost, setWebglLost] = useState(false);
+  const [tvPlaying, setTvPlaying] = useState(false);
+  const [tvNotice, setTvNotice] = useState<string | null>(null);
 
   const onRoomChangeRef = useRef(onRoomChange);
   const onSelectExhibitRef = useRef(onSelectExhibit);
+  const onLobbyTvPlaybackChangeRef = useRef(onLobbyTvPlaybackChange);
   onRoomChangeRef.current = onRoomChange;
   onSelectExhibitRef.current = onSelectExhibit;
+  onLobbyTvPlaybackChangeRef.current = onLobbyTvPlaybackChange;
 
   const corridorControlRef = useRef<{
     moveStep: (deltaZ: number) => void;
     lookStep: (deltaYaw: number) => void;
     focusItem: (index: number) => void;
     triggerDoor: (target: 'paintings' | 'exhibits') => void;
+    toggleLobbyTv: () => void;
     getCurrentZ: () => number;
   } | null>(null);
 
@@ -571,7 +698,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
   useEffect(() => {
     setActivePaintingIdx(null);
+    setTvPlaying(false);
+    setTvNotice(null);
   }, [room]);
+
+  useEffect(() => {
+    if (!tvNotice) return;
+    const timer = window.setTimeout(() => setTvNotice(null), 4500);
+    return () => window.clearTimeout(timer);
+  }, [tvNotice]);
 
   useEffect(() => {
     const mount = containerRef.current;
@@ -878,7 +1013,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     };
 
     interface ClickTarget {
-      portal?: 'paintings' | 'exhibits' | 'back-lobby';
+      portal?: 'paintings' | 'exhibits' | 'back-lobby' | 'tv-toggle';
       itemIndex?: number;
       label: string;
       sublabel?: string;
@@ -889,6 +1024,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
     let doorAnim: DoorAnimState | null = null;
     let controls: OrbitControls | null = null;
+    let tvVideoEl: HTMLVideoElement | null = null;
+    let tvVideoTex: THREE.VideoTexture | null = null;
+    let isTvPlaying = false;
+    let tvToggleFn: () => void = () => {};
+    let tvStopFn: (notifyParent?: boolean) => void = () => {};
+    let lobbyGlideGoal: { camPos: THREE.Vector3; targetPos: THREE.Vector3 } | null = null;
 
     let corridorTargetZ = initialCorridorZ;
     let corridorCurrentZ = initialCorridorZ;
@@ -1436,6 +1577,251 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       rightDoorPivotR = rightP.pivotR;
       rightGlowMesh = rightP.innerGlow;
 
+      // === 16:9 GRAND LOBBY TELEVISION DISPLAY & MP4 PLAYER ===
+      const hasLobbyTvVideo = Boolean(settings.lobbyTvVideoUrl && settings.lobbyTvVideoUrl.trim());
+      const resolvedLobbyTvUrl = hasLobbyTvVideo
+        ? resolveDriveMediaUrl(settings.lobbyTvVideoUrl, 'video')
+        : '';
+
+      const tvGroup = new THREE.Group();
+      tvGroup.position.set(5.45, 0, 0.45);
+      tvGroup.rotation.y = -0.64;
+
+      const tvPlinth = new THREE.Mesh(
+        registerDisposable(new THREE.BoxGeometry(2.28, 0.14, 0.92)),
+        darkMarbleMat
+      );
+      tvPlinth.position.y = 0.07;
+      tvPlinth.receiveShadow = true;
+      tvGroup.add(tvPlinth);
+
+      const tvPlinthTrim = new THREE.Mesh(
+        registerDisposable(new THREE.BoxGeometry(2.34, 0.04, 0.96)),
+        goldMat
+      );
+      tvPlinthTrim.position.y = 0.15;
+      tvGroup.add(tvPlinthTrim);
+
+      const tvCabinet = new THREE.Mesh(
+        registerDisposable(new THREE.BoxGeometry(1.62, 0.86, 0.46)),
+        walnutMat
+      );
+      tvCabinet.position.y = 0.6;
+      tvCabinet.castShadow = !isSoftwareGl;
+      tvCabinet.receiveShadow = true;
+      tvGroup.add(tvCabinet);
+
+      const tvCabTrim = new THREE.Mesh(
+        registerDisposable(new THREE.BoxGeometry(1.42, 0.66, 0.04)),
+        goldMat
+      );
+      tvCabTrim.position.set(0, 0.6, 0.22);
+      tvGroup.add(tvCabTrim);
+
+      const tvPedestalPlaqueTex = registerDisposable(
+        createItemPlaqueTexture(
+          settings.lobbyTvVideoTitle || 'Tivi Đại Sảnh HTV 16:9',
+          hasLobbyTvVideo ? 'Bấm vào màn hình để phát MP4' : 'Màn hình chào mừng 16:9',
+          canvasRedrawTasks,
+          settings.textStyles?.lobbyTvVideoTitle
+        )
+      );
+      tvPedestalPlaqueTex.anisotropy = maxAniso;
+      const tvPedestalPlaque = new THREE.Mesh(
+        registerDisposable(new THREE.PlaneGeometry(1.26, 0.34)),
+        registerDisposable(
+          new THREE.MeshStandardMaterial({
+            map: tvPedestalPlaqueTex,
+            metalness: 0.65,
+            roughness: 0.24,
+          })
+        )
+      );
+      tvPedestalPlaque.position.set(0, 0.6, 0.246);
+      tvGroup.add(tvPedestalPlaque);
+
+      for (const sx of [-0.56, 0.56]) {
+        const riser = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(0.11, 0.52, 0.14)),
+          goldMat
+        );
+        riser.position.set(sx, 1.24, -0.02);
+        tvGroup.add(riser);
+      }
+
+      const tvOuterFrame = new THREE.Mesh(
+        registerDisposable(new THREE.BoxGeometry(3.18, 1.88, 0.12)),
+        goldMat
+      );
+      tvOuterFrame.position.set(0, 2.24, 0);
+      tvOuterFrame.castShadow = !isSoftwareGl;
+      tvGroup.add(tvOuterFrame);
+
+      const tvInnerBezel = new THREE.Mesh(
+        registerDisposable(new THREE.BoxGeometry(3.02, 1.72, 0.135)),
+        darkMarbleMat
+      );
+      tvInnerBezel.position.set(0, 2.24, 0.008);
+      tvGroup.add(tvInnerBezel);
+
+      const tvSoundbar = new THREE.Mesh(
+        registerDisposable(new THREE.BoxGeometry(2.88, 0.1, 0.15)),
+        darkMarbleMat
+      );
+      tvSoundbar.position.set(0, 1.38, 0.02);
+      tvGroup.add(tvSoundbar);
+
+      const tvPowerLedMat = registerDisposable(
+        new THREE.MeshBasicMaterial({ color: hasLobbyTvVideo ? 0x34d399 : 0xfbbf24 })
+      );
+      const tvPowerLed = new THREE.Mesh(
+        registerDisposable(new THREE.SphereGeometry(0.022, 10, 10)),
+        tvPowerLedMat
+      );
+      tvPowerLed.position.set(1.34, 1.38, 0.095);
+      tvGroup.add(tvPowerLed);
+
+      const tvIdleTex = registerDisposable(
+        createLobbyTvIdleTexture(
+          settings.lobbyTvIdleMessage,
+          settings.lobbyTvVideoTitle,
+          hasLobbyTvVideo,
+          canvasRedrawTasks,
+          settings.textStyles?.lobbyTvIdleMessage,
+          settings.textStyles?.lobbyTvVideoTitle
+        )
+      );
+      tvIdleTex.anisotropy = maxAniso;
+
+      const tvScreenMat = registerDisposable(
+        new THREE.MeshBasicMaterial({
+          map: tvIdleTex,
+        })
+      );
+      // Exact 16:9 screen dimensions (2.88m x 1.62m)
+      const tvScreen = new THREE.Mesh(
+        registerDisposable(new THREE.PlaneGeometry(2.88, 1.62)),
+        tvScreenMat
+      );
+      tvScreen.position.set(0, 2.24, 0.082);
+      tvGroup.add(tvScreen);
+
+      const tvHitbox = new THREE.Mesh(
+        registerDisposable(new THREE.BoxGeometry(3.32, 3.15, 0.85)),
+        registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
+      );
+      tvHitbox.position.set(0, 1.78, 0.12);
+      tvHitbox.layers.set(1);
+      tvGroup.add(tvHitbox);
+
+      scene.add(tvGroup);
+
+      tvGroup.updateMatrixWorld(true);
+      const tvViewCamPos = new THREE.Vector3(0.15, 2.28, 4.35).applyMatrix4(tvGroup.matrixWorld);
+      const tvViewLookPos = new THREE.Vector3(0, 2.15, 0).applyMatrix4(tvGroup.matrixWorld);
+
+      const tvTargetInfo: ClickTarget = {
+        portal: 'tv-toggle',
+        label: settings.lobbyTvVideoTitle || 'Tivi Đại Sảnh 16:9',
+        sublabel: hasLobbyTvVideo
+          ? 'Nhấn để phát video MP4 (nhạc nền sẽ tự tạm dừng)'
+          : 'Chưa có file MP4 · Hãy tải lên trong Quản trị',
+        focusCamPos: tvViewCamPos,
+        focusLookAt: tvViewLookPos,
+      };
+      clickTargets.set(tvHitbox, tvTargetInfo);
+
+      tvStopFn = (notifyParent = true) => {
+        if (tvVideoEl) {
+          try {
+            tvVideoEl.pause();
+            tvVideoEl.currentTime = 0;
+          } catch {
+            // ignore
+          }
+        }
+        tvScreenMat.map = tvIdleTex;
+        tvScreenMat.needsUpdate = true;
+        tvPowerLedMat.color.setHex(hasLobbyTvVideo ? 0x34d399 : 0xfbbf24);
+        isTvPlaying = false;
+        setTvPlaying(false);
+        tvTargetInfo.sublabel = hasLobbyTvVideo
+          ? 'Nhấn để phát video MP4 (nhạc nền sẽ tự tạm dừng)'
+          : 'Chưa có file MP4 · Hãy tải lên trong Quản trị';
+        if (notifyParent) {
+          onLobbyTvPlaybackChangeRef.current?.(false);
+        }
+        requestRender();
+      };
+
+      tvToggleFn = () => {
+        if (isTvPlaying) {
+          tvStopFn(true);
+          return;
+        }
+        if (!resolvedLobbyTvUrl) {
+          setTvNotice(
+            'Chưa có tệp video MP4 cho Tivi Đại sảnh. Hãy vào Quản trị → Giao diện, Sảnh 3D & Nhạc nền để tải file MP4.'
+          );
+          return;
+        }
+
+        onLobbyTvPlaybackChangeRef.current?.(true);
+
+        if (!tvVideoEl) {
+          tvVideoEl = document.createElement('video');
+          tvVideoEl.crossOrigin = 'anonymous';
+          tvVideoEl.playsInline = true;
+          tvVideoEl.preload = 'auto';
+          tvVideoEl.loop = false;
+          tvVideoEl.muted = false;
+          tvVideoEl.src = resolvedLobbyTvUrl;
+
+          tvVideoEl.addEventListener('ended', () => {
+            if (disposed) return;
+            tvStopFn(true);
+          });
+
+          tvVideoEl.addEventListener('error', () => {
+            if (disposed) return;
+            tvStopFn(true);
+            setTvNotice(
+              'Không thể phát video MP4 này. Hãy kiểm tra file MP4 chuẩn H.264/AAC và quyền chia sẻ công khai.'
+            );
+          });
+
+          tvVideoTex = new THREE.VideoTexture(tvVideoEl);
+          tvVideoTex.colorSpace = THREE.SRGBColorSpace;
+          tvVideoTex.minFilter = THREE.LinearFilter;
+          tvVideoTex.magFilter = THREE.LinearFilter;
+          tvVideoTex.generateMipmaps = false;
+        } else {
+          try {
+            tvVideoEl.currentTime = 0;
+          } catch {
+            // ignore
+          }
+        }
+
+        tvScreenMat.map = tvVideoTex;
+        tvScreenMat.needsUpdate = true;
+        tvPowerLedMat.color.setHex(0xf87171);
+        isTvPlaying = true;
+        setTvPlaying(true);
+        tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng và phát lại nhạc nền';
+        lobbyGlideGoal = {
+          camPos: tvViewCamPos.clone(),
+          targetPos: tvViewLookPos.clone(),
+        };
+        requestRender();
+
+        void tvVideoEl.play().catch(() => {
+          if (disposed) return;
+          tvStopFn(true);
+          setTvNotice('Trình duyệt không thể phát video MP4. Vui lòng bấm lại vào màn hình tivi.');
+        });
+      };
+
       // Setup Grand Lobby Camera & OrbitControls
       camera.position.set(0, 2.65, 8.8);
       controls = new OrbitControls(camera, renderer.domElement);
@@ -1443,12 +1829,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       controls.enablePan = false;
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.06;
-      controls.minDistance = 5.2;
+      controls.minDistance = 4.6;
       controls.maxDistance = 12.6;
       controls.minPolarAngle = 0.88;
       controls.maxPolarAngle = 1.48;
-      controls.minAzimuthAngle = -0.82;
-      controls.maxAzimuthAngle = 0.82;
+      controls.minAzimuthAngle = -0.96;
+      controls.maxAzimuthAngle = 0.96;
+      controls.addEventListener('start', () => {
+        lobbyGlideGoal = null;
+      });
       controls.update();
     } else {
       // ================= GRAND ROYAL RED-CARPET GALLERY CORRIDOR =================
@@ -1937,7 +2326,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         updateMuseumVisitors(museumVisitors, visitorElapsed);
 
-        let needsMoreFrames = museumVisitors.length > 0;
+        let needsMoreFrames = museumVisitors.length > 0 || isTvPlaying;
+
+        if (isTvPlaying && tvVideoTex && tvVideoEl && tvVideoEl.readyState >= 2) {
+          tvVideoTex.needsUpdate = true;
+        }
 
         if (doorAnim) {
           doorAnim.elapsed += dt;
@@ -1971,6 +2364,22 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             needsMoreFrames = true;
           }
         } else if (room === 'lobby') {
+          if (lobbyGlideGoal && controls) {
+            camera.position.x = THREE.MathUtils.damp(camera.position.x, lobbyGlideGoal.camPos.x, 5.5, dt);
+            camera.position.y = THREE.MathUtils.damp(camera.position.y, lobbyGlideGoal.camPos.y, 5.5, dt);
+            camera.position.z = THREE.MathUtils.damp(camera.position.z, lobbyGlideGoal.camPos.z, 5.5, dt);
+            controls.target.x = THREE.MathUtils.damp(controls.target.x, lobbyGlideGoal.targetPos.x, 5.5, dt);
+            controls.target.y = THREE.MathUtils.damp(controls.target.y, lobbyGlideGoal.targetPos.y, 5.5, dt);
+            controls.target.z = THREE.MathUtils.damp(controls.target.z, lobbyGlideGoal.targetPos.z, 5.5, dt);
+            if (
+              camera.position.distanceTo(lobbyGlideGoal.camPos) < 0.04 &&
+              controls.target.distanceTo(lobbyGlideGoal.targetPos) < 0.04
+            ) {
+              lobbyGlideGoal = null;
+            } else {
+              needsMoreFrames = true;
+            }
+          }
           if (controls) {
             const changed = controls.update();
             if (changed) needsMoreFrames = true;
@@ -2036,6 +2445,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
     const startDoorTransition = (target: 'paintings' | 'exhibits') => {
       if (room !== 'lobby' || doorAnim) return;
+      if (isTvPlaying) {
+        tvStopFn(true);
+      }
+      lobbyGlideGoal = null;
       if (controls) controls.enabled = false;
       const targetHit = Array.from(clickTargets.values()).find((t) => t.portal === target);
       if (!targetHit || !targetHit.focusCamPos || !targetHit.focusLookAt) {
@@ -2083,6 +2496,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         requestRender();
       },
       triggerDoor: startDoorTransition,
+      toggleLobbyTv: () => tvToggleFn(),
       getCurrentZ: () => corridorTargetZ,
     };
 
@@ -2160,6 +2574,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       if (hit.portal === 'paintings' || hit.portal === 'exhibits') {
         setHoveredTarget(null);
         startDoorTransition(hit.portal);
+      } else if (hit.portal === 'tv-toggle') {
+        tvToggleFn();
       } else if (hit.portal === 'back-lobby') {
         setHoveredTarget(null);
         onRoomChangeRef.current('lobby', 1.8);
@@ -2238,6 +2654,24 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       corridorControlRef.current = null;
+      if (isTvPlaying) {
+        isTvPlaying = false;
+        onLobbyTvPlaybackChangeRef.current?.(false);
+      }
+      if (tvVideoEl) {
+        try {
+          tvVideoEl.pause();
+          tvVideoEl.removeAttribute('src');
+          tvVideoEl.load();
+        } catch {
+          // ignore
+        }
+        tvVideoEl = null;
+      }
+      if (tvVideoTex) {
+        tvVideoTex.dispose();
+        tvVideoTex = null;
+      }
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       window.removeEventListener('pointermove', onPointerMove);
       window.removeEventListener('pointerup', onPointerUp);
@@ -2265,6 +2699,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     settings.lobbyPlaqueSubtitle,
     settings.leftHallTitle,
     settings.rightHallTitle,
+    settings.lobbyTvVideoUrl,
+    settings.lobbyTvVideoTitle,
+    settings.lobbyTvIdleMessage,
     settings.textStyles,
     paintingsList,
     exhibits,
@@ -2418,17 +2855,55 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         </div>
       )}
 
-      <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 w-full max-w-3xl -translate-x-1/2 px-3">
+      {tvNotice && (
+        <div className="pointer-events-auto fixed left-1/2 top-20 z-30 w-full max-w-md -translate-x-1/2 px-4">
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/45 bg-[#17120e]/95 px-4 py-2.5 text-xs text-amber-100 shadow-2xl">
+            <span>{tvNotice}</span>
+            <button
+              type="button"
+              onClick={() => setTvNotice(null)}
+              className="shrink-0 text-amber-300/80 hover:text-amber-100"
+              aria-label="Đóng thông báo"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 w-full max-w-4xl -translate-x-1/2 px-3">
         <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-[#14100d]/92 px-4 py-2.5 shadow-2xl">
           {room === 'lobby' ? (
             <>
               <div className="flex items-center gap-2 text-xs text-stone-300">
                 <Compass className="h-4 w-4 shrink-0 text-amber-400" />
                 <span className="truncate">
-                  Kéo chuột để ngắm đại sảnh · Nhấn trực tiếp vào cửa Trái hoặc Phải để bước vào
+                  Kéo chuột để ngắm đại sảnh · Nhấn vào cửa Trái/Phải hoặc Tivi 16:9
                 </span>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  data-tv-toggle="true"
+                  onClick={() => corridorControlRef.current?.toggleLobbyTv()}
+                  className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
+                    tvPlaying
+                      ? 'border-red-400/50 bg-red-950/70 text-red-100 hover:bg-red-900/70'
+                      : 'border-amber-500/40 bg-stone-900 text-amber-100 hover:bg-stone-800'
+                  }`}
+                >
+                  {tvPlaying ? (
+                    <>
+                      <Square className="h-3 w-3 fill-current text-red-300" />
+                      <span>Dừng Tivi Đại sảnh</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Phát Tivi Đại sảnh</span>
+                    </>
+                  )}
+                </button>
                 <button
                   type="button"
                   onClick={() => corridorControlRef.current?.triggerDoor('paintings')}

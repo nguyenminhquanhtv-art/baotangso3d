@@ -67,6 +67,10 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   bgMusicUrl: '',
   bgMusicTitle: 'Giai điệu Phát thanh Cổ điển (Nhạc nền Bảo tàng)',
   bgMusicDriveId: '',
+  lobbyTvVideoUrl: '',
+  lobbyTvVideoDriveId: '',
+  lobbyTvVideoTitle: 'Phim Giới thiệu Bảo tàng Số HTV',
+  lobbyTvIdleMessage: 'Chào mừng bạn đến tham quan bảo tàng số HTV',
   driveFolderId: '',
   customFieldDefs: [
     { key: 'year_commissioned', label: 'Năm đưa vào sử dụng' },

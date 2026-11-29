@@ -1331,16 +1331,16 @@ export function populateMuseumVisitors(opts: {
 
     // 2. Phụ nữ mặc Áo dài đỏ & Bé gái áo dài vàng touring on the right side
     const aoDaiLady = buildAoDaiLadyVisitor(disposables, shadowTex, 'crimson');
-    aoDaiLady.group.position.set(4.1, 0, 2.1);
-    aoDaiLady.baseYaw = -0.78;
+    aoDaiLady.group.position.set(3.15, 0, 2.35);
+    aoDaiLady.baseYaw = -0.82;
     aoDaiLady.group.rotation.y = aoDaiLady.baseYaw;
     aoDaiLady.phaseOffset = 1.4;
     scene.add(aoDaiLady.group);
     visitors.push(aoDaiLady);
 
     const girl = buildChildGirlVisitor(disposables, shadowTex);
-    girl.group.position.set(3.45, 0, 2.7);
-    girl.baseYaw = -0.62;
+    girl.group.position.set(2.6, 0, 2.9);
+    girl.baseYaw = -0.7;
     girl.group.rotation.y = girl.baseYaw;
     girl.phaseOffset = 2.1;
     scene.add(girl.group);

@@ -67,6 +67,10 @@ service cloud.firestore {
         'bgMusicUrl',
         'bgMusicTitle',
         'bgMusicDriveId',
+        'lobbyTvVideoUrl',
+        'lobbyTvVideoDriveId',
+        'lobbyTvVideoTitle',
+        'lobbyTvIdleMessage',
         'driveFolderId',
         'customFieldDefs',
         'defaultPaintings',
@@ -102,6 +106,10 @@ service cloud.firestore {
         'bgMusicUrl',
         'bgMusicTitle',
         'bgMusicDriveId',
+        'lobbyTvVideoUrl',
+        'lobbyTvVideoDriveId',
+        'lobbyTvVideoTitle',
+        'lobbyTvIdleMessage',
         'driveFolderId',
         'customFieldDefs',
         'defaultPaintings',
@@ -137,6 +145,10 @@ service cloud.firestore {
       data.bgMusicUrl is string && data.bgMusicUrl.size() <= 1000 &&
       data.bgMusicTitle is string && data.bgMusicTitle.size() <= 160 &&
       data.bgMusicDriveId is string && data.bgMusicDriveId.size() <= 128 &&
+      data.lobbyTvVideoUrl is string && data.lobbyTvVideoUrl.size() <= 1000 &&
+      data.lobbyTvVideoDriveId is string && data.lobbyTvVideoDriveId.size() <= 128 &&
+      data.lobbyTvVideoTitle is string && data.lobbyTvVideoTitle.size() <= 160 &&
+      data.lobbyTvIdleMessage is string && data.lobbyTvIdleMessage.size() <= 300 &&
       data.driveFolderId is string && data.driveFolderId.size() <= 128 &&
       data.customFieldDefs is list && data.customFieldDefs.size() <= 15 &&
       (data.customFieldDefs.size() == 0 || data.customFieldDefs[0] is map) &&
@@ -270,6 +282,10 @@ service cloud.firestore {
           'bgMusicUrl',
           'bgMusicTitle',
           'bgMusicDriveId',
+          'lobbyTvVideoUrl',
+          'lobbyTvVideoDriveId',
+          'lobbyTvVideoTitle',
+          'lobbyTvIdleMessage',
           'driveFolderId',
           'customFieldDefs',
           'defaultPaintings',

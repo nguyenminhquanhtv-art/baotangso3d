@@ -187,7 +187,7 @@ export async function uploadFileToDrive(
   accessToken: string,
   file: File,
   folderId: string,
-  kind: 'glb' | 'image' | 'audio',
+  kind: 'glb' | 'image' | 'audio' | 'video',
   onProgress?: (percent: number) => void
 ): Promise<{
   fileId: string;
@@ -199,7 +199,7 @@ export async function uploadFileToDrive(
   const mimeType =
     kind === 'glb'
       ? 'model/gltf-binary'
-      : file.type || (kind === 'audio' ? 'audio/mpeg' : 'image/jpeg');
+      : file.type || (kind === 'audio' ? 'audio/mpeg' : kind === 'video' ? 'video/mp4' : 'image/jpeg');
 
   const initRes = await fetch(
     'https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id,name,size,mimeType',
@@ -351,7 +351,7 @@ export function extractDriveFileId(input: string): string | null {
 
 export function resolveDriveMediaUrl(
   rawUrl: string,
-  kind: 'glb' | 'image' | 'audio' = 'image'
+  kind: 'glb' | 'image' | 'audio' | 'video' = 'image'
 ): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';

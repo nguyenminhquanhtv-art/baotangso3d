@@ -121,6 +121,18 @@ export function subscribeMuseumSettings(
           bgMusicUrl: sanitizeString(raw.bgMusicUrl, 1000, ''),
           bgMusicTitle: sanitizeString(raw.bgMusicTitle, 160, DEFAULT_MUSEUM_SETTINGS.bgMusicTitle),
           bgMusicDriveId: sanitizeString(raw.bgMusicDriveId, 128, ''),
+          lobbyTvVideoUrl: sanitizeString(raw.lobbyTvVideoUrl, 1000, ''),
+          lobbyTvVideoDriveId: sanitizeString(raw.lobbyTvVideoDriveId, 128, ''),
+          lobbyTvVideoTitle: sanitizeString(
+            raw.lobbyTvVideoTitle,
+            160,
+            DEFAULT_MUSEUM_SETTINGS.lobbyTvVideoTitle
+          ),
+          lobbyTvIdleMessage: sanitizeString(
+            raw.lobbyTvIdleMessage,
+            300,
+            DEFAULT_MUSEUM_SETTINGS.lobbyTvIdleMessage
+          ),
           driveFolderId: sanitizeString(raw.driveFolderId, 128, ''),
           customFieldDefs: Array.isArray(raw.customFieldDefs)
             ? raw.customFieldDefs.slice(0, 15)
@@ -272,6 +284,18 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
     bgMusicUrl: sanitizeString(settings.bgMusicUrl.trim(), 1000, ''),
     bgMusicTitle: sanitizeString(settings.bgMusicTitle.trim(), 160, ''),
     bgMusicDriveId: sanitizeString(settings.bgMusicDriveId.trim(), 128, ''),
+    lobbyTvVideoUrl: sanitizeString((settings.lobbyTvVideoUrl || '').trim(), 1000, ''),
+    lobbyTvVideoDriveId: sanitizeString((settings.lobbyTvVideoDriveId || '').trim(), 128, ''),
+    lobbyTvVideoTitle: sanitizeString(
+      (settings.lobbyTvVideoTitle || '').trim(),
+      160,
+      DEFAULT_MUSEUM_SETTINGS.lobbyTvVideoTitle
+    ),
+    lobbyTvIdleMessage: sanitizeString(
+      (settings.lobbyTvIdleMessage || '').trim(),
+      300,
+      DEFAULT_MUSEUM_SETTINGS.lobbyTvIdleMessage
+    ),
     driveFolderId: sanitizeString(settings.driveFolderId.trim(), 128, ''),
     customFieldDefs: settings.customFieldDefs.slice(0, 15).map((f) => {
       const fs = sanitizeFontSize(f.fontSize);

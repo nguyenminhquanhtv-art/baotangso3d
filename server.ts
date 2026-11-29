@@ -485,6 +485,8 @@ async function startServer() {
         resolvedType = 'model/gltf-binary';
       } else if (kind === 'audio' && finalContentType === 'application/octet-stream') {
         resolvedType = 'audio/mpeg';
+      } else if (kind === 'video' && finalContentType === 'application/octet-stream') {
+        resolvedType = 'video/mp4';
       }
 
       res.status(upstream.status === 206 ? 206 : 200);

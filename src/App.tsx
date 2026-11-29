@@ -37,6 +37,8 @@ function MuseumApp() {
 
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const userMutedRef = useRef(false);
+  const isTvPlayingRef = useRef(false);
+  const pausedForTvRef = useRef(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [driveToken, setDriveToken] = useState<string | null>(null);
 
@@ -99,10 +101,24 @@ function MuseumApp() {
     let cleanupListeners = () => {};
 
     const tryStart = async () => {
-      if (cancelled || unlocking || userMutedRef.current || museumAudio.getPlaying()) return;
+      if (
+        cancelled ||
+        unlocking ||
+        userMutedRef.current ||
+        isTvPlayingRef.current ||
+        museumAudio.getPlaying()
+      ) {
+        return;
+      }
       unlocking = true;
       try {
         const started = await museumAudio.play(resolvedMusicUrl);
+        if (isTvPlayingRef.current && started) {
+          museumAudio.stop();
+          pausedForTvRef.current = !userMutedRef.current;
+          cleanupListeners();
+          return;
+        }
         if (started || cancelled) {
           cleanupListeners();
         }
@@ -112,10 +128,19 @@ function MuseumApp() {
     };
 
     void tryStart().then(() => {
-      if (cancelled || userMutedRef.current || museumAudio.getPlaying()) return;
+      if (
+        cancelled ||
+        userMutedRef.current ||
+        isTvPlayingRef.current ||
+        museumAudio.getPlaying()
+      ) {
+        return;
+      }
       const onFirstGesture = (e: Event) => {
         const target = e.target as HTMLElement | null;
-        if (target?.closest('[data-music-toggle="true"]')) return;
+        if (target?.closest('[data-music-toggle="true"]') || target?.closest('[data-tv-toggle="true"]')) {
+          return;
+        }
         void tryStart();
       };
       window.addEventListener('pointerdown', onFirstGesture, { passive: true });
@@ -137,12 +162,34 @@ function MuseumApp() {
   const handleToggleMusic = async () => {
     if (museumAudio.getPlaying()) {
       userMutedRef.current = true;
+      pausedForTvRef.current = false;
       museumAudio.stop();
       setIsMusicPlaying(false);
     } else {
       userMutedRef.current = false;
+      pausedForTvRef.current = false;
       const playing = await museumAudio.play(resolvedMusicUrl);
       setIsMusicPlaying(playing);
+    }
+  };
+
+  const handleLobbyTvPlaybackChange = (playing: boolean) => {
+    isTvPlayingRef.current = playing;
+    if (playing) {
+      if (!userMutedRef.current) {
+        pausedForTvRef.current = true;
+      }
+      if (museumAudio.getPlaying()) {
+        museumAudio.stop();
+        setIsMusicPlaying(false);
+      }
+    } else if (pausedForTvRef.current) {
+      pausedForTvRef.current = false;
+      if (!userMutedRef.current) {
+        void museumAudio.play(resolvedMusicUrl).then((started) => {
+          setIsMusicPlaying(started);
+        });
+      }
     }
   };
 
@@ -308,6 +355,7 @@ function MuseumApp() {
                 setSelectedExhibit(exhibit);
                 void recordVisitEvent('viewer360');
               }}
+              onLobbyTvPlaybackChange={handleLobbyTvPlaybackChange}
             />
           </Suspense>
         )}

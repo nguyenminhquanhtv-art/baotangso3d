@@ -291,7 +291,20 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
   const kind = String(kindParam || urlObj.searchParams.get('kind') || '');
   const rawRange = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
   const parsedRange = rawRange ? parseByteRange(rawRange) : null;
-  const validRange = parsedRange ? rawRange : undefined;
+  const videoChunkBytes = 2 * 1024 * 1024;
+  const maxChunkForKind = kind === 'video' ? videoChunkBytes : MAX_VERCEL_CHUNK_BYTES;
+  let validRange: string | undefined;
+  if (parsedRange) {
+    const requestedSpan =
+      parsedRange.end !== null ? parsedRange.end - parsedRange.start + 1 : Infinity;
+    const effectiveEnd =
+      parsedRange.end !== null && requestedSpan <= maxChunkForKind
+        ? parsedRange.end
+        : parsedRange.start + maxChunkForKind - 1;
+    validRange = `bytes=${parsedRange.start}-${effectiveEnd}`;
+  } else if (method === 'GET' && kind === 'video') {
+    validRange = `bytes=0-${videoChunkBytes - 1}`;
+  }
 
   const controller = new AbortController();
   const onClose = () => {
@@ -337,6 +350,8 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
       resolvedType = 'model/gltf-binary';
     } else if (kind === 'audio' && finalContentType === 'application/octet-stream') {
       resolvedType = 'audio/mpeg';
+    } else if (kind === 'video' && finalContentType === 'application/octet-stream') {
+      resolvedType = 'video/mp4';
     }
 
     res.setHeader('Content-Type', resolvedType);

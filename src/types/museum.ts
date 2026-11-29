@@ -67,6 +67,10 @@ export interface MuseumSettings {
   bgMusicUrl: string;
   bgMusicTitle: string;
   bgMusicDriveId: string;
+  lobbyTvVideoUrl: string;
+  lobbyTvVideoDriveId: string;
+  lobbyTvVideoTitle: string;
+  lobbyTvIdleMessage: string;
   driveFolderId: string;
   customFieldDefs: CustomFieldDef[];
   defaultPaintings: GalleryPainting[];
