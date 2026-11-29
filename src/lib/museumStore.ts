@@ -39,6 +39,26 @@ export function subscribeMuseumSettings(
           siteSubtitle: sanitizeString(raw.siteSubtitle, 200, DEFAULT_MUSEUM_SETTINGS.siteSubtitle),
           logoUrl: sanitizeString(raw.logoUrl, 1000, ''),
           logoDriveId: sanitizeString(raw.logoDriveId, 128, ''),
+          lobbyPlaqueTitle: sanitizeString(
+            raw.lobbyPlaqueTitle,
+            120,
+            DEFAULT_MUSEUM_SETTINGS.lobbyPlaqueTitle
+          ),
+          lobbyPlaqueSubtitle: sanitizeString(
+            raw.lobbyPlaqueSubtitle,
+            200,
+            DEFAULT_MUSEUM_SETTINGS.lobbyPlaqueSubtitle
+          ),
+          leftHallTitle: sanitizeString(
+            raw.leftHallTitle,
+            120,
+            DEFAULT_MUSEUM_SETTINGS.leftHallTitle
+          ),
+          rightHallTitle: sanitizeString(
+            raw.rightHallTitle,
+            120,
+            DEFAULT_MUSEUM_SETTINGS.rightHallTitle
+          ),
           heroTitle: sanitizeString(raw.heroTitle, 200, DEFAULT_MUSEUM_SETTINGS.heroTitle),
           heroDescription: sanitizeString(raw.heroDescription, 600, DEFAULT_MUSEUM_SETTINGS.heroDescription),
           heroImageUrl: sanitizeString(raw.heroImageUrl, 1000, DEFAULT_MUSEUM_SETTINGS.heroImageUrl),
@@ -66,6 +86,9 @@ export function subscribeMuseumSettings(
           defaultPaintings: Array.isArray(raw.defaultPaintings) && raw.defaultPaintings.length > 0
             ? raw.defaultPaintings.slice(0, 8)
             : DEFAULT_MUSEUM_SETTINGS.defaultPaintings,
+          artGalleryPaintings: Array.isArray(raw.artGalleryPaintings)
+            ? raw.artGalleryPaintings.slice(0, 50)
+            : DEFAULT_MUSEUM_SETTINGS.artGalleryPaintings,
         },
         true
       );
@@ -163,6 +186,26 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
     siteSubtitle: sanitizeString(settings.siteSubtitle.trim(), 200, ''),
     logoUrl: sanitizeString(settings.logoUrl.trim(), 1000, ''),
     logoDriveId: sanitizeString(settings.logoDriveId.trim(), 128, ''),
+    lobbyPlaqueTitle: sanitizeString(
+      settings.lobbyPlaqueTitle.trim(),
+      120,
+      DEFAULT_MUSEUM_SETTINGS.lobbyPlaqueTitle
+    ),
+    lobbyPlaqueSubtitle: sanitizeString(
+      settings.lobbyPlaqueSubtitle.trim(),
+      200,
+      DEFAULT_MUSEUM_SETTINGS.lobbyPlaqueSubtitle
+    ),
+    leftHallTitle: sanitizeString(
+      settings.leftHallTitle.trim(),
+      120,
+      DEFAULT_MUSEUM_SETTINGS.leftHallTitle
+    ),
+    rightHallTitle: sanitizeString(
+      settings.rightHallTitle.trim(),
+      120,
+      DEFAULT_MUSEUM_SETTINGS.rightHallTitle
+    ),
     heroTitle: sanitizeString(settings.heroTitle.trim(), 200, DEFAULT_MUSEUM_SETTINGS.heroTitle),
     heroDescription: sanitizeString(settings.heroDescription.trim(), 600, DEFAULT_MUSEUM_SETTINGS.heroDescription),
     heroImageUrl: sanitizeString(settings.heroImageUrl.trim(), 1000, DEFAULT_MUSEUM_SETTINGS.heroImageUrl),
@@ -195,6 +238,14 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       caption: sanitizeString(p.caption, 400),
       imageUrl: sanitizeString(p.imageUrl, 1000),
       driveFileId: sanitizeString(p.driveFileId, 128),
+    })),
+    artGalleryPaintings: (settings.artGalleryPaintings || []).slice(0, 50).map((p) => ({
+      title: sanitizeString(p.title.trim(), 140, 'Tác phẩm trưng bày'),
+      caption: sanitizeString(p.caption.trim(), 1000),
+      imageUrl: sanitizeString(p.imageUrl.trim(), 1000),
+      driveFileId: sanitizeString(p.driveFileId.trim(), 128),
+      artist: sanitizeString((p.artist || '').trim(), 120),
+      year: sanitizeString((p.year || '').trim(), 40),
     })),
     updatedBy: uid,
     updatedAt: serverTimestamp(),

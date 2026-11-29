@@ -14,6 +14,8 @@ export interface GalleryPainting {
   caption: string;
   imageUrl: string;
   driveFileId: string;
+  artist?: string;
+  year?: string;
 }
 
 export type ProceduralModelKey = 'camera' | 'microphone' | 'recorder' | 'none';
@@ -25,6 +27,10 @@ export interface MuseumSettings {
   siteSubtitle: string;
   logoUrl: string;
   logoDriveId: string;
+  lobbyPlaqueTitle: string;
+  lobbyPlaqueSubtitle: string;
+  leftHallTitle: string;
+  rightHallTitle: string;
   heroTitle: string;
   heroDescription: string;
   heroImageUrl: string;
@@ -47,6 +53,7 @@ export interface MuseumSettings {
   driveFolderId: string;
   customFieldDefs: CustomFieldDef[];
   defaultPaintings: GalleryPainting[];
+  artGalleryPaintings: GalleryPainting[];
 }
 
 export interface MuseumExhibit {

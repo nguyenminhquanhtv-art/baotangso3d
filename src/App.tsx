@@ -1,15 +1,19 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
-import { ArrowUpRight, Box, Compass, Volume2, VolumeX } from 'lucide-react';
+import { Volume2, VolumeX } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
+import type { HallRoom } from './components/MuseumHall3D';
 import { SeasonalBanner, SeasonalParticles } from './components/SeasonalOverlay';
-import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS, HERO_MUSEUM_IMAGE } from './data/defaultMuseumData';
+import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS } from './data/defaultMuseumData';
 import { museumAudio } from './lib/ambientAudio';
 import { resolveDriveMediaUrl } from './lib/driveService';
 import { initAuth } from './lib/firebase';
 import { subscribeMuseumSettings, subscribePublicExhibits } from './lib/museumStore';
 import { MuseumExhibit, MuseumSettings } from './types/museum';
 
+const MuseumHall3D = lazy(() =>
+  import('./components/MuseumHall3D').then((m) => ({ default: m.MuseumHall3D }))
+);
 const MuseumViewer3D = lazy(() =>
   import('./components/MuseumViewer3D').then((m) => ({ default: m.MuseumViewer3D }))
 );
@@ -24,7 +28,8 @@ function MuseumApp() {
   const [exhibits, setExhibits] = useState<MuseumExhibit[]>(DEFAULT_EXHIBITS);
   const [exhibitsInCloud, setExhibitsInCloud] = useState(false);
 
-  const [activeCategory, setActiveCategory] = useState<string>('Tất cả');
+  const [currentRoom, setCurrentRoom] = useState<HallRoom>('lobby');
+  const [corridorZ, setCorridorZ] = useState<number>(1.8);
   const [selectedExhibit, setSelectedExhibit] = useState<MuseumExhibit | null>(null);
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminEverOpened, setAdminEverOpened] = useState(false);
@@ -83,8 +88,7 @@ function MuseumApp() {
     museumAudio.setSourceUrl(resolvedMusicUrl);
   }, [resolvedMusicUrl]);
 
-  // Auto-play background music on load; if mobile/desktop browser blocks autoplay,
-  // start immediately on the visitor's very first tap/click anywhere on the page.
+  // Auto-play background music on load; if blocked, start immediately on first interaction
   useEffect(() => {
     if (!settingsLoaded || userMutedRef.current) return;
 
@@ -140,92 +144,95 @@ function MuseumApp() {
     }
   };
 
-  const categories = useMemo(() => {
-    const unique = Array.from(new Set(exhibits.map((e) => e.category).filter(Boolean)));
-    return ['Tất cả', ...unique];
-  }, [exhibits]);
-
-  const filteredExhibits = useMemo(() => {
-    if (activeCategory === 'Tất cả') return exhibits;
-    return exhibits.filter((e) => e.category === activeCategory);
-  }, [exhibits, activeCategory]);
-
-  const isIvory = settings.themeMode === 'archival-ivory';
-  const surfaceClass = isIvory
-    ? 'museum-gloss-ivory border-stone-300 text-stone-900'
-    : 'museum-gloss-surface border-amber-500/20 text-stone-100';
-  const mutedText = isIvory ? 'text-stone-600' : 'text-stone-400';
-  const dividerClass = isIvory ? 'border-stone-300/80' : 'border-amber-500/20';
-
   return (
-    <div
-      className={`min-h-screen transition-colors duration-300 ${
-        isIvory ? 'bg-[#F6F1E7] text-stone-900' : 'text-stone-100'
-      }`}
-      style={!isIvory ? { backgroundColor: settings.backgroundColor } : undefined}
-    >
+    <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#12100E] text-stone-100">
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
-      <header
-        className={`sticky top-0 z-30 border-b ${dividerClass} ${
-          isIvory ? 'bg-[#F6F1E7]/95' : 'bg-[#12100E]/95'
-        }`}
-      >
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-8 px-6 py-4">
+      <header className="relative z-30 shrink-0 border-b border-amber-500/20 bg-[#12100E]/95">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3 sm:gap-6 sm:px-6">
           {/* Zone 1: Single-line brand mark */}
-          <a
-            href="#top"
-            className="flex items-center gap-3 whitespace-nowrap shrink-0"
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedExhibit(null);
+              setCurrentRoom('lobby');
+              setCorridorZ(1.8);
+            }}
+            className="flex min-w-0 items-center gap-2.5 text-left whitespace-nowrap"
           >
             {settings.logoUrl && (
               <img
                 src={resolveDriveMediaUrl(settings.logoUrl, 'image')}
                 alt={settings.siteTitle}
                 referrerPolicy="no-referrer"
-                className="h-8 w-8 rounded object-contain"
+                className="h-7 w-7 shrink-0 rounded object-contain"
               />
             )}
-            <span
-              className="font-editorial text-xl sm:text-2xl font-bold tracking-tight"
-              style={{ color: isIvory ? '#1C1917' : '#FBF5E9' }}
-            >
+            <span className="font-editorial truncate max-w-[190px] sm:max-w-[260px] lg:max-w-[300px] text-base sm:text-xl font-bold tracking-tight text-[#FBF5E9]">
               {settings.siteTitle}
             </span>
-          </a>
+          </button>
 
-          {/* Zone 2: 4 concise single-line nav links */}
-          <nav
-            className={`hidden md:flex items-center gap-6 text-sm font-medium ${
-              isIvory ? 'text-stone-700' : 'text-stone-300'
-            }`}
-          >
-            <a
-              href="#exhibits"
-              className="hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+          {/* Zone 2: Clean single-line room navigation links */}
+          <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-stone-300">
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedExhibit(null);
+                setCurrentRoom('lobby');
+                setCorridorZ(1.8);
+              }}
+              className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 ${
+                currentRoom === 'lobby' && !selectedExhibit ? 'text-amber-300 underline' : ''
+              }`}
             >
-              Hiện vật
-            </a>
-            <a
-              href="#heritage"
-              className="hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+              Đại sảnh 3D
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedExhibit(null);
+                setCurrentRoom('paintings');
+                setCorridorZ(1.8);
+              }}
+              className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[180px] truncate ${
+                currentRoom === 'paintings' && !selectedExhibit ? 'text-amber-300 underline' : ''
+              }`}
             >
-              Lịch sử HTV
-            </a>
-            <a
-              href="#viewer-guide"
-              className="hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+              {settings.leftHallTitle}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedExhibit(null);
+                setCurrentRoom('exhibits');
+                setCorridorZ(1.8);
+              }}
+              className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[210px] truncate ${
+                currentRoom === 'exhibits' || selectedExhibit ? 'text-amber-300 underline' : ''
+              }`}
             >
-              Không gian 3D
-            </a>
-            <a
-              href="#mobile-access"
-              className="hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Truy cập Di động
-            </a>
+              {settings.rightHallTitle}
+            </button>
           </nav>
 
-          {/* Zone 3: 1 Primary CTA */}
-          <div className="flex items-center shrink-0">
+          {/* Zone 3: Audio toggle + Primary Admin CTA */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              data-music-toggle="true"
+              onClick={handleToggleMusic}
+              aria-label={isMusicPlaying ? 'Tắt nhạc nền' : 'Bật nhạc nền'}
+              title={isMusicPlaying ? `Đang phát: ${settings.bgMusicTitle}` : 'Bật nhạc nền bảo tàng'}
+              className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-black/40 px-2.5 py-2 text-xs text-amber-100 hover:bg-black/70 whitespace-nowrap shrink-0"
+            >
+              {isMusicPlaying ? (
+                <Volume2 className="h-3.5 w-3.5 text-amber-300" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-stone-400" />
+              )}
+              <span className="hidden sm:inline">{isMusicPlaying ? 'Nhạc bật' : 'Nhạc tắt'}</span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
@@ -240,267 +247,48 @@ function MuseumApp() {
         </div>
       </header>
 
+      {/* Seasonal Effects Overlay (Noel snowfall / Tet hoa mai & couplets) */}
       <SeasonalParticles theme={settings.seasonalTheme} />
-      <SeasonalBanner settings={settings} isIvory={isIvory} />
+      {settings.seasonalTheme !== 'none' && (
+        <div className="relative z-20 shrink-0">
+          <SeasonalBanner settings={settings} isIvory={false} />
+        </div>
+      )}
 
-      {/* Hero Section */}
-      <main id="top">
-        <section className={`border-b ${dividerClass}`}>
-          <div className="mx-auto grid max-w-7xl grid-cols-1 items-stretch gap-10 px-6 py-12 lg:grid-cols-12 lg:py-16">
-            <div className="flex flex-col justify-center lg:col-span-6">
-              <p
-                className="font-tabular text-xs uppercase tracking-[0.2em]"
-                style={{ color: settings.primaryColor }}
-              >
-                {settings.siteSubtitle}
-              </p>
-              <h1
-                className="font-editorial mt-3 text-4xl font-semibold leading-[1.1] tracking-tight sm:text-5xl lg:text-6xl"
-                style={{ textWrap: 'balance' }}
-              >
-                {settings.heroTitle || DEFAULT_MUSEUM_SETTINGS.heroTitle}
-              </h1>
-              <p className={`mt-5 max-w-xl text-base leading-relaxed ${mutedText}`}>
-                {settings.heroDescription || DEFAULT_MUSEUM_SETTINGS.heroDescription}
-              </p>
-
-              <div className="mt-8 flex flex-wrap items-center gap-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (exhibits.length > 0) setSelectedExhibit(exhibits[0]);
-                  }}
-                  className="museum-gold-sheen flex items-center gap-2 rounded-lg px-6 py-3 text-sm font-semibold text-stone-950 transition-transform hover:brightness-105 whitespace-nowrap"
-                >
-                  <Box className="h-4 w-4" />
-                  <span>Mở phòng trưng bày 3D</span>
-                </button>
-
-                <button
-                  type="button"
-                  data-music-toggle="true"
-                  onClick={handleToggleMusic}
-                  className={`flex items-center gap-2 rounded-lg border px-4 py-3 text-xs font-medium transition-colors whitespace-nowrap ${
-                    isIvory
-                      ? 'border-stone-400 bg-white/70 text-stone-800 hover:bg-white'
-                      : 'border-amber-500/30 bg-black/30 text-amber-100 hover:bg-black/50'
-                  }`}
-                >
-                  {isMusicPlaying ? (
-                    <Volume2 className="h-4 w-4" style={{ color: settings.primaryColor }} />
-                  ) : (
-                    <VolumeX className="h-4 w-4" />
-                  )}
-                  <span>{isMusicPlaying ? `Đang phát: ${settings.bgMusicTitle}` : 'Bật nhạc nền bảo tàng'}</span>
-                </button>
+      {/* Full-Viewport 3D Museum Hall (Unmounted while 360° viewer is open so iPhone 7 keeps max 1 WebGL context) */}
+      <main className="relative flex-1 overflow-hidden">
+        {!selectedExhibit && (
+          <Suspense
+            fallback={
+              <div className="flex h-full w-full items-center justify-center bg-[#130f0c] text-sm text-amber-200">
+                Đang mở Đại sảnh Bảo tàng 3D…
               </div>
-            </div>
-
-            <div className="lg:col-span-6">
-              <div
-                className={`h-full overflow-hidden rounded-2xl border ${dividerClass} shadow-2xl`}
-              >
-                <img
-                  src={resolveDriveMediaUrl(settings.heroImageUrl || HERO_MUSEUM_IMAGE, 'image')}
-                  alt={settings.siteTitle}
-                  referrerPolicy="no-referrer"
-                  className="h-full min-h-[300px] w-full object-cover lg:h-full"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Operational Utility Ribbon */}
-        <section className={`border-b ${dividerClass} py-3.5 text-xs ${mutedText}`}>
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6">
-            <div className="flex flex-wrap items-center gap-3">
-              <span>Phòng trưng bày trực tuyến 24/7</span>
-              <span aria-hidden="true">·</span>
-              <span>Vào cửa tự do</span>
-              <span aria-hidden="true">·</span>
-              <span className="font-tabular">{exhibits.length} hiện vật lưu trữ</span>
-            </div>
-            <span>Xoay vật thể 360° trực tiếp trên máy tính & điện thoại</span>
-          </div>
-        </section>
-
-        {/* Exhibits Gallery Grid */}
-        <section id="exhibits" className="mx-auto max-w-7xl px-6 py-14">
-          <div className="flex flex-wrap items-end justify-between gap-6 border-b pb-6 border-stone-800/40">
-            <div>
-              <p
-                className="font-tabular text-xs uppercase tracking-widest"
-                style={{ color: settings.primaryColor }}
-              >
-                Bộ sưu tập hiện vật
-              </p>
-              <h2 className="font-editorial mt-1 text-3xl font-semibold sm:text-4xl">
-                Thiết bị Phát thanh & Truyền hình Cổ điển
-              </h2>
-            </div>
-
-            {/* Interactive Category Filter Buttons */}
-            <div
-              className={`flex flex-wrap items-center gap-1 rounded-lg p-1 ${
-                isIvory ? 'bg-stone-200/80' : 'bg-stone-900/90 border border-stone-800'
-              }`}
-            >
-              {categories.map((cat) => {
-                const active = activeCategory === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setActiveCategory(cat)}
-                    className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                      active
-                        ? 'museum-gold-sheen text-stone-950 font-semibold'
-                        : isIvory
-                        ? 'text-stone-700 hover:text-stone-950'
-                        : 'text-stone-400 hover:text-stone-100'
-                    }`}
-                  >
-                    {cat}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* 3-Column Museum Card Grid (Single Elevation, Zero-Pill Metadata) */}
-          <div className="mt-10 grid grid-cols-1 gap-8 md:grid-cols-2 lg:grid-cols-3">
-            {filteredExhibits.map((item) => (
-              <article
-                key={item.id}
-                onClick={() => setSelectedExhibit(item)}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    setSelectedExhibit(item);
-                  }
-                }}
-                className={`group cursor-pointer overflow-hidden rounded-2xl border transition-transform duration-200 hover:-translate-y-1 ${surfaceClass}`}
-              >
-                <div className="relative aspect-[4/3] w-full overflow-hidden bg-stone-900">
-                  <img
-                    src={resolveDriveMediaUrl(item.thumbnailUrl, 'image')}
-                    alt={item.title}
-                    referrerPolicy="no-referrer"
-                    className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-                  />
-                  <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent" />
-                  <div className="absolute bottom-3 left-4 right-4 flex items-center justify-between text-xs text-amber-100">
-                    <span className="font-tabular tracking-wider">{item.accessionCode}</span>
-                    <span className="flex items-center gap-1 font-medium text-amber-200">
-                      <span>Xem 3D 360°</span>
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </span>
-                  </div>
-                </div>
-
-                <div className="p-6">
-                  {/* Zero-pill unboxed metadata with typographic separator */}
-                  <div className={`flex flex-wrap items-center gap-2 text-xs ${mutedText}`}>
-                    <span>{item.category}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{item.era}</span>
-                    {item.manufacturer && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{item.manufacturer}</span>
-                      </>
-                    )}
-                  </div>
-
-                  <h3 className="font-editorial mt-2 text-2xl font-semibold leading-snug">
-                    {item.title}
-                  </h3>
-
-                  <p className={`mt-2.5 line-clamp-3 text-sm leading-relaxed ${mutedText}`}>
-                    {item.description}
-                  </p>
-                </div>
-              </article>
-            ))}
-          </div>
-        </section>
-
-        {/* Curatorial Heritage & 3D Gallery Guide */}
-        <section id="heritage" className={`border-t ${dividerClass} py-14`}>
-          <div className="mx-auto grid max-w-7xl grid-cols-1 gap-10 px-6 lg:grid-cols-12">
-            <div className="lg:col-span-7">
-              <p
-                className="font-tabular text-xs uppercase tracking-widest"
-                style={{ color: settings.primaryColor }}
-              >
-                {settings.heritageEyebrow || DEFAULT_MUSEUM_SETTINGS.heritageEyebrow}
-              </p>
-              <h2 className="font-editorial mt-2 text-3xl font-semibold sm:text-4xl">
-                {settings.heritageTitle || DEFAULT_MUSEUM_SETTINGS.heritageTitle}
-              </h2>
-              <p className={`mt-4 max-w-2xl text-base leading-relaxed ${mutedText}`}>
-                {settings.heritageDescription || DEFAULT_MUSEUM_SETTINGS.heritageDescription}
-              </p>
-            </div>
-
-            <div id="viewer-guide" className="lg:col-span-5">
-              <div className={`rounded-2xl border p-6 ${surfaceClass}`}>
-                <div className="flex items-center gap-2.5" style={{ color: settings.primaryColor }}>
-                  <Compass className="h-5 w-5" />
-                  <h3 className="font-editorial text-2xl font-semibold">Hướng dẫn tham quan 3D</h3>
-                </div>
-                <dl className={`mt-4 divide-y text-sm ${isIvory ? 'divide-stone-300' : 'divide-stone-800'}`}>
-                  <div className="py-2.5">
-                    <dt className="font-medium">Xoay vật thể 360°</dt>
-                    <dd className={`mt-0.5 text-xs ${mutedText}`}>
-                      Nhấn giữ chuột trái hoặc chạm tay vuốt trên điện thoại để xoay quanh bệ trưng bày.
-                    </dd>
-                  </div>
-                  <div className="py-2.5">
-                    <dt className="font-medium">Khám phá tranh tư liệu xung quanh</dt>
-                    <dd className={`mt-0.5 text-xs ${mutedText}`}>
-                      Bấm trực tiếp vào các bức tranh khung mạ vàng treo trên tường phòng triển lãm 3D để xem chú thích lịch sử.
-                    </dd>
-                  </div>
-                  <div id="mobile-access" className="py-2.5">
-                    <dt className="font-medium">Truy cập di động ngay cả khi tắt PC</dt>
-                    <dd className={`mt-0.5 text-xs ${mutedText}`}>
-                      Dữ liệu thiết bị lưu trên đám mây Firebase và mô hình .glb lưu trên Google Drive giúp điện thoại mở xem mọi lúc.
-                    </dd>
-                  </div>
-                </dl>
-              </div>
-            </div>
-          </div>
-        </section>
+            }
+          >
+            <MuseumHall3D
+              settings={settings}
+              exhibits={exhibits}
+              room={currentRoom}
+              initialCorridorZ={corridorZ}
+              onRoomChange={(nextRoom, nextZ) => {
+                setCurrentRoom(nextRoom);
+                if (typeof nextZ === 'number') setCorridorZ(nextZ);
+              }}
+              onSelectExhibit={(exhibit, savedZ) => {
+                setCorridorZ(savedZ);
+                setSelectedExhibit(exhibit);
+              }}
+            />
+          </Suspense>
+        )}
       </main>
 
-      {/* Clean Institutional Footer */}
-      <footer className={`border-t ${dividerClass} py-8`}>
-        <div className={`mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-4 px-6 text-xs ${mutedText}`}>
-          <span>{settings.footerText || `${settings.siteTitle} · ${settings.siteSubtitle}`}</span>
-          <button
-            type="button"
-            onClick={() => {
-              setAdminEverOpened(true);
-              setAdminOpen(true);
-            }}
-            className="hover:underline underline-offset-4"
-          >
-            Cổng quản trị & Tải mô hình .GLB
-          </button>
-        </div>
-      </footer>
-
-      {/* Interactive 3D Space Modal */}
+      {/* 360° Interactive Exhibit Viewer (when clicking an equipment frame on the Right Hall wall) */}
       {selectedExhibit && (
         <Suspense
           fallback={
             <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0d0b09]/95 text-amber-200 text-sm">
-              Đang mở phòng trưng bày 3D…
+              Đang mở không gian xoay thiết bị 3D 360°…
             </div>
           }
         >

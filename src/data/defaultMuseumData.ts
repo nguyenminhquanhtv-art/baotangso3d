@@ -5,24 +5,32 @@ export const HERO_MUSEUM_IMAGE = '/src/assets/images/hero_museum_hall_1795693870
 export const DEFAULT_PAINTINGS: GalleryPainting[] = [
   {
     title: 'Trường quay Truyền hình Sài Gòn 1975',
+    artist: 'Tư liệu Lưu trữ HTV',
+    year: '1975',
     caption: 'Tư liệu tranh sơn dầu mô tả không khí ghi hình trực tiếp tại trường quay truyền hình đầu tiên tại TP. Hồ Chí Minh.',
     imageUrl: '/src/assets/images/painting_studio_saigon_1795693869775.jpg',
     driveFileId: '',
   },
   {
     title: 'Tháp Phát sóng Sài Gòn lúc Hoàng hôn',
+    artist: 'Tư liệu Lưu trữ HTV',
+    year: '1978',
     caption: 'Biểu tượng truyền dẫn sóng phát thanh và truyền hình vươn cao trên bầu trời Thành phố Hồ Chí Minh.',
     imageUrl: '/src/assets/images/painting_transmission_tower_1795693870224.jpg',
     driveFileId: '',
   },
   {
     title: 'Bàn Trộn Âm thanh Đèn Điện tử',
+    artist: 'Phòng Kỹ thuật Phát thanh',
+    year: '1972',
     caption: 'Phòng điều khiển âm thanh phát thanh với các đèn điện tử phát sáng ấm áp và đồng hồ VU đồng thau.',
     imageUrl: '/src/assets/images/painting_broadcast_console_1795693869707.jpg',
     driveFileId: '',
   },
   {
     title: 'Đại sảnh Trưng bày Di sản HTV',
+    artist: 'Ban Quản lý Bảo tàng HTV',
+    year: '2025',
     caption: 'Không gian lưu giữ những chứng nhân lịch sử của ngành phát thanh và truyền hình miền Nam.',
     imageUrl: HERO_MUSEUM_IMAGE,
     driveFileId: '',
@@ -34,6 +42,10 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   siteSubtitle: 'Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh',
   logoUrl: '',
   logoDriveId: '',
+  lobbyPlaqueTitle: 'BẢO TÀNG SỐ HTV',
+  lobbyPlaqueSubtitle: 'Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh',
+  leftHallTitle: 'Phòng Triển lãm Tranh',
+  rightHallTitle: 'Phòng Triển lãm Thiết bị Truyền hình Cổ',
   heroTitle: 'Lưu giữ ký ức phát thanh và truyền hình Sài Gòn',
   heroDescription:
     'Khám phá bộ sưu tập thiết bị ghi hình, thu thanh và truyền dẫn cổ điển của Đài Phát thanh & Truyền hình TP. Hồ Chí Minh trong phòng trưng bày 3D tương tác 360 độ.',
@@ -62,6 +74,7 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
     { key: 'condition_status', label: 'Tình trạng bảo tồn' },
   ],
   defaultPaintings: DEFAULT_PAINTINGS,
+  artGalleryPaintings: DEFAULT_PAINTINGS,
 };
 
 export const DEFAULT_EXHIBITS: MuseumExhibit[] = [

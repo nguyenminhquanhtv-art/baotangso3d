@@ -44,6 +44,10 @@ service cloud.firestore {
         'siteSubtitle',
         'logoUrl',
         'logoDriveId',
+        'lobbyPlaqueTitle',
+        'lobbyPlaqueSubtitle',
+        'leftHallTitle',
+        'rightHallTitle',
         'heroTitle',
         'heroDescription',
         'heroImageUrl',
@@ -66,6 +70,7 @@ service cloud.firestore {
         'driveFolderId',
         'customFieldDefs',
         'defaultPaintings',
+        'artGalleryPaintings',
         'updatedBy',
         'updatedAt'
       ]) &&
@@ -74,6 +79,10 @@ service cloud.firestore {
         'siteSubtitle',
         'logoUrl',
         'logoDriveId',
+        'lobbyPlaqueTitle',
+        'lobbyPlaqueSubtitle',
+        'leftHallTitle',
+        'rightHallTitle',
         'heroTitle',
         'heroDescription',
         'heroImageUrl',
@@ -96,6 +105,7 @@ service cloud.firestore {
         'driveFolderId',
         'customFieldDefs',
         'defaultPaintings',
+        'artGalleryPaintings',
         'updatedBy',
         'updatedAt'
       ]) &&
@@ -103,6 +113,10 @@ service cloud.firestore {
       data.siteSubtitle is string && data.siteSubtitle.size() <= 200 &&
       data.logoUrl is string && data.logoUrl.size() <= 1000 &&
       data.logoDriveId is string && data.logoDriveId.size() <= 128 &&
+      data.lobbyPlaqueTitle is string && data.lobbyPlaqueTitle.size() <= 120 &&
+      data.lobbyPlaqueSubtitle is string && data.lobbyPlaqueSubtitle.size() <= 200 &&
+      data.leftHallTitle is string && data.leftHallTitle.size() <= 120 &&
+      data.rightHallTitle is string && data.rightHallTitle.size() <= 120 &&
       data.heroTitle is string && data.heroTitle.size() <= 200 &&
       data.heroDescription is string && data.heroDescription.size() <= 600 &&
       data.heroImageUrl is string && data.heroImageUrl.size() <= 1000 &&
@@ -127,6 +141,8 @@ service cloud.firestore {
       (data.customFieldDefs.size() == 0 || data.customFieldDefs[0] is map) &&
       data.defaultPaintings is list && data.defaultPaintings.size() <= 8 &&
       (data.defaultPaintings.size() == 0 || data.defaultPaintings[0] is map) &&
+      data.artGalleryPaintings is list && data.artGalleryPaintings.size() <= 50 &&
+      (data.artGalleryPaintings.size() == 0 || data.artGalleryPaintings[0] is map) &&
       data.updatedBy is string && data.updatedBy == request.auth.uid &&
       data.updatedAt == request.time;
     }
@@ -227,6 +243,10 @@ service cloud.firestore {
           'siteSubtitle',
           'logoUrl',
           'logoDriveId',
+          'lobbyPlaqueTitle',
+          'lobbyPlaqueSubtitle',
+          'leftHallTitle',
+          'rightHallTitle',
           'heroTitle',
           'heroDescription',
           'heroImageUrl',
@@ -249,6 +269,7 @@ service cloud.firestore {
           'driveFolderId',
           'customFieldDefs',
           'defaultPaintings',
+          'artGalleryPaintings',
           'updatedBy',
           'updatedAt'
         ]);

@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
+  ArrowDown,
+  ArrowUp,
   AudioLines,
   Database,
+  Frame,
   HardDrive,
   Image as ImageIcon,
   KeyRound,
@@ -60,7 +63,7 @@ interface AdminPortalProps {
   onDriveSessionUpdated: (user: User | null, token: string | null) => void;
 }
 
-type AdminTab = 'exhibits' | 'drive' | 'branding' | 'fields' | 'security';
+type AdminTab = 'exhibits' | 'paintings' | 'drive' | 'branding' | 'fields' | 'security';
 
 const EMPTY_EXHIBIT = (
   customFieldDefs: CustomFieldDef[],
@@ -887,8 +890,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               {(
                 [
                   { id: 'exhibits', label: 'Thiết bị & Mô hình 3D', icon: Layers },
+                  { id: 'paintings', label: 'Phòng Triển lãm Tranh', icon: Frame },
                   { id: 'drive', label: 'Dung lượng Google Drive', icon: HardDrive },
-                  { id: 'branding', label: 'Giao diện, Logo & Nhạc nền', icon: Palette },
+                  { id: 'branding', label: 'Giao diện, Sảnh 3D & Nhạc nền', icon: Palette },
                   { id: 'fields', label: 'Thêm trường dữ liệu', icon: Plus },
                   { id: 'security', label: 'Mật khẩu & Truy cập Di động', icon: Smartphone },
                 ] as const
@@ -1496,6 +1500,273 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </form>
               )}
 
+              {/* TAB: ART GALLERY PAINTINGS (PHÒNG TRIỂN LÃM TRANH CÁNH TRÁI) */}
+              {activeTab === 'paintings' && (
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <h3 className="font-editorial text-2xl font-semibold text-amber-100">
+                        Quản lý Tranh &amp; Thông tin ({draftSettings.leftHallTitle})
+                      </h3>
+                      <p className="text-xs text-stone-400">
+                        Các bức tranh tại đây sẽ được treo trên 2 bên tường dọc hành lang thảm đỏ của phòng bên trái trong Đại sảnh 3D.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if ((draftSettings.artGalleryPaintings || []).length >= 50) return;
+                          setDraftSettings((prev) => ({
+                            ...prev,
+                            artGalleryPaintings: [
+                              ...(prev.artGalleryPaintings || []),
+                              {
+                                title: `Tác phẩm mới ${(prev.artGalleryPaintings || []).length + 1}`,
+                                artist: 'Tư liệu HTV',
+                                year: String(new Date().getFullYear()),
+                                caption: '',
+                                imageUrl: '/src/assets/images/painting_studio_saigon_1795693869775.jpg',
+                                driveFileId: '',
+                              },
+                            ],
+                          }));
+                        }}
+                        className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-stone-900 px-3.5 py-2 text-xs font-semibold text-amber-200 hover:bg-stone-800"
+                      >
+                        <Plus className="h-4 w-4" />
+                        <span>Thêm bức tranh mới</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveSettings}
+                        disabled={savingSettings}
+                        className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-stone-950 disabled:opacity-60"
+                      >
+                        <Save className="h-4 w-4" />
+                        <span>{savingSettings ? 'Đang lưu...' : 'Lưu Phòng Tranh lên Đám mây'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {(draftSettings.artGalleryPaintings || []).length === 0 ? (
+                    <div className="rounded-xl border border-stone-800 bg-black/25 p-8 text-center text-xs text-stone-400">
+                      Chưa có bức tranh nào trong Phòng Triển lãm Tranh. Nhấn <strong>Thêm bức tranh mới</strong> để bắt đầu.
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {(draftSettings.artGalleryPaintings || []).map((painting, idx) => (
+                        <div
+                          key={`art-painting-${idx}`}
+                          className="rounded-xl border border-stone-800 bg-[#1a1613] p-4 space-y-4"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800/80 pb-3">
+                            <span className="font-tabular text-xs font-semibold text-amber-300">
+                              Bức tranh #{idx + 1} · Treo tường {idx % 2 === 0 ? 'Trái' : 'Phải'}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={idx === 0}
+                                onClick={() => {
+                                  setDraftSettings((prev) => {
+                                    const list = [...(prev.artGalleryPaintings || [])];
+                                    const tmp = list[idx - 1];
+                                    list[idx - 1] = list[idx];
+                                    list[idx] = tmp;
+                                    return { ...prev, artGalleryPaintings: list };
+                                  });
+                                }}
+                                aria-label="Đưa lên"
+                                className="rounded border border-stone-700 p-1.5 text-stone-300 hover:bg-stone-800 disabled:opacity-30"
+                              >
+                                <ArrowUp className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                disabled={idx === (draftSettings.artGalleryPaintings || []).length - 1}
+                                onClick={() => {
+                                  setDraftSettings((prev) => {
+                                    const list = [...(prev.artGalleryPaintings || [])];
+                                    const tmp = list[idx + 1];
+                                    list[idx + 1] = list[idx];
+                                    list[idx] = tmp;
+                                    return { ...prev, artGalleryPaintings: list };
+                                  });
+                                }}
+                                aria-label="Đưa xuống"
+                                className="rounded border border-stone-700 p-1.5 text-stone-300 hover:bg-stone-800 disabled:opacity-30"
+                              >
+                                <ArrowDown className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setDraftSettings((prev) => ({
+                                    ...prev,
+                                    artGalleryPaintings: (prev.artGalleryPaintings || []).filter(
+                                      (_, i) => i !== idx
+                                    ),
+                                  }));
+                                }}
+                                className="flex items-center gap-1 rounded border border-red-500/30 px-2.5 py-1 text-xs text-red-300 hover:bg-red-950/60"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Xóa</span>
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-4 md:grid-cols-12">
+                            <div className="md:col-span-4 space-y-2">
+                              <div className="aspect-[4/3] w-full overflow-hidden rounded-lg border border-stone-800 bg-black/50">
+                                {painting.imageUrl ? (
+                                  <img
+                                    src={resolveDriveMediaUrl(painting.imageUrl, 'image')}
+                                    alt={painting.title}
+                                    referrerPolicy="no-referrer"
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  <div className="flex h-full items-center justify-center text-xs text-stone-500">
+                                    Chưa có ảnh
+                                  </div>
+                                )}
+                              </div>
+                              <label className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-medium text-amber-100 hover:bg-stone-800">
+                                <Upload className="h-3.5 w-3.5" />
+                                <span>Tải ảnh tranh lên Google Drive</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => {
+                                    const f = e.target.files?.[0];
+                                    e.target.value = '';
+                                    if (f) {
+                                      void handleUploadImageToDrive(f, (url, fileId) =>
+                                        setDraftSettings((prev) => {
+                                          const next = [...(prev.artGalleryPaintings || [])];
+                                          if (next[idx]) {
+                                            next[idx] = {
+                                              ...next[idx],
+                                              imageUrl: url,
+                                              driveFileId: fileId,
+                                            };
+                                          }
+                                          return { ...prev, artGalleryPaintings: next };
+                                        })
+                                      );
+                                    }
+                                  }}
+                                />
+                              </label>
+                            </div>
+
+                            <div className="md:col-span-8 space-y-3">
+                              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                                <div>
+                                  <label className="block text-xs text-stone-400">Tên bức tranh / Tác phẩm *</label>
+                                  <input
+                                    type="text"
+                                    maxLength={140}
+                                    value={painting.title}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      setDraftSettings((prev) => {
+                                        const next = [...(prev.artGalleryPaintings || [])];
+                                        if (next[idx]) next[idx] = { ...next[idx], title: val };
+                                        return { ...prev, artGalleryPaintings: next };
+                                      });
+                                    }}
+                                    className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                                  />
+                                </div>
+                                <div className="grid grid-cols-2 gap-2">
+                                  <div>
+                                    <label className="block text-xs text-stone-400">Tác giả / Nguồn</label>
+                                    <input
+                                      type="text"
+                                      maxLength={120}
+                                      value={painting.artist || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setDraftSettings((prev) => {
+                                          const next = [...(prev.artGalleryPaintings || [])];
+                                          if (next[idx]) next[idx] = { ...next[idx], artist: val };
+                                          return { ...prev, artGalleryPaintings: next };
+                                        });
+                                      }}
+                                      placeholder="Ví dụ: Tư liệu HTV"
+                                      className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                                    />
+                                  </div>
+                                  <div>
+                                    <label className="block text-xs text-stone-400">Năm sáng tác</label>
+                                    <input
+                                      type="text"
+                                      maxLength={40}
+                                      value={painting.year || ''}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setDraftSettings((prev) => {
+                                          const next = [...(prev.artGalleryPaintings || [])];
+                                          if (next[idx]) next[idx] = { ...next[idx], year: val };
+                                          return { ...prev, artGalleryPaintings: next };
+                                        });
+                                      }}
+                                      placeholder="1975"
+                                      className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                                    />
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div>
+                                <label className="block text-xs text-stone-400">Đường dẫn ảnh (URL hoặc Google Drive)</label>
+                                <input
+                                  type="text"
+                                  maxLength={1000}
+                                  value={painting.imageUrl}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setDraftSettings((prev) => {
+                                      const next = [...(prev.artGalleryPaintings || [])];
+                                      if (next[idx]) next[idx] = { ...next[idx], imageUrl: val };
+                                      return { ...prev, artGalleryPaintings: next };
+                                    });
+                                  }}
+                                  className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-xs text-stone-400">Thông tin &amp; Chú thích bức ảnh</label>
+                                <textarea
+                                  rows={2}
+                                  maxLength={1000}
+                                  value={painting.caption}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setDraftSettings((prev) => {
+                                      const next = [...(prev.artGalleryPaintings || [])];
+                                      if (next[idx]) next[idx] = { ...next[idx], caption: val };
+                                      return { ...prev, artGalleryPaintings: next };
+                                    });
+                                  }}
+                                  placeholder="Mô tả nội dung, bối cảnh lịch sử của bức tranh..."
+                                  className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+
               {/* TAB 2: GOOGLE DRIVE QUOTA */}
               {activeTab === 'drive' && (
                 <div className="space-y-6">
@@ -1614,12 +1885,86 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 </div>
               )}
 
-              {/* TAB 3: BRANDING, COLORS, LOGO & MUSIC */}
+              {/* TAB 3: BRANDING, 3D LOBBY PLAQUE, COLORS, LOGO & MUSIC */}
               {activeTab === 'branding' && (
                 <div className="space-y-6">
+                  {/* 3D Grand Lobby Gold Plaque & Hall Door Titles */}
+                  <div className="rounded-xl border border-amber-500/30 bg-black/35 p-5 space-y-4">
+                    <div>
+                      <h4 className="text-sm font-semibold text-amber-200">
+                        Bảng mạ vàng Đại sảnh 3D &amp; Tên 2 Phòng Triển lãm
+                      </h4>
+                      <p className="mt-0.5 text-xs text-stone-400">
+                        Chỉnh trực tiếp dòng chữ khắc trên bảng mạ vàng ở chính giữa phòng 3D khi khách vừa truy cập và tên bảng hiệu trên 2 cửa Trái / Phải.
+                      </p>
+                    </div>
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Dòng chữ chính trên Bảng mạ vàng trung tâm
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={draftSettings.lobbyPlaqueTitle}
+                          onChange={(e) =>
+                            setDraftSettings({ ...draftSettings, lobbyPlaqueTitle: e.target.value })
+                          }
+                          placeholder="BẢO TÀNG SỐ HTV"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-sm font-semibold text-amber-100 outline-none focus:border-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Dòng chữ phụ trên Bảng mạ vàng
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={200}
+                          value={draftSettings.lobbyPlaqueSubtitle}
+                          onChange={(e) =>
+                            setDraftSettings({ ...draftSettings, lobbyPlaqueSubtitle: e.target.value })
+                          }
+                          placeholder="Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Tên Phòng Cánh Trái (Phòng Triển lãm Tranh)
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={draftSettings.leftHallTitle}
+                          onChange={(e) =>
+                            setDraftSettings({ ...draftSettings, leftHallTitle: e.target.value })
+                          }
+                          placeholder="Phòng Triển lãm Tranh"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Tên Phòng Cánh Phải (Phòng Thiết bị Truyền hình Cổ)
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={draftSettings.rightHallTitle}
+                          onChange={(e) =>
+                            setDraftSettings({ ...draftSettings, rightHallTitle: e.target.value })
+                          }
+                          placeholder="Phòng Triển lãm Thiết bị Truyền hình Cổ"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                     <div>
-                      <label className="block text-xs font-medium text-stone-300">Tên / Tiêu đề Bảo tàng</label>
+                      <label className="block text-xs font-medium text-stone-300">Tên / Tiêu đề Bảo tàng (thanh đầu trang)</label>
                       <input
                         type="text"
                         maxLength={120}
