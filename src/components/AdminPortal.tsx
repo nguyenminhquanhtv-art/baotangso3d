@@ -4,6 +4,7 @@ import {
   ArrowDown,
   ArrowUp,
   AudioLines,
+  BarChart3,
   Database,
   Frame,
   HardDrive,
@@ -37,9 +38,11 @@ import {
 import { googleLogout, googleSignInForDrive } from '../lib/firebase';
 import {
   deleteExhibitDoc,
+  getVietnamDateKey,
   saveExhibit,
   saveMuseumSettings,
   seedDefaultCollectionToCloud,
+  subscribeVisitStats,
 } from '../lib/museumStore';
 import {
   CustomFieldDef,
@@ -48,6 +51,7 @@ import {
   GalleryPainting,
   MuseumExhibit,
   MuseumSettings,
+  MuseumVisitStats,
 } from '../types/museum';
 import { ConfirmModal } from './ConfirmModal';
 
@@ -63,7 +67,7 @@ interface AdminPortalProps {
   onDriveSessionUpdated: (user: User | null, token: string | null) => void;
 }
 
-type AdminTab = 'exhibits' | 'paintings' | 'drive' | 'branding' | 'fields' | 'security';
+type AdminTab = 'exhibits' | 'paintings' | 'analytics' | 'drive' | 'branding' | 'fields' | 'security';
 
 const EMPTY_EXHIBIT = (
   customFieldDefs: CustomFieldDef[],
@@ -138,6 +142,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   // Change password state
   const [currentPwd, setCurrentPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
+
+  // Visitor analytics state
+  const [visitOverview, setVisitOverview] = useState<MuseumVisitStats | null>(null);
+  const [dailyVisitStats, setDailyVisitStats] = useState<MuseumVisitStats[]>([]);
+  const [statsError, setStatsError] = useState<string | null>(null);
 
   // Confirmation modal state
   const [confirmState, setConfirmState] = useState<{
@@ -215,6 +224,29 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       void refreshDriveStatus(driveToken);
     }
   }, [open, adminToken, driveToken, refreshDriveStatus]);
+
+  useEffect(() => {
+    if (!open || !adminToken || !firebaseUser) {
+      return;
+    }
+    setStatsError(null);
+    const unsubscribe = subscribeVisitStats(
+      (overview, daily) => {
+        setVisitOverview(overview);
+        setDailyVisitStats(daily);
+        setStatsError(null);
+      },
+      (err) => {
+        setStatsError(
+          err.message ||
+            'Không thể tải dữ liệu thống kê. Vui lòng đăng nhập đúng tài khoản Google chủ sở hữu.'
+        );
+      }
+    );
+    return () => {
+      unsubscribe();
+    };
+  }, [open, adminToken, firebaseUser]);
 
   if (!open) return null;
 
@@ -891,6 +923,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                 [
                   { id: 'exhibits', label: 'Thiết bị & Mô hình 3D', icon: Layers },
                   { id: 'paintings', label: 'Phòng Triển lãm Tranh', icon: Frame },
+                  { id: 'analytics', label: 'Lượt truy cập', icon: BarChart3 },
                   { id: 'drive', label: 'Dung lượng Google Drive', icon: HardDrive },
                   { id: 'branding', label: 'Giao diện, Sảnh 3D & Nhạc nền', icon: Palette },
                   { id: 'fields', label: 'Thêm trường dữ liệu', icon: Plus },
@@ -2539,6 +2572,174 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </div>
                 </div>
               )}
+              {/* TAB: VISITOR ANALYTICS */}
+              {activeTab === 'analytics' && (() => {
+                const todayKey = getVietnamDateKey();
+                const todayStats = dailyVisitStats.find((d) => d.id === todayKey);
+                const maxDailyVisits = Math.max(
+                  1,
+                  ...dailyVisitStats.map((d) => d.totalVisits)
+                );
+                const formatDateLabel = (id: string) => {
+                  const raw = id.replace(/^day_/, '');
+                  const parts = raw.split('-');
+                  if (parts.length === 3) {
+                    const label = `${parts[2]}/${parts[1]}/${parts[0]}`;
+                    return id === todayKey ? `${label} (Hôm nay)` : label;
+                  }
+                  return id;
+                };
+
+                return (
+                  <div className="space-y-6">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div>
+                        <h3 className="font-editorial text-2xl font-semibold text-amber-100">
+                          Thống kê lượt truy cập bảo tàng
+                        </h3>
+                        <p className="text-xs text-stone-400">
+                          Số liệu lưu trữ trực tiếp trên Firebase Firestore cho toàn bộ khách vào đường dẫn web (không phân biệt thiết bị).
+                        </p>
+                      </div>
+                    </div>
+
+                    {!firebaseUser ? (
+                      <div className="rounded-xl border border-amber-500/30 bg-amber-950/30 p-6 space-y-3">
+                        <p className="text-sm font-medium text-amber-200">
+                          Cần đăng nhập tài khoản Google chủ sở hữu để xem số liệu thống kê
+                        </p>
+                        <p className="text-xs text-stone-300">
+                          Để bảo mật số liệu truy cập, chỉ tài khoản Google chủ sở hữu (<code className="text-amber-300">nguyenminhquanhtv@gmail.com</code>) mới có quyền đọc báo cáo thống kê từ Firestore. Khách truy cập vẫn được tự động đếm lượt ngay cả khi chưa đăng nhập.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => void handleGoogleConnect()}
+                          className="museum-gold-sheen rounded-lg px-4 py-2 text-xs font-semibold text-stone-950"
+                        >
+                          Đăng nhập Google chủ sở hữu
+                        </button>
+                      </div>
+                    ) : statsError ? (
+                      <div className="rounded-xl border border-red-500/40 bg-red-950/40 p-5 text-xs text-red-200 space-y-2">
+                        <p className="font-semibold">Không thể đọc thống kê từ Firestore</p>
+                        <p>{statsError}</p>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                          <div className="rounded-xl border border-amber-500/30 bg-[#1a1613] p-4">
+                            <p className="text-[11px] uppercase tracking-wider text-stone-400">
+                              Tổng lượt truy cập web
+                            </p>
+                            <p className="font-tabular mt-1.5 text-3xl font-bold text-amber-300">
+                              {(visitOverview?.totalVisits ?? 0).toLocaleString('vi-VN')}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-stone-800 bg-[#1a1613] p-4">
+                            <p className="text-[11px] uppercase tracking-wider text-stone-400">
+                              Hôm nay
+                            </p>
+                            <p className="font-tabular mt-1.5 text-3xl font-bold text-emerald-300">
+                              {(todayStats?.totalVisits ?? 0).toLocaleString('vi-VN')}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-stone-800 bg-[#1a1613] p-4">
+                            <p className="text-[11px] uppercase tracking-wider text-stone-400">
+                              Vào Phòng Tranh
+                            </p>
+                            <p className="font-tabular mt-1.5 text-3xl font-bold text-stone-100">
+                              {(visitOverview?.paintingsVisits ?? 0).toLocaleString('vi-VN')}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-stone-800 bg-[#1a1613] p-4">
+                            <p className="text-[11px] uppercase tracking-wider text-stone-400">
+                              Vào Phòng Thiết bị
+                            </p>
+                            <p className="font-tabular mt-1.5 text-3xl font-bold text-stone-100">
+                              {(visitOverview?.exhibitsVisits ?? 0).toLocaleString('vi-VN')}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-stone-800 bg-[#1a1613] p-4">
+                            <p className="text-[11px] uppercase tracking-wider text-stone-400">
+                              Mở xem 3D 360°
+                            </p>
+                            <p className="font-tabular mt-1.5 text-3xl font-bold text-amber-200">
+                              {(visitOverview?.viewer360Opens ?? 0).toLocaleString('vi-VN')}
+                            </p>
+                          </div>
+                        </div>
+
+                        <div className="rounded-xl border border-stone-800 bg-[#1a1613] overflow-hidden">
+                          <div className="border-b border-stone-800 px-5 py-3.5 flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="font-editorial text-lg font-semibold text-amber-100">
+                              Chi tiết theo ngày (14 ngày gần nhất)
+                            </h4>
+                            <span className="text-[11px] text-stone-400">
+                              Mỗi phiên trình duyệt của khách tính 1 lượt (tải lại trang không bị đếm trùng)
+                            </span>
+                          </div>
+
+                          {dailyVisitStats.length === 0 ? (
+                            <div className="p-6 text-center text-xs text-stone-400">
+                              Chưa có dữ liệu truy cập theo ngày. Lượt truy cập sẽ hiển thị tự động ngay khi có người mở trang web.
+                            </div>
+                          ) : (
+                            <div className="overflow-x-auto">
+                              <table className="w-full text-left text-xs">
+                                <thead className="border-b border-stone-800 bg-black/30 text-[11px] uppercase tracking-wider text-stone-400">
+                                  <tr>
+                                    <th className="px-5 py-3">Ngày (Giờ VN)</th>
+                                    <th className="px-4 py-3 text-right">Truy cập web</th>
+                                    <th className="px-4 py-3 text-right">Phòng Tranh</th>
+                                    <th className="px-4 py-3 text-right">Phòng Thiết bị</th>
+                                    <th className="px-4 py-3 text-right">Xem 3D 360°</th>
+                                    <th className="hidden sm:table-cell px-5 py-3 w-40">Mức độ</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-stone-800/70">
+                                  {dailyVisitStats.map((day) => {
+                                    const pct = Math.max(
+                                      4,
+                                      Math.round((day.totalVisits / maxDailyVisits) * 100)
+                                    );
+                                    return (
+                                      <tr key={day.id} className="hover:bg-white/[0.02]">
+                                        <td className="px-5 py-3 font-medium text-stone-200 whitespace-nowrap">
+                                          {formatDateLabel(day.id)}
+                                        </td>
+                                        <td className="px-4 py-3 text-right font-tabular font-semibold text-amber-300">
+                                          {day.totalVisits.toLocaleString('vi-VN')}
+                                        </td>
+                                        <td className="px-4 py-3 text-right font-tabular text-stone-300">
+                                          {day.paintingsVisits.toLocaleString('vi-VN')}
+                                        </td>
+                                        <td className="px-4 py-3 text-right font-tabular text-stone-300">
+                                          {day.exhibitsVisits.toLocaleString('vi-VN')}
+                                        </td>
+                                        <td className="px-4 py-3 text-right font-tabular text-amber-200">
+                                          {day.viewer360Opens.toLocaleString('vi-VN')}
+                                        </td>
+                                        <td className="hidden sm:table-cell px-5 py-3">
+                                          <div className="h-2 w-full rounded-full bg-stone-800 overflow-hidden">
+                                            <div
+                                              className="h-full rounded-full bg-amber-400"
+                                              style={{ width: `${pct}%` }}
+                                            />
+                                          </div>
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                </tbody>
+                              </table>
+                            </div>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
           </div>
         )}

@@ -2,6 +2,8 @@ import {
   collection,
   deleteDoc,
   doc,
+  increment,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -10,7 +12,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS } from '../data/defaultMuseumData';
-import { MuseumExhibit, MuseumSettings } from '../types/museum';
+import { MuseumExhibit, MuseumSettings, MuseumVisitStats } from '../types/museum';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
 const SETTINGS_DOC_PATH = 'settings/museum';
@@ -333,4 +335,108 @@ export async function seedDefaultCollectionToCloud(uid: string): Promise<void> {
   for (const exhibit of DEFAULT_EXHIBITS) {
     await saveExhibit(exhibit, uid, true);
   }
+}
+
+const STATS_COLLECTION = 'stats';
+
+export function getVietnamDateKey(): string {
+  try {
+    const parts = new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+    if (/^\d{4}-\d{2}-\d{2}$/.test(parts)) {
+      return `day_${parts}`;
+    }
+  } catch {
+    // Fallback below
+  }
+  const iso = new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+  return `day_${iso}`;
+}
+
+export async function recordVisitEvent(
+  eventType: 'visit' | 'paintings' | 'exhibits' | 'viewer360'
+): Promise<void> {
+  const sessionKey = `htv_museum_stat_${eventType}`;
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      if (sessionStorage.getItem(sessionKey) === '1') return;
+      sessionStorage.setItem(sessionKey, '1');
+    }
+  } catch {
+    // Continue even if sessionStorage is restricted in private mode
+  }
+
+  const delta = {
+    totalVisits: increment(eventType === 'visit' ? 1 : 0),
+    lobbyVisits: increment(eventType === 'visit' ? 1 : 0),
+    paintingsVisits: increment(eventType === 'paintings' ? 1 : 0),
+    exhibitsVisits: increment(eventType === 'exhibits' ? 1 : 0),
+    viewer360Opens: increment(eventType === 'viewer360' ? 1 : 0),
+    updatedAt: serverTimestamp(),
+  };
+
+  const dayKey = getVietnamDateKey();
+  try {
+    await Promise.all([
+      setDoc(doc(db, STATS_COLLECTION, 'overview'), delta, { merge: true }),
+      setDoc(doc(db, STATS_COLLECTION, dayKey), delta, { merge: true }),
+    ]);
+  } catch {
+    // Never interrupt visitor experience if analytics write fails offline
+  }
+}
+
+function mapVisitStatDoc(id: string, raw: Record<string, unknown>): MuseumVisitStats {
+  return {
+    id,
+    totalVisits: typeof raw.totalVisits === 'number' ? raw.totalVisits : 0,
+    lobbyVisits: typeof raw.lobbyVisits === 'number' ? raw.lobbyVisits : 0,
+    paintingsVisits: typeof raw.paintingsVisits === 'number' ? raw.paintingsVisits : 0,
+    exhibitsVisits: typeof raw.exhibitsVisits === 'number' ? raw.exhibitsVisits : 0,
+    viewer360Opens: typeof raw.viewer360Opens === 'number' ? raw.viewer360Opens : 0,
+  };
+}
+
+export function subscribeVisitStats(
+  onData: (overview: MuseumVisitStats, daily: MuseumVisitStats[]) => void,
+  onError?: (err: Error) => void
+) {
+  const q = query(collection(db, STATS_COLLECTION), orderBy('updatedAt', 'desc'), limit(20));
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      let overview: MuseumVisitStats = {
+        id: 'overview',
+        totalVisits: 0,
+        lobbyVisits: 0,
+        paintingsVisits: 0,
+        exhibitsVisits: 0,
+        viewer360Opens: 0,
+      };
+      const daily: MuseumVisitStats[] = [];
+
+      for (const docSnap of snapshot.docs) {
+        const mapped = mapVisitStatDoc(docSnap.id, docSnap.data());
+        if (docSnap.id === 'overview') {
+          overview = mapped;
+        } else if (docSnap.id.startsWith('day_')) {
+          daily.push(mapped);
+        }
+      }
+
+      daily.sort((a, b) => b.id.localeCompare(a.id));
+      onData(overview, daily.slice(0, 14));
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, STATS_COLLECTION);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
 }

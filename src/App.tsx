@@ -8,7 +8,7 @@ import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS } from './data/defaultMuseumD
 import { museumAudio } from './lib/ambientAudio';
 import { resolveDriveMediaUrl } from './lib/driveService';
 import { initAuth } from './lib/firebase';
-import { subscribeMuseumSettings, subscribePublicExhibits } from './lib/museumStore';
+import { recordVisitEvent, subscribeMuseumSettings, subscribePublicExhibits } from './lib/museumStore';
 import { MuseumExhibit, MuseumSettings } from './types/museum';
 
 const MuseumHall3D = lazy(() =>
@@ -57,6 +57,8 @@ function MuseumApp() {
       setExhibits(list);
       setExhibitsInCloud(fromCloud);
     });
+
+    void recordVisitEvent('visit');
 
     return () => {
       unsubAuth();
@@ -193,6 +195,7 @@ function MuseumApp() {
                 setSelectedExhibit(null);
                 setCurrentRoom('paintings');
                 setCorridorZ(1.8);
+                void recordVisitEvent('paintings');
               }}
               className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[180px] truncate ${
                 currentRoom === 'paintings' && !selectedExhibit ? 'text-amber-300 underline' : ''
@@ -206,6 +209,7 @@ function MuseumApp() {
                 setSelectedExhibit(null);
                 setCurrentRoom('exhibits');
                 setCorridorZ(1.8);
+                void recordVisitEvent('exhibits');
               }}
               className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[210px] truncate ${
                 currentRoom === 'exhibits' || selectedExhibit ? 'text-amber-300 underline' : ''
@@ -273,10 +277,14 @@ function MuseumApp() {
               onRoomChange={(nextRoom, nextZ) => {
                 setCurrentRoom(nextRoom);
                 if (typeof nextZ === 'number') setCorridorZ(nextZ);
+                if (nextRoom === 'paintings' || nextRoom === 'exhibits') {
+                  void recordVisitEvent(nextRoom);
+                }
               }}
               onSelectExhibit={(exhibit, savedZ) => {
                 setCorridorZ(savedZ);
                 setSelectedExhibit(exhibit);
+                void recordVisitEvent('viewer360');
               }}
             />
           </Suspense>

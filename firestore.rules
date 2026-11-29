@@ -314,6 +314,83 @@ service cloud.firestore {
       allow delete: if isValidId(exhibitId) && isAdmin();
     }
 
+    function isValidStatId(statId) {
+      return statId is string && (
+        statId == 'overview' ||
+        statId.matches('^day_[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+      );
+    }
+
+    function isValidStatsCreate(data) {
+      return data.keys().hasAll([
+        'totalVisits',
+        'lobbyVisits',
+        'paintingsVisits',
+        'exhibitsVisits',
+        'viewer360Opens',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'totalVisits',
+        'lobbyVisits',
+        'paintingsVisits',
+        'exhibitsVisits',
+        'viewer360Opens',
+        'updatedAt'
+      ]) &&
+      data.totalVisits is int && data.totalVisits >= 0 && data.totalVisits <= 1 &&
+      data.lobbyVisits is int && data.lobbyVisits >= 0 && data.lobbyVisits <= 1 &&
+      data.paintingsVisits is int && data.paintingsVisits >= 0 && data.paintingsVisits <= 1 &&
+      data.exhibitsVisits is int && data.exhibitsVisits >= 0 && data.exhibitsVisits <= 1 &&
+      data.viewer360Opens is int && data.viewer360Opens >= 0 && data.viewer360Opens <= 1 &&
+      data.updatedAt == request.time;
+    }
+
+    function isValidStatStep(nextVal, prevVal) {
+      return nextVal is int && nextVal >= prevVal && nextVal <= prevVal + 1;
+    }
+
+    function isValidStatsUpdate(nextData, prevData) {
+      return nextData.keys().hasAll([
+        'totalVisits',
+        'lobbyVisits',
+        'paintingsVisits',
+        'exhibitsVisits',
+        'viewer360Opens',
+        'updatedAt'
+      ]) &&
+      nextData.keys().hasOnly([
+        'totalVisits',
+        'lobbyVisits',
+        'paintingsVisits',
+        'exhibitsVisits',
+        'viewer360Opens',
+        'updatedAt'
+      ]) &&
+      nextData.diff(prevData).affectedKeys().hasOnly([
+        'totalVisits',
+        'lobbyVisits',
+        'paintingsVisits',
+        'exhibitsVisits',
+        'viewer360Opens',
+        'updatedAt'
+      ]) &&
+      isValidStatStep(nextData.totalVisits, prevData.get('totalVisits', 0)) &&
+      isValidStatStep(nextData.lobbyVisits, prevData.get('lobbyVisits', 0)) &&
+      isValidStatStep(nextData.paintingsVisits, prevData.get('paintingsVisits', 0)) &&
+      isValidStatStep(nextData.exhibitsVisits, prevData.get('exhibitsVisits', 0)) &&
+      isValidStatStep(nextData.viewer360Opens, prevData.get('viewer360Opens', 0)) &&
+      nextData.updatedAt == request.time;
+    }
+
+    match /stats/{statId} {
+      allow get: if isValidStatId(statId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidStatId(statId) && isValidStatsCreate(incoming());
+      allow update: if isValidStatId(statId) && isValidStatsUpdate(incoming(), existing());
+      allow delete: if false;
+    }
+
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isAdmin();
       allow list, create, update, delete: if false;

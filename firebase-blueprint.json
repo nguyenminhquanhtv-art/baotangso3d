@@ -142,6 +142,27 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["email", "role", "createdAt"]
+    },
+    "MuseumVisitStats": {
+      "title": "MuseumVisitStats",
+      "description": "Aggregated public visit counters for overall museum link visits, exhibition halls, and 360° viewer opens.",
+      "type": "object",
+      "properties": {
+        "totalVisits": { "type": "number" },
+        "lobbyVisits": { "type": "number" },
+        "paintingsVisits": { "type": "number" },
+        "exhibitsVisits": { "type": "number" },
+        "viewer360Opens": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "totalVisits",
+        "lobbyVisits",
+        "paintingsVisits",
+        "exhibitsVisits",
+        "viewer360Opens",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -156,6 +177,10 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminUser" },
       "description": "Administrator registry."
+    },
+    "/stats/{statId}": {
+      "schema": { "$ref": "#/entities/MuseumVisitStats" },
+      "description": "Overall (overview) and daily (day_YYYY-MM-DD) museum visit counters."
     }
   }
 }

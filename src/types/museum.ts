@@ -100,3 +100,12 @@ export interface DriveAssetFile {
   createdTime: string;
   webViewLink?: string;
 }
+
+export interface MuseumVisitStats {
+  id: string;
+  totalVisits: number;
+  lobbyVisits: number;
+  paintingsVisits: number;
+  exhibitsVisits: number;
+  viewer360Opens: number;
+}
