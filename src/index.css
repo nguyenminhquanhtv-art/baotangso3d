@@ -5,8 +5,8 @@
     --museum-primary: #c89d54;
     --museum-accent: #8b261d;
     --museum-bg: #12100e;
-    --font-serif: "Cormorant Garamond", Georgia, serif;
-    --font-sans: "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+    --font-serif: "Cormorant Garamond", "Times New Roman", "Noto Serif", serif;
+    --font-sans: "Plus Jakarta Sans", "Segoe UI", -apple-system, BlinkMacSystemFont, sans-serif;
     --font-mono: "JetBrains Mono", monospace;
   }
 

@@ -19,8 +19,8 @@ const SETTINGS_DOC_PATH = 'settings/museum';
 const EXHIBITS_COLLECTION = 'exhibits';
 
 function sanitizeString(val: unknown, maxLen: number, fallback = ''): string {
-  if (typeof val !== 'string') return fallback;
-  return val.slice(0, maxLen);
+  if (typeof val !== 'string') return fallback.normalize('NFC');
+  return val.normalize('NFC').slice(0, maxLen);
 }
 
 export function subscribeMuseumSettings(

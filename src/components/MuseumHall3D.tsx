@@ -263,193 +263,253 @@ function createWarmGlowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createGoldPlaqueTexture(title: string, subtitle: string): THREE.CanvasTexture {
+const MUSEUM_SERIF_FONT = '"Cormorant Garamond", "Times New Roman", "Noto Serif", serif';
+const MUSEUM_SANS_FONT = '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+
+function createGoldPlaqueTexture(
+  title: string,
+  subtitle: string,
+  redrawTasks?: Array<() => void>
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
-  const bg = ctx.createLinearGradient(0, 0, 1024, 512);
-  bg.addColorStop(0, '#9e6f20');
-  bg.addColorStop(0.24, '#f0ce7c');
-  bg.addColorStop(0.5, '#fff0b8');
-  bg.addColorStop(0.76, '#d9a94b');
-  bg.addColorStop(1, '#8c5f18');
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 1024, 512);
+  const draw = () => {
+    const bg = ctx.createLinearGradient(0, 0, 1024, 512);
+    bg.addColorStop(0, '#9e6f20');
+    bg.addColorStop(0.24, '#f0ce7c');
+    bg.addColorStop(0.5, '#fff0b8');
+    bg.addColorStop(0.76, '#d9a94b');
+    bg.addColorStop(1, '#8c5f18');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1024, 512);
 
-  // Subtle brushed-gold sheen lines
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
-  for (let y = 0; y < 512; y += 3) {
-    ctx.fillRect(0, y, 1024, 1);
-  }
+    // Subtle brushed-gold sheen lines
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.06)';
+    for (let y = 0; y < 512; y += 3) {
+      ctx.fillRect(0, y, 1024, 1);
+    }
 
-  // Deep embossed classical inner frame
-  ctx.strokeStyle = '#331d04';
-  ctx.lineWidth = 12;
-  ctx.strokeRect(22, 22, 980, 468);
-  ctx.strokeStyle = '#68410c';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(42, 42, 940, 428);
+    // Deep embossed classical inner frame
+    ctx.strokeStyle = '#331d04';
+    ctx.lineWidth = 12;
+    ctx.strokeRect(22, 22, 980, 468);
+    ctx.strokeStyle = '#68410c';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(42, 42, 940, 428);
 
-  const corners = [
-    [62, 62],
-    [962, 62],
-    [62, 450],
-    [962, 450],
-  ];
-  for (const [cx, cy] of corners) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, 11, 0, Math.PI * 2);
-    ctx.fillStyle = '#331d04';
-    ctx.fill();
-    ctx.beginPath();
-    ctx.arc(cx, cy, 5, 0, Math.PI * 2);
-    ctx.fillStyle = '#fff0b8';
-    ctx.fill();
-  }
+    const corners = [
+      [62, 62],
+      [962, 62],
+      [62, 450],
+      [962, 450],
+    ];
+    for (const [cx, cy] of corners) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+      ctx.fillStyle = '#331d04';
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(cx, cy, 5, 0, Math.PI * 2);
+      ctx.fillStyle = '#fff0b8';
+      ctx.fill();
+    }
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#4e2d06';
-  ctx.font = '600 22px Georgia, "Times New Roman", serif';
-  ctx.fillText('KHÔNG GIAN DI SẢN TRỰC TUYẾN', 512, 102);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#4e2d06';
+    ctx.font = `600 24px ${MUSEUM_SERIF_FONT}`;
+    ctx.fillText('KHÔNG GIAN DI SẢN TRỰC TUYẾN'.normalize('NFC'), 512, 102);
 
-  const displayTitle = (title || 'BẢO TÀNG SỐ HTV').trim();
-  ctx.font = 'bold 68px Georgia, "Times New Roman", serif';
-  let titleLines = wrapCanvasText(ctx, displayTitle, 860);
-  if (titleLines.length > 2) {
-    ctx.font = 'bold 48px Georgia, "Times New Roman", serif';
-    titleLines = wrapCanvasText(ctx, displayTitle, 860).slice(0, 2);
-  }
-  const titleStartY = titleLines.length > 1 ? 210 : 238;
-  titleLines.forEach((ln, idx) => {
-    const y = titleStartY + idx * 70;
-    ctx.fillStyle = 'rgba(255, 250, 222, 0.72)';
-    ctx.fillText(ln, 512, y + 2);
-    ctx.fillStyle = '#241202';
-    ctx.fillText(ln, 512, y);
-  });
+    const displayTitle = (title || 'BẢO TÀNG SỐ HTV').normalize('NFC').trim();
+    ctx.font = `bold 68px ${MUSEUM_SERIF_FONT}`;
+    let titleLines = wrapCanvasText(ctx, displayTitle, 860);
+    if (titleLines.length > 2) {
+      ctx.font = `bold 48px ${MUSEUM_SERIF_FONT}`;
+      titleLines = wrapCanvasText(ctx, displayTitle, 860).slice(0, 2);
+    }
+    const titleStartY = titleLines.length > 1 ? 210 : 238;
+    titleLines.forEach((ln, idx) => {
+      const y = titleStartY + idx * 70;
+      ctx.fillStyle = 'rgba(255, 250, 222, 0.72)';
+      ctx.fillText(ln, 512, y + 2);
+      ctx.fillStyle = '#241202';
+      ctx.fillText(ln, 512, y);
+    });
 
-  ctx.fillStyle = '#5a3609';
-  ctx.fillRect(260, 340, 504, 3);
+    ctx.fillStyle = '#5a3609';
+    ctx.fillRect(260, 340, 504, 3);
 
-  const sub = (subtitle || 'Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh').trim();
-  ctx.font = '500 26px Georgia, "Times New Roman", serif';
-  const subLines = wrapCanvasText(ctx, sub, 840).slice(0, 2);
-  subLines.forEach((ln, idx) => {
-    ctx.fillStyle = '#382005';
-    ctx.fillText(ln, 512, 392 + idx * 34);
-  });
+    const sub = (subtitle || 'Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh')
+      .normalize('NFC')
+      .trim();
+    ctx.font = `600 26px ${MUSEUM_SERIF_FONT}`;
+    const subLines = wrapCanvasText(ctx, sub, 840).slice(0, 2);
+    subLines.forEach((ln, idx) => {
+      ctx.fillStyle = '#382005';
+      ctx.fillText(ln, 512, 392 + idx * 34);
+    });
+  };
 
+  draw();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  if (redrawTasks) {
+    redrawTasks.push(() => {
+      draw();
+      tex.needsUpdate = true;
+    });
+  }
   return tex;
 }
 
-function createDoorSignTexture(label: string, kicker: string): THREE.CanvasTexture {
+function createDoorSignTexture(
+  label: string,
+  kicker: string,
+  redrawTasks?: Array<() => void>
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 768;
   canvas.height = 224;
   const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createLinearGradient(0, 0, 768, 224);
-  grad.addColorStop(0, '#1a120c');
-  grad.addColorStop(0.5, '#332317');
-  grad.addColorStop(1, '#1a120c');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 768, 224);
+  const draw = () => {
+    const grad = ctx.createLinearGradient(0, 0, 768, 224);
+    grad.addColorStop(0, '#1a120c');
+    grad.addColorStop(0.5, '#332317');
+    grad.addColorStop(1, '#1a120c');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 768, 224);
 
-  ctx.strokeStyle = '#e1b55c';
-  ctx.lineWidth = 8;
-  ctx.strokeRect(10, 10, 748, 204);
-  ctx.strokeStyle = 'rgba(248, 224, 160, 0.55)';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(22, 22, 724, 180);
+    ctx.strokeStyle = '#e1b55c';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(10, 10, 748, 204);
+    ctx.strokeStyle = 'rgba(248, 224, 160, 0.55)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(22, 22, 724, 180);
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#e5b961';
-  ctx.font = '600 20px Georgia, "Times New Roman", serif';
-  ctx.fillText(kicker, 384, 56);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#e5b961';
+    ctx.font = `600 22px ${MUSEUM_SERIF_FONT}`;
+    ctx.fillText((kicker || '').normalize('NFC'), 384, 56);
 
-  ctx.fillStyle = '#fff4d6';
-  ctx.font = 'bold 34px Georgia, "Times New Roman", serif';
-  const lines = wrapCanvasText(ctx, label, 670).slice(0, 2);
-  const startY = lines.length > 1 ? 114 : 132;
-  lines.forEach((ln, idx) => {
-    ctx.fillText(ln, 384, startY + idx * 40);
-  });
+    ctx.fillStyle = '#fff4d6';
+    ctx.font = `bold 36px ${MUSEUM_SERIF_FONT}`;
+    const lines = wrapCanvasText(ctx, (label || '').normalize('NFC'), 670).slice(0, 2);
+    const startY = lines.length > 1 ? 114 : 132;
+    lines.forEach((ln, idx) => {
+      ctx.fillText(ln, 384, startY + idx * 42);
+    });
+  };
 
+  draw();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  if (redrawTasks) {
+    redrawTasks.push(() => {
+      draw();
+      tex.needsUpdate = true;
+    });
+  }
   return tex;
 }
 
-function createItemPlaqueTexture(title: string, subtitle: string): THREE.CanvasTexture {
+function createItemPlaqueTexture(
+  title: string,
+  subtitle: string,
+  redrawTasks?: Array<() => void>
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 640;
   canvas.height = 160;
   const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createLinearGradient(0, 0, 640, 160);
-  grad.addColorStop(0, '#966c26');
-  grad.addColorStop(0.5, '#f0cc7a');
-  grad.addColorStop(1, '#966c26');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 640, 160);
+  const draw = () => {
+    const grad = ctx.createLinearGradient(0, 0, 640, 160);
+    grad.addColorStop(0, '#966c26');
+    grad.addColorStop(0.5, '#f0cc7a');
+    grad.addColorStop(1, '#966c26');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 640, 160);
 
-  ctx.fillStyle = '#1b130c';
-  ctx.fillRect(10, 10, 620, 140);
+    ctx.fillStyle = '#1b130c';
+    ctx.fillRect(10, 10, 620, 140);
 
-  ctx.strokeStyle = '#e1b55c';
-  ctx.lineWidth = 2;
-  ctx.strokeRect(18, 18, 604, 124);
+    ctx.strokeStyle = '#e1b55c';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(18, 18, 604, 124);
 
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = '#faebc2';
-  ctx.font = 'bold 28px Georgia, "Times New Roman", serif';
-  const lines = wrapCanvasText(ctx, title || 'Hiện vật trưng bày', 570).slice(0, 2);
-  const y0 = lines.length > 1 ? 56 : 66;
-  lines.forEach((ln, idx) => ctx.fillText(ln, 320, y0 + idx * 32));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#faebc2';
+    ctx.font = `bold 30px ${MUSEUM_SERIF_FONT}`;
+    const safeTitle = (title || 'Hiện vật trưng bày').normalize('NFC');
+    const lines = wrapCanvasText(ctx, safeTitle, 570).slice(0, 2);
+    const y0 = lines.length > 1 ? 56 : 66;
+    lines.forEach((ln, idx) => ctx.fillText(ln, 320, y0 + idx * 32));
 
-  if (subtitle) {
-    ctx.fillStyle = '#e0b35a';
-    ctx.font = '500 20px sans-serif';
-    ctx.fillText(subtitle.slice(0, 48), 320, 124);
-  }
+    if (subtitle) {
+      ctx.fillStyle = '#e0b35a';
+      ctx.font = `500 19px ${MUSEUM_SANS_FONT}`;
+      ctx.fillText(subtitle.normalize('NFC').slice(0, 48), 320, 124);
+    }
+  };
 
+  draw();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  if (redrawTasks) {
+    redrawTasks.push(() => {
+      draw();
+      tex.needsUpdate = true;
+    });
+  }
   return tex;
 }
 
-function createArtworkPlaceholderTexture(title: string): THREE.CanvasTexture {
+function createArtworkPlaceholderTexture(
+  title: string,
+  redrawTasks?: Array<() => void>
+): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 384;
   const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createLinearGradient(0, 0, 512, 384);
-  grad.addColorStop(0, '#32251c');
-  grad.addColorStop(1, '#18110c');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 384);
+  const draw = () => {
+    const grad = ctx.createLinearGradient(0, 0, 512, 384);
+    grad.addColorStop(0, '#32251c');
+    grad.addColorStop(1, '#18110c');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 384);
 
-  ctx.strokeStyle = 'rgba(225, 181, 92, 0.5)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(24, 24, 464, 336);
+    ctx.strokeStyle = 'rgba(225, 181, 92, 0.5)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(24, 24, 464, 336);
 
-  ctx.fillStyle = '#f0cc7a';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.font = 'italic 24px Georgia, serif';
-  const lines = wrapCanvasText(ctx, title || 'Tư liệu Bảo tàng HTV', 400).slice(0, 3);
-  lines.forEach((ln, idx) => ctx.fillText(ln, 256, 175 + idx * 34));
+    ctx.fillStyle = '#f0cc7a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `italic 26px ${MUSEUM_SERIF_FONT}`;
+    const lines = wrapCanvasText(ctx, (title || 'Tư liệu Bảo tàng HTV').normalize('NFC'), 400).slice(
+      0,
+      3
+    );
+    lines.forEach((ln, idx) => ctx.fillText(ln, 256, 175 + idx * 34));
+  };
 
+  draw();
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  if (redrawTasks) {
+    redrawTasks.push(() => {
+      draw();
+      tex.needsUpdate = true;
+    });
+  }
   return tex;
 }
 
@@ -500,6 +560,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let disposed = false;
     const isSoftwareGl = detectSoftwareWebGL();
     const disposables: Array<{ dispose: () => void }> = [];
+    const canvasRedrawTasks: Array<() => void> = [];
     const registerDisposable = <T extends { dispose: () => void }>(d: T): T => {
       disposables.push(d);
       return d;
@@ -1091,7 +1152,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       // High-res engraved gold plate face
       const plaqueTex = registerDisposable(
-        createGoldPlaqueTexture(settings.lobbyPlaqueTitle, settings.lobbyPlaqueSubtitle)
+        createGoldPlaqueTexture(
+          settings.lobbyPlaqueTitle,
+          settings.lobbyPlaqueSubtitle,
+          canvasRedrawTasks
+        )
       );
       plaqueTex.anisotropy = maxAniso;
       const plaqueFaceMat = registerDisposable(
@@ -1208,7 +1273,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         portal.add(fanlight);
 
         // Ornate gilded signboard suspended cleanly over the arch
-        const signTex = registerDisposable(createDoorSignTexture(opts.title, opts.kicker));
+        const signTex = registerDisposable(
+          createDoorSignTexture(opts.title, opts.kicker, canvasRedrawTasks)
+        );
         signTex.anisotropy = maxAniso;
         const signFrame = new THREE.Mesh(
           registerDisposable(new THREE.BoxGeometry(3.85, 1.12, 0.18)),
@@ -1525,7 +1592,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const farSignTex = registerDisposable(
         createDoorSignTexture(
           isPaintingsRoom ? settings.leftHallTitle : settings.rightHallTitle,
-          settings.lobbyPlaqueTitle
+          settings.lobbyPlaqueTitle,
+          canvasRedrawTasks
         )
       );
       farSignTex.anisotropy = maxAniso;
@@ -1566,7 +1634,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       scene.add(backDoorTrim);
 
       const backDoorSignTex = registerDisposable(
-        createDoorSignTexture('Quay lại Đại sảnh', 'CỬA RA ĐẠI SẢNH CHÍNH')
+        createDoorSignTexture(
+          'Quay lại Đại sảnh',
+          'CỬA RA ĐẠI SẢNH CHÍNH',
+          canvasRedrawTasks
+        )
       );
       const backDoorSign = new THREE.Mesh(
         registerDisposable(new THREE.PlaneGeometry(2.6, 0.76)),
@@ -1634,7 +1706,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         );
         frameGroup.add(innerMat);
 
-        const placeholderTex = registerDisposable(createArtworkPlaceholderTexture(opts.title));
+        const placeholderTex = registerDisposable(
+          createArtworkPlaceholderTexture(opts.title, canvasRedrawTasks)
+        );
         const artMat = registerDisposable(
           new THREE.MeshStandardMaterial({
             map: placeholderTex,
@@ -1688,7 +1762,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         frameGroup.add(lightStrip);
 
         // Engraved museum plaque beneath frame
-        const plaqueTex = registerDisposable(createItemPlaqueTexture(opts.title, opts.subtitle));
+        const plaqueTex = registerDisposable(
+          createItemPlaqueTexture(opts.title, opts.subtitle, canvasRedrawTasks)
+        );
         plaqueTex.anisotropy = maxAniso;
         const plaqueMesh = new THREE.Mesh(
           registerDisposable(new THREE.PlaneGeometry(1.52, 0.38)),
@@ -2082,6 +2158,19 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     window.addEventListener('resize', onResize);
 
     requestRender();
+
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void Promise.all([
+        document.fonts.load('700 68px "Cormorant Garamond"').catch(() => []),
+        document.fonts.load('600 26px "Cormorant Garamond"').catch(() => []),
+        document.fonts.load('500 19px "Plus Jakarta Sans"').catch(() => []),
+        document.fonts.ready,
+      ]).then(() => {
+        if (disposed) return;
+        canvasRedrawTasks.forEach((fn) => fn());
+        requestRender();
+      });
+    }
 
     return () => {
       disposed = true;

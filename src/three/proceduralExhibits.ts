@@ -73,10 +73,10 @@ function createBrassPlaqueTexture(text: string): THREE.CanvasTexture {
   ctx.lineWidth = 8;
   ctx.strokeRect(10, 10, 492, 140);
   ctx.fillStyle = '#1b1409';
-  ctx.font = 'bold 34px Georgia, serif';
+  ctx.font = 'bold 34px "Cormorant Garamond", "Times New Roman", "Noto Serif", serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 256, 80);
+  ctx.fillText((text || '').normalize('NFC'), 256, 80);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;

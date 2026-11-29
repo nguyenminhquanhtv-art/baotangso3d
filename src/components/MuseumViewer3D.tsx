@@ -419,12 +419,11 @@ function createMarbleTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createPlaqueCanvasTexture(title: string, code: string): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 640;
-  canvas.height = 192;
-  const ctx = canvas.getContext('2d')!;
-
+function drawPlaqueCanvas(
+  ctx: CanvasRenderingContext2D,
+  title: string,
+  code: string
+) {
   const grad = ctx.createLinearGradient(0, 0, 640, 192);
   grad.addColorStop(0, '#c89d54');
   grad.addColorStop(0.5, '#e2bd78');
@@ -436,19 +435,39 @@ function createPlaqueCanvasTexture(title: string, code: string): THREE.CanvasTex
   ctx.lineWidth = 8;
   ctx.strokeRect(12, 12, 616, 168);
 
+  const safeTitle = (title || '').normalize('NFC');
+  const safeCode = (code || '').normalize('NFC');
+
   ctx.fillStyle = '#1b1206';
-  ctx.font = 'bold 34px Georgia, serif';
+  ctx.font = 'bold 34px "Cormorant Garamond", "Times New Roman", "Noto Serif", serif';
   ctx.textAlign = 'center';
-  const truncated = title.length > 34 ? `${title.slice(0, 32)}…` : title;
+  const truncated = safeTitle.length > 34 ? `${safeTitle.slice(0, 32)}…` : safeTitle;
   ctx.fillText(truncated, 320, 82);
 
-  ctx.font = '600 22px monospace';
+  ctx.font = '600 22px "JetBrains Mono", monospace';
   ctx.fillStyle = '#3c290c';
-  ctx.fillText(code, 320, 134);
+  ctx.fillText(safeCode, 320, 134);
+}
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+function createPlaqueCanvasTexture(
+  title: string,
+  code: string
+): { texture: THREE.CanvasTexture; redraw: () => void } {
+  const canvas = document.createElement('canvas');
+  canvas.width = 640;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d')!;
+  drawPlaqueCanvas(ctx, title, code);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return {
+    texture,
+    redraw: () => {
+      drawPlaqueCanvas(ctx, title, code);
+      texture.needsUpdate = true;
+    },
+  };
 }
 
 function createFloorTileTexture(): THREE.CanvasTexture {
@@ -783,14 +802,27 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     roomGroup.add(pedestalTop);
 
     // Engraved brass plaque on front of pedestal
+    const plaqueData = createPlaqueCanvasTexture(exhibit.title, exhibit.accessionCode);
     const plaqueMat = new THREE.MeshStandardMaterial({
-      map: createPlaqueCanvasTexture(exhibit.title, exhibit.accessionCode),
+      map: plaqueData.texture,
       metalness: 0.78,
       roughness: 0.25,
     });
     const frontPlaque = new THREE.Mesh(new THREE.PlaneGeometry(0.86, 0.26), plaqueMat);
     frontPlaque.position.set(0, 0.54, 0.96);
     roomGroup.add(frontPlaque);
+
+    if (typeof document !== 'undefined' && document.fonts?.ready) {
+      void Promise.all([
+        document.fonts.load('700 34px "Cormorant Garamond"').catch(() => []),
+        document.fonts.ready,
+      ]).then(() => {
+        if (!disposed) {
+          plaqueData.redraw();
+          requestRender();
+        }
+      });
+    }
 
     // Contact shadow plane on top of pedestal (offset +0.015 so zero z-fighting)
     const contactShadow = new THREE.Mesh(
