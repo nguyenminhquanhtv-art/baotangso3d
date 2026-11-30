@@ -482,7 +482,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     if (!isVideo) {
       setStatusMessage({
         type: 'err',
-        text: 'Vui lòng chọn tệp video định dạng .mp4 hoặc .webm quay vòng xoay 360°.',
+        text: 'Vui lòng chọn tệp video định dạng .mp4 hoặc .webm.',
       });
       return;
     }
@@ -516,13 +516,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       );
       setStatusMessage({
         type: 'ok',
-        text: `Đã tải video xoay 360° ${uploaded.name} (${formatBytes(uploaded.size)}) lên Google Drive!`,
+        text: `Đã tải video thiết bị ${uploaded.name} (${formatBytes(uploaded.size)}) lên Google Drive!`,
       });
       await refreshDriveStatus(ready.token, ready.folderId);
     } catch (err) {
       setStatusMessage({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Tải video xoay 360° thất bại.',
+        text: err instanceof Error ? err.message : 'Tải video thiết bị thất bại.',
       });
     } finally {
       setUploadPercent(null);
@@ -1269,7 +1269,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               : item.glbUrl
                               ? 'GLB: Liên kết ngoài'
                               : item.turntableVideoUrl
-                              ? `Video 360°: ${item.turntableFileName || 'Giả lập 3D MP4'}`
+                              ? `Video MP4: ${item.turntableFileName || 'Video thiết bị'}`
                               : `Mô hình 3D mẫu (${item.proceduralModelKey})`}
                           </p>
 
@@ -1528,44 +1528,44 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           <option value="camera">Máy quay Studio Cổ điển</option>
                           <option value="microphone">Micro Ribbon Phát thanh</option>
                           <option value="recorder">Đầu Ghi Băng Từ</option>
-                          <option value="none">Chỉ dùng file .GLB / Video 360° tải lên</option>
+                          <option value="none">Chỉ dùng file .GLB / Video tải lên</option>
                         </select>
                       </div>
                     </div>
                   </div>
 
-                  {/* 360° Turntable MP4 Video (Free Tripo3D screen-recording fallback) */}
-                  <div className="rounded-xl border border-emerald-500/25 bg-black/30 p-5 space-y-3.5">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
-                      <div>
-                        <h4 className="text-sm font-semibold text-emerald-200">
-                          Video xoay 360° giả lập 3D (Quay từ Tripo3D .MP4 — không cần tốn phí xuất .GLB)
-                        </h4>
-                        <p className="mt-0.5 text-xs text-stone-400">
-                          Quay màn hình 1 vòng xoay 360° trên studio.tripo3d.ai (khoảng 6–12 giây) rồi tải file .MP4 lên đây. Khi khách kéo chuột trái/phải, web tự tách khung hình để xoay mượt 360° như 3D thật.
-                        </p>
+                  {/* Exhibit Video Upload (only when no .GLB file is provided) */}
+                  {!editingExhibit.glbUrl.trim() ? (
+                    <div className="rounded-xl border border-emerald-500/25 bg-black/30 p-5 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-3">
+                        <div>
+                          <h4 className="text-sm font-semibold text-emerald-200">
+                            Video thiết bị (.MP4 — dùng khi không có file .GLB)
+                          </h4>
+                          <p className="mt-0.5 text-xs text-stone-400">
+                            Nếu thiết bị chưa có mô hình 3D .GLB, bạn có thể tải file video (.mp4 / .webm) lên để hiển thị thay thế khi khách bấm xem thiết bị.
+                          </p>
+                        </div>
+                        <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-950/60 px-4 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-900/70 whitespace-nowrap">
+                          <Upload className="h-4 w-4" />
+                          <span>Tải Video (.MP4)</span>
+                          <input
+                            type="file"
+                            accept="video/mp4,video/webm,video/*"
+                            className="hidden"
+                            onChange={(e) => {
+                              const f = e.target.files?.[0];
+                              e.target.value = '';
+                              if (f) void handleUploadTurntableVideoToDrive(f);
+                            }}
+                          />
+                        </label>
                       </div>
-                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-950/60 px-4 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-900/70 whitespace-nowrap">
-                        <Upload className="h-4 w-4" />
-                        <span>Tải Video 360° (.MP4)</span>
-                        <input
-                          type="file"
-                          accept="video/mp4,video/webm,video/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            e.target.value = '';
-                            if (f) void handleUploadTurntableVideoToDrive(f);
-                          }}
-                        />
-                      </label>
-                    </div>
 
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                       <div>
                         <div className="flex items-center justify-between">
                           <label className="block text-xs text-stone-400">
-                            Đường dẫn Video xoay 360° (.mp4)
+                            Đường dẫn / Link Google Drive Video (.mp4)
                           </label>
                           {editingExhibit.turntableVideoUrl && (
                             <button
@@ -1581,7 +1581,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               }
                               className="text-[11px] text-red-300 hover:text-red-200"
                             >
-                              Xóa video 360°
+                              Xóa video
                             </button>
                           )}
                         </div>
@@ -1595,55 +1595,33 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               turntableVideoUrl: e.target.value,
                             })
                           }
-                          placeholder="Tải file .mp4 bằng nút bên trên hoặc dán link Google Drive (dùng khi chưa có .GLB)"
+                          placeholder="Tự động điền sau khi tải video lên hoặc dán link Google Drive"
                           className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 font-tabular text-xs text-white outline-none focus:border-emerald-500"
                         />
                       </div>
-
-                      <div>
-                        <label className="block text-xs text-stone-400">
-                          Cắt viền xung quanh (loại bỏ thanh công cụ Tripo3D nếu lỡ dính vào video)
-                        </label>
-                        <select
-                          value={String(editingExhibit.turntableCropMargin || 0)}
-                          onChange={(e) =>
-                            setEditingExhibit({
-                              ...editingExhibit,
-                              turntableCropMargin: parseFloat(e.target.value) || 0,
-                            })
-                          }
-                          className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
-                        >
-                          <option value="0">Không cắt viền (0% — video đã crop sẵn gọn)</option>
-                          <option value="0.08">Cắt nhẹ 4 cạnh (8%)</option>
-                          <option value="0.14">Cắt vừa bỏ thanh nút Tripo3D (14%)</option>
-                          <option value="0.2">Cắt sâu vào giữa vật thể (20%)</option>
-                        </select>
-                      </div>
                     </div>
-
-                    <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-stone-800 bg-black/40 p-3 text-xs text-stone-200 hover:border-emerald-500/40">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(editingExhibit.turntableChromaRemove)}
-                        onChange={(e) =>
+                  ) : (
+                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-black/25 px-4 py-3 text-xs text-stone-400">
+                      <span>
+                        Thiết bị đang sử dụng mô hình <strong className="text-amber-200">.GLB</strong>. Nếu muốn dùng Video thay thế, hãy xóa đường dẫn .GLB ở trên.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
                           setEditingExhibit({
                             ...editingExhibit,
-                            turntableChromaRemove: e.target.checked,
+                            glbUrl: '',
+                            glbDriveId: '',
+                            glbFileName: '',
+                            glbFileSize: 0,
                           })
                         }
-                        className="h-4 w-4 accent-emerald-500"
-                      />
-                      <span>
-                        <strong className="text-emerald-200">
-                          Tự động tách nền đồng màu (hòa vật thể vào nền tối bảo tàng)
-                        </strong>
-                        <span className="block text-[11px] text-stone-400">
-                          Bật tùy chọn này nếu bạn quay Tripo3D trên nền trơn (xám tối hoặc đen) để làm nổi bật hiện vật không bị viền khung video.
-                        </span>
-                      </span>
-                    </label>
-                  </div>
+                        className="rounded-lg border border-stone-700 bg-stone-900 px-3 py-1 text-[11px] font-medium text-stone-200 hover:bg-stone-800 whitespace-nowrap"
+                      >
+                        Xóa .GLB để thêm Video
+                      </button>
+                    </div>
+                  )}
 
                   {/* 3D Vitrine, Spotlights & Velvet Stanchions */}
                   <div className="rounded-xl border border-amber-500/25 bg-black/30 p-5 space-y-3">

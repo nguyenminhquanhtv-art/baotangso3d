@@ -32,7 +32,6 @@ import {
   MuseumSettings,
   TextStyleConfig,
 } from '../types/museum';
-import { TurntableVideoStage } from './TurntableVideoStage';
 
 interface MuseumViewer3DProps {
   exhibit: MuseumExhibit;
@@ -549,11 +548,12 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       : lightingSettings.lightingPreset;
 
   const hasGlbModel = Boolean(exhibit.glbUrl && exhibit.glbUrl.trim().length > 0);
-  const hasTurntableVideo =
+  const hasExhibitVideo =
     !hasGlbModel && Boolean(exhibit.turntableVideoUrl && exhibit.turntableVideoUrl.trim().length > 0);
 
   const [autoRotate, setAutoRotate] = useState(true);
-  const [turntableZoom, setTurntableZoom] = useState(1);
+  const [videoZoom, setVideoZoom] = useState(1);
+  const [videoError, setVideoError] = useState<string | null>(null);
   const [activePreset, setActivePreset] = useState<ExhibitLightingPreset>(configuredPreset);
   const [usePresetDefaults, setUsePresetDefaults] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
@@ -579,7 +579,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   useEffect(() => {
     setActivePreset(configuredPreset);
     setUsePresetDefaults(false);
-    setTurntableZoom(1);
+    setVideoZoom(1);
+    setVideoError(null);
   }, [configuredPreset, exhibit.id]);
 
   const paintingsToDisplay =
@@ -590,7 +591,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       : DEFAULT_PAINTINGS;
 
   useEffect(() => {
-    if (hasTurntableVideo) return;
+    if (hasExhibitVideo) return;
     const container = mountRef.current;
     if (!container) return;
 
@@ -1540,7 +1541,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [exhibit, paintingsToDisplay, hasTurntableVideo]);
+  }, [exhibit, paintingsToDisplay, hasExhibitVideo]);
 
   // Trigger render loop again when autoRotate is toggled back on
   useEffect(() => {
@@ -1571,20 +1572,38 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#110e0c] text-stone-100 select-none">
-      {/* Isolated WebGL Mount Container or 360° Turntable Video Stage */}
-      {hasTurntableVideo ? (
-        <TurntableVideoStage
-          videoUrl={exhibit.turntableVideoUrl!}
-          chromaRemove={Boolean(exhibit.turntableChromaRemove)}
-          cropMargin={exhibit.turntableCropMargin || 0}
-          autoRotate={autoRotate}
-          zoomLevel={turntableZoom}
-          onZoomChange={setTurntableZoom}
-          activePreset={activePreset}
-          lightingSettings={lightingSettings}
-          usePresetDefaults={usePresetDefaults}
-          title={exhibit.title}
-        />
+      {/* Isolated WebGL Mount Container or Fallback Exhibit Video */}
+      {hasExhibitVideo ? (
+        <div className="flex h-full w-full flex-col items-center justify-center bg-[radial-gradient(circle_at_center,_#241c15_0%,_#110e0c_72%)] px-4 pb-24 pt-20">
+          <div className="relative flex max-h-[72vh] w-full max-w-4xl items-center justify-center overflow-hidden rounded-2xl border border-amber-500/35 bg-black shadow-[0_25px_70px_rgba(0,0,0,0.85)]">
+            <video
+              key={exhibit.turntableVideoUrl}
+              src={resolveDriveMediaUrl(exhibit.turntableVideoUrl!, 'video')}
+              poster={exhibit.thumbnailUrl ? resolveDriveMediaUrl(exhibit.thumbnailUrl, 'image') : undefined}
+              controls
+              autoPlay
+              loop
+              muted
+              playsInline
+              onError={() =>
+                setVideoError(
+                  'Không thể phát video thiết bị. Vui lòng kiểm tra quyền chia sẻ Google Drive hoặc định dạng .MP4.'
+                )
+              }
+              className="max-h-[70vh] w-full object-contain transition-transform duration-300"
+              style={{ transform: `scale(${videoZoom})` }}
+            />
+          </div>
+          {videoError ? (
+            <p className="mt-3 rounded-lg border border-red-500/40 bg-red-950/80 px-4 py-1.5 text-xs text-red-100">
+              {videoError}
+            </p>
+          ) : (
+            <p className="mt-3 text-xs text-stone-400">
+              Video tư liệu thiết bị (hiển thị thay thế khi chưa có mô hình .GLB)
+            </p>
+          )}
+        </div>
       ) : (
         <div ref={mountRef} className="h-full w-full" />
       )}
@@ -1628,8 +1647,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
         {/* Painting Interaction Hint */}
         <div className="hidden md:block rounded-xl border border-amber-500/20 bg-[#171310]/85 px-4 py-2 text-xs text-stone-300">
-          {hasTurntableVideo
-            ? 'Kéo chuột trái/phải để xoay mô hình 360° · Cuộn chuột để phóng to / thu nhỏ'
+          {hasExhibitVideo
+            ? 'Video giới thiệu thiết bị · Bấm Toàn cảnh / Cận cảnh hoặc mở Hồ sơ hiện vật bên dưới'
             : 'Kéo chuột để xoay 360° · Cuộn để phóng to · Bấm vào tranh treo tường để xem chi tiết'}
         </div>
       </div>
@@ -1852,24 +1871,26 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
         {!dockCollapsed && (
           <div className="flex max-w-[94vw] flex-wrap items-center justify-center gap-2 rounded-xl border border-amber-500/25 bg-[#171310]/95 px-3 py-2 shadow-2xl">
-            <button
-              type="button"
-              onClick={() => setAutoRotate((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                autoRotate
-                  ? 'bg-amber-600/25 text-amber-200 border border-amber-500/40'
-                  : 'bg-stone-900 text-stone-300 border border-stone-800 hover:text-white'
-              }`}
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-              <span>{autoRotate ? 'Đang tự xoay' : 'Tự xoay 360°'}</span>
-            </button>
+            {!hasExhibitVideo && (
+              <button
+                type="button"
+                onClick={() => setAutoRotate((v) => !v)}
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  autoRotate
+                    ? 'bg-amber-600/25 text-amber-200 border border-amber-500/40'
+                    : 'bg-stone-900 text-stone-300 border border-stone-800 hover:text-white'
+                }`}
+              >
+                <RotateCw className="h-3.5 w-3.5" />
+                <span>{autoRotate ? 'Đang tự xoay' : 'Tự xoay 360°'}</span>
+              </button>
+            )}
 
             <button
               type="button"
               onClick={() => {
-                if (hasTurntableVideo) {
-                  setTurntableZoom(1);
+                if (hasExhibitVideo) {
+                  setVideoZoom(1);
                 } else {
                   sceneActionsRef.current?.focusCenter('overview');
                 }
@@ -1883,8 +1904,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
             <button
               type="button"
               onClick={() => {
-                if (hasTurntableVideo) {
-                  setTurntableZoom((z) => (z > 1.25 ? 1 : 1.45));
+                if (hasExhibitVideo) {
+                  setVideoZoom((z) => (z > 1.2 ? 1 : 1.35));
                 } else {
                   sceneActionsRef.current?.focusCenter('closeup');
                 }
@@ -1894,25 +1915,27 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
               Cận cảnh
             </button>
 
-            {!hasTurntableVideo && (
-              <button
-                type="button"
-                onClick={() => sceneActionsRef.current?.focusCenter('gallery')}
-                className="rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
-              >
-                Phòng tranh
-              </button>
-            )}
+            {!hasExhibitVideo && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => sceneActionsRef.current?.focusCenter('gallery')}
+                  className="rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
+                >
+                  Phòng tranh
+                </button>
 
-            <button
-              type="button"
-              onClick={handleCycleLightingPreset}
-              title="Nhấn để đổi kiểu đánh đèn trưng bày 3D"
-              className="flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
-            >
-              <Sun className="h-3.5 w-3.5 text-amber-300" />
-              <span>Đèn: {LIGHTING_PRESETS[activePreset].shortLabel}</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={handleCycleLightingPreset}
+                  title="Nhấn để đổi kiểu đánh đèn trưng bày 3D"
+                  className="flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
+                >
+                  <Sun className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Đèn: {LIGHTING_PRESETS[activePreset].shortLabel}</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
