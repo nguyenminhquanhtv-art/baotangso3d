@@ -1269,7 +1269,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               : item.glbUrl
                               ? 'GLB: Liên kết ngoài'
                               : item.turntableVideoUrl
-                              ? `Video MP4: ${item.turntableFileName || 'Video thiết bị'}`
+                              ? `Video xoay 360°: ${item.turntableFileName || 'Giả lập 3D MP4'}`
                               : `Mô hình 3D mẫu (${item.proceduralModelKey})`}
                           </p>
 
@@ -1534,21 +1534,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     </div>
                   </div>
 
-                  {/* Exhibit Video Upload (only when no .GLB file is provided) */}
+                  {/* 360° Turntable MP4 Video (only when no .GLB file is provided) */}
                   {!editingExhibit.glbUrl.trim() ? (
-                    <div className="rounded-xl border border-emerald-500/25 bg-black/30 p-5 space-y-3">
+                    <div className="rounded-xl border border-emerald-500/25 bg-black/30 p-5 space-y-3.5">
                       <div className="flex flex-wrap items-center justify-between gap-3">
                         <div>
                           <h4 className="text-sm font-semibold text-emerald-200">
-                            Video thiết bị (.MP4 — dùng khi không có file .GLB)
+                            Video xoay 360° giả lập 3D (.MP4 — dùng khi không có file .GLB)
                           </h4>
                           <p className="mt-0.5 text-xs text-stone-400">
-                            Nếu thiết bị chưa có mô hình 3D .GLB, bạn có thể tải file video (.mp4 / .webm) lên để hiển thị thay thế khi khách bấm xem thiết bị.
+                            Quay 1 vòng xoay 360° (khoảng 6–12 giây) rồi tải file .MP4 lên đây. Khi không có .GLB, khách tham quan vẫn kéo chuột trái/phải để xoay mượt 360° như 3D thật.
                           </p>
                         </div>
                         <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-950/60 px-4 py-2 text-xs font-semibold text-emerald-100 hover:bg-emerald-900/70 whitespace-nowrap">
                           <Upload className="h-4 w-4" />
-                          <span>Tải Video (.MP4)</span>
+                          <span>Tải Video 360° (.MP4)</span>
                           <input
                             type="file"
                             accept="video/mp4,video/webm,video/*"
@@ -1562,48 +1562,93 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </label>
                       </div>
 
-                      <div>
-                        <div className="flex items-center justify-between">
-                          <label className="block text-xs text-stone-400">
-                            Đường dẫn / Link Google Drive Video (.mp4)
-                          </label>
-                          {editingExhibit.turntableVideoUrl && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditingExhibit({
-                                  ...editingExhibit,
-                                  turntableVideoUrl: '',
-                                  turntableDriveId: '',
-                                  turntableFileName: '',
-                                  turntableFileSize: 0,
-                                })
-                              }
-                              className="text-[11px] text-red-300 hover:text-red-200"
-                            >
-                              Xóa video
-                            </button>
-                          )}
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                        <div>
+                          <div className="flex items-center justify-between">
+                            <label className="block text-xs text-stone-400">
+                              Đường dẫn Video xoay 360° (.mp4)
+                            </label>
+                            {editingExhibit.turntableVideoUrl && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setEditingExhibit({
+                                    ...editingExhibit,
+                                    turntableVideoUrl: '',
+                                    turntableDriveId: '',
+                                    turntableFileName: '',
+                                    turntableFileSize: 0,
+                                  })
+                                }
+                                className="text-[11px] text-red-300 hover:text-red-200"
+                              >
+                                Xóa video 360°
+                              </button>
+                            )}
+                          </div>
+                          <input
+                            type="text"
+                            maxLength={1000}
+                            value={editingExhibit.turntableVideoUrl || ''}
+                            onChange={(e) =>
+                              setEditingExhibit({
+                                ...editingExhibit,
+                                turntableVideoUrl: e.target.value,
+                              })
+                            }
+                            placeholder="Tải file .mp4 bằng nút bên trên hoặc dán link Google Drive"
+                            className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 font-tabular text-xs text-white outline-none focus:border-emerald-500"
+                          />
                         </div>
+
+                        <div>
+                          <label className="block text-xs text-stone-400">
+                            Cắt viền xung quanh (loại bỏ thanh công cụ nếu lỡ dính vào video)
+                          </label>
+                          <select
+                            value={String(editingExhibit.turntableCropMargin || 0)}
+                            onChange={(e) =>
+                              setEditingExhibit({
+                                ...editingExhibit,
+                                turntableCropMargin: parseFloat(e.target.value) || 0,
+                              })
+                            }
+                            className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                          >
+                            <option value="0">Không cắt viền (0% — video đã crop sẵn gọn)</option>
+                            <option value="0.08">Cắt nhẹ 4 cạnh (8%)</option>
+                            <option value="0.14">Cắt vừa bỏ thanh nút (14%)</option>
+                            <option value="0.2">Cắt sâu vào giữa vật thể (20%)</option>
+                          </select>
+                        </div>
+                      </div>
+
+                      <label className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-stone-800 bg-black/40 p-3 text-xs text-stone-200 hover:border-emerald-500/40">
                         <input
-                          type="text"
-                          maxLength={1000}
-                          value={editingExhibit.turntableVideoUrl || ''}
+                          type="checkbox"
+                          checked={Boolean(editingExhibit.turntableChromaRemove)}
                           onChange={(e) =>
                             setEditingExhibit({
                               ...editingExhibit,
-                              turntableVideoUrl: e.target.value,
+                              turntableChromaRemove: e.target.checked,
                             })
                           }
-                          placeholder="Tự động điền sau khi tải video lên hoặc dán link Google Drive"
-                          className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 font-tabular text-xs text-white outline-none focus:border-emerald-500"
+                          className="h-4 w-4 accent-emerald-500"
                         />
-                      </div>
+                        <span>
+                          <strong className="text-emerald-200">
+                            Tự động tách nền đồng màu (hòa vật thể vào nền tối bảo tàng)
+                          </strong>
+                          <span className="block text-[11px] text-stone-400">
+                            Bật tùy chọn này nếu bạn quay trên nền trơn (xám tối hoặc đen) để làm nổi bật hiện vật không bị viền khung video.
+                          </span>
+                        </span>
+                      </label>
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-black/25 px-4 py-3 text-xs text-stone-400">
                       <span>
-                        Thiết bị đang sử dụng mô hình <strong className="text-amber-200">.GLB</strong>. Nếu muốn dùng Video thay thế, hãy xóa đường dẫn .GLB ở trên.
+                        Thiết bị đang sử dụng mô hình <strong className="text-amber-200">.GLB</strong> (xoay 3D &amp; phòng trưng bày bình thường). Xóa đường dẫn .GLB ở trên nếu muốn dùng Video MP4 xoay 360°.
                       </span>
                       <button
                         type="button"
@@ -1618,7 +1663,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         }
                         className="rounded-lg border border-stone-700 bg-stone-900 px-3 py-1 text-[11px] font-medium text-stone-200 hover:bg-stone-800 whitespace-nowrap"
                       >
-                        Xóa .GLB để thêm Video
+                        Xóa .GLB để dùng Video 360°
                       </button>
                     </div>
                   )}
