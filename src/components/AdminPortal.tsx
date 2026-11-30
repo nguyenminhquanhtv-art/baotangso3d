@@ -17,11 +17,13 @@ import {
   Plus,
   RefreshCw,
   Save,
+  ShieldAlert,
   Smartphone,
   Sparkles,
   Sun,
   Trash2,
   Tv,
+  Unlock,
   Upload,
   X,
 } from 'lucide-react';
@@ -768,6 +770,47 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
+  const handleSetMaintenanceMode = async (enabled: boolean, customMessage?: string) => {
+    const nextMessage =
+      typeof customMessage === 'string'
+        ? customMessage
+        : draftSettings.maintenanceMessage ||
+          'Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì';
+    const nextSettings: MuseumSettings = {
+      ...draftSettings,
+      maintenanceMode: enabled,
+      maintenanceMessage: nextMessage,
+    };
+    setDraftSettings(nextSettings);
+
+    if (!firebaseUser) {
+      setStatusMessage({
+        type: 'err',
+        text: 'Vui lòng bấm "Sign in with Google" để lưu chế độ Bảo trì lên đám mây.',
+      });
+      return;
+    }
+
+    setSavingSettings(true);
+    setStatusMessage(null);
+    try {
+      await saveMuseumSettings(nextSettings, firebaseUser.uid);
+      setStatusMessage({
+        type: 'ok',
+        text: enabled
+          ? 'Đã BẬT chế độ Bảo trì: Khách truy cập sẽ thấy thông báo bảo trì và cần nhập mật khẩu bảo trì để vào trang.'
+          : 'Đã MỞ CỬA Bảo tàng: Mọi người có thể vào tham quan bình thường không cần bảo trì.',
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Không thể cập nhật chế độ bảo trì.',
+      });
+    } finally {
+      setSavingSettings(false);
+    }
+  };
+
   const updateSettingTextStyle = (key: string, next: TextStyleConfig) => {
     setDraftSettings((prev) => ({
       ...prev,
@@ -1214,6 +1257,110 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               {/* TAB 1: EXHIBITS */}
               {activeTab === 'exhibits' && !editingExhibit && (
                 <div className="space-y-5">
+                  {/* Quick 2-Option Maintenance Mode Toggle while adding exhibits */}
+                  <div className="rounded-xl border border-amber-500/30 bg-[#1a1511] p-4 sm:p-5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="flex items-center gap-2 text-sm font-semibold text-amber-100">
+                          <ShieldAlert className="h-4 w-4 text-amber-400" />
+                          <span>Trạng thái mở cửa Bảo tàng (trong lúc thêm thiết bị)</span>
+                        </h4>
+                        <p className="mt-0.5 text-xs text-stone-400">
+                          Chọn 1 trong 2 tùy chọn để tạm khóa trang bảo trì hoặc cho mọi người vào tham quan tự do.
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-3 py-1 text-[11px] font-semibold ${
+                          draftSettings.maintenanceMode
+                            ? 'border border-amber-500/40 bg-amber-950/70 text-amber-200'
+                            : 'border border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
+                        }`}
+                      >
+                        {draftSettings.maintenanceMode ? 'Đang bật Bảo trì' : 'Đang mở cửa tự do'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <button
+                        type="button"
+                        disabled={savingSettings}
+                        onClick={() => void handleSetMaintenanceMode(true)}
+                        className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-all disabled:opacity-60 ${
+                          draftSettings.maintenanceMode
+                            ? 'border-amber-400 bg-amber-950/50 shadow-lg'
+                            : 'border-stone-800 bg-black/35 hover:border-amber-500/40'
+                        }`}
+                      >
+                        <Lock
+                          className={`mt-0.5 h-4 w-4 shrink-0 ${
+                            draftSettings.maintenanceMode ? 'text-amber-300' : 'text-stone-400'
+                          }`}
+                        />
+                        <div>
+                          <p className="text-xs font-semibold text-amber-100">
+                            1. Bật chế độ Bảo trì (Khóa tạm thời)
+                          </p>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-stone-400">
+                            Hiện bảng &ldquo;Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì&rdquo; và yêu cầu mật khẩu bảo trì để vào trang.
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={savingSettings}
+                        onClick={() => void handleSetMaintenanceMode(false)}
+                        className={`flex items-start gap-3 rounded-xl border p-3.5 text-left transition-all disabled:opacity-60 ${
+                          !draftSettings.maintenanceMode
+                            ? 'border-emerald-400 bg-emerald-950/40 shadow-lg'
+                            : 'border-stone-800 bg-black/35 hover:border-emerald-500/40'
+                        }`}
+                      >
+                        <Unlock
+                          className={`mt-0.5 h-4 w-4 shrink-0 ${
+                            !draftSettings.maintenanceMode ? 'text-emerald-300' : 'text-stone-400'
+                          }`}
+                        />
+                        <div>
+                          <p className="text-xs font-semibold text-emerald-100">
+                            2. Cho mọi người vào tham quan bình thường
+                          </p>
+                          <p className="mt-0.5 text-[11px] leading-relaxed text-stone-400">
+                            Tắt thông báo bảo trì để tất cả khách truy cập vào tham quan bảo tàng trực tiếp.
+                          </p>
+                        </div>
+                      </button>
+                    </div>
+
+                    {draftSettings.maintenanceMode && (
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <input
+                          type="text"
+                          maxLength={300}
+                          value={draftSettings.maintenanceMessage || ''}
+                          onChange={(e) =>
+                            setDraftSettings({
+                              ...draftSettings,
+                              maintenanceMessage: e.target.value,
+                            })
+                          }
+                          placeholder="Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì"
+                          className="min-w-[240px] flex-1 rounded-lg border border-stone-700 bg-black/50 px-3 py-1.5 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                        <button
+                          type="button"
+                          disabled={savingSettings}
+                          onClick={() =>
+                            void handleSetMaintenanceMode(true, draftSettings.maintenanceMessage)
+                          }
+                          className="rounded-lg border border-amber-500/40 bg-amber-950/60 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-amber-900/70 whitespace-nowrap"
+                        >
+                          Lưu nội dung thông báo
+                        </button>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
                       <h3 className="font-editorial text-2xl font-semibold text-amber-100">
@@ -3706,6 +3853,72 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </button>
                       </form>
                     )}
+                  </div>
+
+                  <div className="rounded-xl border border-amber-500/25 bg-[#1a1613] p-6 space-y-4 md:col-span-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h4 className="font-editorial text-2xl font-semibold text-amber-100">
+                          Chế độ Bảo trì Bảo tàng
+                        </h4>
+                        <p className="mt-1 text-xs text-stone-400">
+                          Bật chế độ bảo trì khi đang cập nhật hiện vật (yêu cầu mật khẩu bảo trì hoặc biến MAINTENANCE_PASSCODE để vào trang), hoặc mở cửa cho mọi người tham quan tự do.
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-3 py-1 text-xs font-semibold ${
+                          draftSettings.maintenanceMode
+                            ? 'border border-amber-500/40 bg-amber-950/70 text-amber-200'
+                            : 'border border-emerald-500/40 bg-emerald-950/60 text-emerald-200'
+                        }`}
+                      >
+                        {draftSettings.maintenanceMode ? 'Đang bật Bảo trì' : 'Đang mở cửa tự do'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                      <button
+                        type="button"
+                        disabled={savingSettings}
+                        onClick={() => void handleSetMaintenanceMode(true)}
+                        className={`flex items-start gap-3 rounded-xl border p-4 text-left transition-all disabled:opacity-60 ${
+                          draftSettings.maintenanceMode
+                            ? 'border-amber-400 bg-amber-950/50'
+                            : 'border-stone-800 bg-black/35 hover:border-amber-500/40'
+                        }`}
+                      >
+                        <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                        <div>
+                          <p className="text-xs font-semibold text-amber-100">
+                            1. Bật Bảo trì (Hiện bảng thông báo &amp; ô mật khẩu)
+                          </p>
+                          <p className="mt-1 text-[11px] text-stone-400">
+                            Hiện: &ldquo;Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì&rdquo;
+                          </p>
+                        </div>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={savingSettings}
+                        onClick={() => void handleSetMaintenanceMode(false)}
+                        className={`flex items-start gap-3 rounded-xl border p-4 text-left transition-all disabled:opacity-60 ${
+                          !draftSettings.maintenanceMode
+                            ? 'border-emerald-400 bg-emerald-950/40'
+                            : 'border-stone-800 bg-black/35 hover:border-emerald-500/40'
+                        }`}
+                      >
+                        <Unlock className="mt-0.5 h-4 w-4 shrink-0 text-emerald-300" />
+                        <div>
+                          <p className="text-xs font-semibold text-emerald-100">
+                            2. Mở cửa tham quan không cần bảo trì
+                          </p>
+                          <p className="mt-1 text-[11px] text-stone-400">
+                            Cho phép tất cả khách vào tham quan Đại sảnh 3D và thiết bị bình thường.
+                          </p>
+                        </div>
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}

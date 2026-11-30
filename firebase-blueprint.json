@@ -49,6 +49,8 @@
           "enum": ["candle-amber", "warm-tungsten", "neutral-gallery"],
           "maxLength": 32
         },
+        "maintenanceMode": { "type": "boolean" },
+        "maintenanceMessage": { "type": "string", "maxLength": 300 },
         "driveFolderId": { "type": "string", "maxLength": 128 },
         "customFieldDefs": { "type": "array" },
         "defaultPaintings": { "type": "array" },

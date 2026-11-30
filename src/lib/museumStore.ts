@@ -164,6 +164,13 @@ export function subscribeMuseumSettings(
             raw.lightingWarmth,
             DEFAULT_MUSEUM_SETTINGS.lightingWarmth
           ),
+          maintenanceMode: Boolean(raw.maintenanceMode),
+          maintenanceMessage: sanitizeString(
+            raw.maintenanceMessage,
+            300,
+            DEFAULT_MUSEUM_SETTINGS.maintenanceMessage ||
+              'Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì'
+          ),
           driveFolderId: sanitizeString(raw.driveFolderId, 128, ''),
           customFieldDefs: Array.isArray(raw.customFieldDefs)
             ? raw.customFieldDefs.slice(0, 15)
@@ -368,6 +375,13 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
     lightingWarmth: sanitizeLightingWarmth(
       settings.lightingWarmth,
       DEFAULT_MUSEUM_SETTINGS.lightingWarmth
+    ),
+    maintenanceMode: Boolean(settings.maintenanceMode),
+    maintenanceMessage: sanitizeString(
+      (settings.maintenanceMessage || '').trim(),
+      300,
+      DEFAULT_MUSEUM_SETTINGS.maintenanceMessage ||
+        'Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì'
     ),
     driveFolderId: sanitizeString(settings.driveFolderId.trim(), 128, ''),
     customFieldDefs: settings.customFieldDefs.slice(0, 15).map((f) => {

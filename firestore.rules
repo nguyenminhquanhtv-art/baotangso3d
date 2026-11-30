@@ -120,6 +120,8 @@ service cloud.firestore {
         'lightingKeyIntensity',
         'lightingAmbientIntensity',
         'lightingWarmth',
+        'maintenanceMode',
+        'maintenanceMessage',
         'driveFolderId',
         'customFieldDefs',
         'defaultPaintings',
@@ -164,6 +166,8 @@ service cloud.firestore {
       data.lightingKeyIntensity is number && data.lightingKeyIntensity >= 0.2 && data.lightingKeyIntensity <= 2.2 &&
       data.lightingAmbientIntensity is number && data.lightingAmbientIntensity >= 0.05 && data.lightingAmbientIntensity <= 1.1 &&
       data.lightingWarmth in ['candle-amber', 'warm-tungsten', 'neutral-gallery'] &&
+      (!('maintenanceMode' in data) || data.maintenanceMode is bool) &&
+      (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300)) &&
       data.driveFolderId is string && data.driveFolderId.size() <= 128 &&
       data.customFieldDefs is list && data.customFieldDefs.size() <= 15 &&
       (data.customFieldDefs.size() == 0 || data.customFieldDefs[0] is map) &&
@@ -322,6 +326,8 @@ service cloud.firestore {
           'lightingKeyIntensity',
           'lightingAmbientIntensity',
           'lightingWarmth',
+          'maintenanceMode',
+          'maintenanceMessage',
           'driveFolderId',
           'customFieldDefs',
           'defaultPaintings',

@@ -1,6 +1,6 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
-import { Volume2, VolumeX } from 'lucide-react';
+import { Lock, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import type { HallRoom } from './components/MuseumHall3D';
 import { SeasonalBanner, SeasonalParticles } from './components/SeasonalOverlay';
@@ -36,11 +36,18 @@ function MuseumApp() {
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
 
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [maintenanceToken, setMaintenanceToken] = useState<string | null>(null);
+  const [maintenancePasscodeInput, setMaintenancePasscodeInput] = useState('');
+  const [maintenanceAuthBusy, setMaintenanceAuthBusy] = useState(false);
+  const [maintenanceAuthError, setMaintenanceAuthError] = useState<string | null>(null);
   const userMutedRef = useRef(false);
   const isTvPlayingRef = useRef(false);
   const pausedForTvRef = useRef(false);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [driveToken, setDriveToken] = useState<string | null>(null);
+
+  const isMaintenanceLocked =
+    settingsLoaded && Boolean(settings.maintenanceMode) && !maintenanceToken;
 
   useEffect(() => {
     const unsubAuth = initAuth((user, token) => {
@@ -92,9 +99,17 @@ function MuseumApp() {
     museumAudio.setSourceUrl(resolvedMusicUrl);
   }, [resolvedMusicUrl]);
 
+  // Stop music immediately if museum enters maintenance mode
+  useEffect(() => {
+    if (isMaintenanceLocked && museumAudio.getPlaying()) {
+      museumAudio.stop();
+      setIsMusicPlaying(false);
+    }
+  }, [isMaintenanceLocked]);
+
   // Auto-play background music on load; if blocked, start immediately on first interaction
   useEffect(() => {
-    if (!settingsLoaded || userMutedRef.current) return;
+    if (!settingsLoaded || isMaintenanceLocked || userMutedRef.current) return;
 
     let cancelled = false;
     let unlocking = false;
@@ -104,6 +119,7 @@ function MuseumApp() {
       if (
         cancelled ||
         unlocking ||
+        isMaintenanceLocked ||
         userMutedRef.current ||
         isTvPlayingRef.current ||
         museumAudio.getPlaying()
@@ -157,7 +173,37 @@ function MuseumApp() {
       cancelled = true;
       cleanupListeners();
     };
-  }, [settingsLoaded, resolvedMusicUrl]);
+  }, [settingsLoaded, isMaintenanceLocked, resolvedMusicUrl]);
+
+  const handleMaintenanceSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMaintenanceAuthError(null);
+    const trimmed = maintenancePasscodeInput.trim();
+    if (!trimmed) {
+      setMaintenanceAuthError('Vui lòng nhập mật khẩu bảo trì.');
+      return;
+    }
+
+    setMaintenanceAuthBusy(true);
+    try {
+      const res = await fetch('/api/maintenance/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: trimmed }),
+      });
+      const data = (await res.json()) as { ok?: boolean; token?: string; error?: string };
+      if (!res.ok || !data.token) {
+        setMaintenanceAuthError(data.error || 'Mật khẩu bảo trì không chính xác.');
+        return;
+      }
+      setMaintenanceToken(data.token);
+      setMaintenancePasscodeInput('');
+    } catch {
+      setMaintenanceAuthError('Không thể kết nối máy chủ xác thực bảo trì.');
+    } finally {
+      setMaintenanceAuthBusy(false);
+    }
+  };
 
   const handleToggleMusic = async () => {
     if (museumAudio.getPlaying()) {
@@ -229,82 +275,91 @@ function MuseumApp() {
             </span>
           </button>
 
-          {/* Zone 2: Clean single-line room navigation links */}
-          <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-stone-300">
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedExhibit(null);
-                setCurrentRoom('lobby');
-                setCorridorZ(1.8);
-              }}
-              className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 ${
-                currentRoom === 'lobby' && !selectedExhibit ? 'text-amber-300 underline' : ''
-              }`}
-            >
-              Đại sảnh 3D
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedExhibit(null);
-                setCurrentRoom('paintings');
-                setCorridorZ(1.8);
-                void recordVisitEvent('paintings');
-              }}
-              className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[180px] truncate ${
-                currentRoom === 'paintings' && !selectedExhibit ? 'text-amber-300 underline' : ''
-              }`}
-              style={{
-                color:
-                  currentRoom !== 'paintings' && settings.textStyles?.leftHallTitle?.color
-                    ? settings.textStyles.leftHallTitle.color
-                    : undefined,
-              }}
-            >
-              {settings.leftHallTitle}
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSelectedExhibit(null);
-                setCurrentRoom('exhibits');
-                setCorridorZ(1.8);
-                void recordVisitEvent('exhibits');
-              }}
-              className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[210px] truncate ${
-                currentRoom === 'exhibits' || selectedExhibit ? 'text-amber-300 underline' : ''
-              }`}
-              style={{
-                color:
-                  currentRoom !== 'exhibits' &&
-                  !selectedExhibit &&
-                  settings.textStyles?.rightHallTitle?.color
-                    ? settings.textStyles.rightHallTitle.color
-                    : undefined,
-              }}
-            >
-              {settings.rightHallTitle}
-            </button>
-          </nav>
+          {/* Zone 2: Clean single-line room navigation links (hidden while maintenance locked) */}
+          {!isMaintenanceLocked ? (
+            <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-stone-300">
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedExhibit(null);
+                  setCurrentRoom('lobby');
+                  setCorridorZ(1.8);
+                }}
+                className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 ${
+                  currentRoom === 'lobby' && !selectedExhibit ? 'text-amber-300 underline' : ''
+                }`}
+              >
+                Đại sảnh 3D
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedExhibit(null);
+                  setCurrentRoom('paintings');
+                  setCorridorZ(1.8);
+                  void recordVisitEvent('paintings');
+                }}
+                className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[180px] truncate ${
+                  currentRoom === 'paintings' && !selectedExhibit ? 'text-amber-300 underline' : ''
+                }`}
+                style={{
+                  color:
+                    currentRoom !== 'paintings' && settings.textStyles?.leftHallTitle?.color
+                      ? settings.textStyles.leftHallTitle.color
+                      : undefined,
+                }}
+              >
+                {settings.leftHallTitle}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedExhibit(null);
+                  setCurrentRoom('exhibits');
+                  setCorridorZ(1.8);
+                  void recordVisitEvent('exhibits');
+                }}
+                className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[210px] truncate ${
+                  currentRoom === 'exhibits' || selectedExhibit ? 'text-amber-300 underline' : ''
+                }`}
+                style={{
+                  color:
+                    currentRoom !== 'exhibits' &&
+                    !selectedExhibit &&
+                    settings.textStyles?.rightHallTitle?.color
+                      ? settings.textStyles.rightHallTitle.color
+                      : undefined,
+                }}
+              >
+                {settings.rightHallTitle}
+              </button>
+            </nav>
+          ) : (
+            <div className="hidden lg:flex items-center gap-2 text-xs font-medium text-amber-300/90">
+              <Lock className="h-3.5 w-3.5" />
+              <span>Bảo tàng đang tạm đóng để bảo trì &amp; cập nhật hiện vật</span>
+            </div>
+          )}
 
           {/* Zone 3: Audio toggle + Primary Admin CTA */}
           <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              data-music-toggle="true"
-              onClick={handleToggleMusic}
-              aria-label={isMusicPlaying ? 'Tắt nhạc nền' : 'Bật nhạc nền'}
-              title={isMusicPlaying ? `Đang phát: ${settings.bgMusicTitle}` : 'Bật nhạc nền bảo tàng'}
-              className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-black/40 px-2.5 py-2 text-xs text-amber-100 hover:bg-black/70 whitespace-nowrap shrink-0"
-            >
-              {isMusicPlaying ? (
-                <Volume2 className="h-3.5 w-3.5 text-amber-300" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5 text-stone-400" />
-              )}
-              <span className="hidden sm:inline">{isMusicPlaying ? 'Nhạc bật' : 'Nhạc tắt'}</span>
-            </button>
+            {!isMaintenanceLocked && (
+              <button
+                type="button"
+                data-music-toggle="true"
+                onClick={handleToggleMusic}
+                aria-label={isMusicPlaying ? 'Tắt nhạc nền' : 'Bật nhạc nền'}
+                title={isMusicPlaying ? `Đang phát: ${settings.bgMusicTitle}` : 'Bật nhạc nền bảo tàng'}
+                className="flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-black/40 px-2.5 py-2 text-xs text-amber-100 hover:bg-black/70 whitespace-nowrap shrink-0"
+              >
+                {isMusicPlaying ? (
+                  <Volume2 className="h-3.5 w-3.5 text-amber-300" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5 text-stone-400" />
+                )}
+                <span className="hidden sm:inline">{isMusicPlaying ? 'Nhạc bật' : 'Nhạc tắt'}</span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -320,65 +375,129 @@ function MuseumApp() {
         </div>
       </header>
 
-      {/* Seasonal Effects Overlay (Noel snowfall / Tet hoa mai & couplets) */}
-      <SeasonalParticles theme={settings.seasonalTheme} />
-      {settings.seasonalTheme !== 'none' && (
-        <div className="relative z-20 shrink-0">
-          <SeasonalBanner settings={settings} isIvory={false} />
-        </div>
-      )}
-
-      {/* Full-Viewport 3D Museum Hall (Unmounted while 360° viewer is open so iPhone 7 keeps max 1 WebGL context) */}
-      <main className="relative flex-1 overflow-hidden">
-        {!selectedExhibit && (
-          <Suspense
-            fallback={
-              <div className="flex h-full w-full items-center justify-center bg-[#130f0c] text-sm text-amber-200">
-                Đang mở Đại sảnh Bảo tàng 3D…
-              </div>
-            }
-          >
-            <MuseumHall3D
-              settings={settings}
-              exhibits={exhibits}
-              room={currentRoom}
-              initialCorridorZ={corridorZ}
-              onRoomChange={(nextRoom, nextZ) => {
-                setCurrentRoom(nextRoom);
-                if (typeof nextZ === 'number') setCorridorZ(nextZ);
-                if (nextRoom === 'paintings' || nextRoom === 'exhibits') {
-                  void recordVisitEvent(nextRoom);
-                }
-              }}
-              onSelectExhibit={(exhibit, savedZ) => {
-                setCorridorZ(savedZ);
-                setSelectedExhibit(exhibit);
-                void recordVisitEvent('viewer360');
-              }}
-              onLobbyTvPlaybackChange={handleLobbyTvPlaybackChange}
-            />
-          </Suspense>
-        )}
-      </main>
-
-      {/* 360° Interactive Exhibit Viewer (when clicking an equipment frame on the Right Hall wall) */}
-      {selectedExhibit && (
-        <Suspense
-          fallback={
-            <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0d0b09]/95 text-amber-200 text-sm">
-              Đang mở không gian xoay thiết bị 3D 360°…
+      {isMaintenanceLocked ? (
+        <main className="relative flex flex-1 items-center justify-center overflow-y-auto bg-[radial-gradient(circle_at_top,_#261c14_0%,_#12100E_68%,_#090807_100%)] p-4">
+          <div className="w-full max-w-lg rounded-2xl border border-amber-500/35 bg-[#171310]/95 p-7 sm:p-9 text-center shadow-[0_30px_80px_rgba(0,0,0,0.85)]">
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-full border border-amber-500/35 bg-amber-950/50 text-amber-300">
+              <Lock className="h-6 w-6" />
             </div>
-          }
-        >
-          <MuseumViewer3D
-            exhibit={selectedExhibit}
-            defaultPaintings={settings.defaultPaintings}
-            lightingSettings={settings}
-            isMusicPlaying={isMusicPlaying}
-            onToggleMusic={handleToggleMusic}
-            onClose={() => setSelectedExhibit(null)}
-          />
-        </Suspense>
+            <p className="mt-4 font-tabular text-[11px] uppercase tracking-[0.22em] text-amber-400">
+              Thông báo từ Ban Quản lý Bảo tàng
+            </p>
+            <h1 className="font-editorial mt-2 text-2xl sm:text-3xl font-semibold leading-snug text-amber-50">
+              {settings.maintenanceMessage ||
+                'Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì'}
+            </h1>
+            <p className="mt-2.5 text-xs leading-relaxed text-stone-400">
+              Nếu bạn là thành viên Ban quản lý hoặc khách mời kỹ thuật, vui lòng nhập mật khẩu bảo trì bên dưới để đăng nhập vào tham quan trang.
+            </p>
+
+            <form onSubmit={handleMaintenanceSubmit} className="mt-6 space-y-3 text-left">
+              <div>
+                <label className="block text-xs font-medium text-stone-300">
+                  Mật khẩu bảo trì
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={maintenancePasscodeInput}
+                  onChange={(e) => setMaintenancePasscodeInput(e.target.value)}
+                  placeholder="Nhập mật khẩu bảo trì để đăng nhập vào trang"
+                  className="mt-1.5 w-full rounded-xl border border-stone-700 bg-black/55 px-4 py-3 text-sm text-white outline-none focus:border-amber-500"
+                />
+              </div>
+
+              {maintenanceAuthError && (
+                <p className="rounded-lg border border-red-500/40 bg-red-950/60 px-3.5 py-2 text-xs text-red-200">
+                  {maintenanceAuthError}
+                </p>
+              )}
+
+              <button
+                type="submit"
+                disabled={maintenanceAuthBusy}
+                className="museum-gold-sheen w-full rounded-xl px-4 py-3 text-sm font-semibold text-stone-950 transition-opacity disabled:opacity-60"
+              >
+                {maintenanceAuthBusy ? 'Đang kiểm tra mật khẩu…' : 'Đăng nhập vào trang'}
+              </button>
+            </form>
+
+            {firebaseUser?.email?.toLowerCase() === 'nguyenminhquanhtv@gmail.com' &&
+              firebaseUser.emailVerified && (
+                <button
+                  type="button"
+                  onClick={() => setMaintenanceToken('owner-verified-preview')}
+                  className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-950/35 px-4 py-2.5 text-xs font-medium text-amber-200 hover:bg-amber-900/40"
+                >
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>Vào tham quan trực tiếp (Tài khoản Chủ sở hữu)</span>
+                </button>
+              )}
+          </div>
+        </main>
+      ) : (
+        <>
+          {/* Seasonal Effects Overlay (Noel snowfall / Tet hoa mai & couplets) */}
+          <SeasonalParticles theme={settings.seasonalTheme} />
+          {settings.seasonalTheme !== 'none' && (
+            <div className="relative z-20 shrink-0">
+              <SeasonalBanner settings={settings} isIvory={false} />
+            </div>
+          )}
+
+          {/* Full-Viewport 3D Museum Hall (Unmounted while 360° viewer is open so iPhone 7 keeps max 1 WebGL context) */}
+          <main className="relative flex-1 overflow-hidden">
+            {!selectedExhibit && (
+              <Suspense
+                fallback={
+                  <div className="flex h-full w-full items-center justify-center bg-[#130f0c] text-sm text-amber-200">
+                    Đang mở Đại sảnh Bảo tàng 3D…
+                  </div>
+                }
+              >
+                <MuseumHall3D
+                  settings={settings}
+                  exhibits={exhibits}
+                  room={currentRoom}
+                  initialCorridorZ={corridorZ}
+                  onRoomChange={(nextRoom, nextZ) => {
+                    setCurrentRoom(nextRoom);
+                    if (typeof nextZ === 'number') setCorridorZ(nextZ);
+                    if (nextRoom === 'paintings' || nextRoom === 'exhibits') {
+                      void recordVisitEvent(nextRoom);
+                    }
+                  }}
+                  onSelectExhibit={(exhibit, savedZ) => {
+                    setCorridorZ(savedZ);
+                    setSelectedExhibit(exhibit);
+                    void recordVisitEvent('viewer360');
+                  }}
+                  onLobbyTvPlaybackChange={handleLobbyTvPlaybackChange}
+                />
+              </Suspense>
+            )}
+          </main>
+
+          {/* 360° Interactive Exhibit Viewer (when clicking an equipment frame on the Right Hall wall) */}
+          {selectedExhibit && (
+            <Suspense
+              fallback={
+                <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#0d0b09]/95 text-amber-200 text-sm">
+                  Đang mở không gian xoay thiết bị 3D 360°…
+                </div>
+              }
+            >
+              <MuseumViewer3D
+                exhibit={selectedExhibit}
+                defaultPaintings={settings.defaultPaintings}
+                lightingSettings={settings}
+                isMusicPlaying={isMusicPlaying}
+                onToggleMusic={handleToggleMusic}
+                onClose={() => setSelectedExhibit(null)}
+              />
+            </Suspense>
+          )}
+        </>
       )}
 
       {/* Password-Protected Admin Portal */}

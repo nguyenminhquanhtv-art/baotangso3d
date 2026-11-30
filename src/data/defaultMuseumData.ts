@@ -76,6 +76,8 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   lightingKeyIntensity: 0.95,
   lightingAmbientIntensity: 0.24,
   lightingWarmth: 'warm-tungsten',
+  maintenanceMode: false,
+  maintenanceMessage: 'Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì',
   driveFolderId: '',
   customFieldDefs: [
     { key: 'year_commissioned', label: 'Năm đưa vào sử dụng' },

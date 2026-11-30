@@ -33,8 +33,15 @@ interface StoredCredential {
 // In-memory claimed passcode when ADMIN_PASSCODE env var is not configured
 let claimedAdminCredential: StoredCredential | null = null;
 
+// Salted scrypt credential for maintenance bypass when MAINTENANCE_PASSCODE env var is not set
+const DEFAULT_MAINTENANCE_CREDENTIAL: StoredCredential = {
+  salt: '9b3c39b3044fc1f8e3d8a9c005aa0d4a',
+  hash: '9892be22c2a241503cb25bf50a4e7c0ae087db59b974de4c7fd35b98a89c8a4ec4057d7ac3a78f76e6f62bc4752b98596163a45afbce087c464491b4b8c67775',
+};
+
 // Simple rate limiter for login attempts
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
+const maintenanceAttempts = new Map<string, { count: number; resetAt: number }>();
 
 function hashPasscode(passcode: string, salt: string): string {
   return crypto.scryptSync(passcode, salt, 64).toString('hex');
@@ -432,6 +439,47 @@ async function startServer() {
     const salt = crypto.randomBytes(16).toString('hex');
     claimedAdminCredential = { salt, hash: hashPasscode(newPasscode, salt) };
     res.json({ ok: true });
+  });
+
+  app.post('/api/maintenance/verify', (req: Request, res: Response) => {
+    const ip = req.ip || 'unknown';
+    const now = Date.now();
+    const record = maintenanceAttempts.get(ip);
+    if (record && record.resetAt > now && record.count >= 15) {
+      res.status(429).json({ error: 'Thử sai quá nhiều lần. Vui lòng đợi ít phút.' });
+      return;
+    }
+
+    const passcode = typeof req.body?.passcode === 'string' ? req.body.passcode.trim() : '';
+    if (!passcode || passcode.length > 128) {
+      res.status(400).json({ error: 'Vui lòng nhập mật khẩu bảo trì.' });
+      return;
+    }
+
+    const envMaint = (process.env.MAINTENANCE_PASSCODE || '').trim();
+    let valid = false;
+    if (envMaint.length > 0) {
+      const a = Buffer.from(passcode);
+      const b = Buffer.from(envMaint);
+      valid = a.length === b.length && crypto.timingSafeEqual(a, b);
+    } else {
+      valid = verifyPasscode(passcode, DEFAULT_MAINTENANCE_CREDENTIAL);
+    }
+
+    if (!valid) {
+      const nextCount = record && record.resetAt > now ? record.count + 1 : 1;
+      maintenanceAttempts.set(ip, { count: nextCount, resetAt: now + 10 * 60 * 1000 });
+      res.status(401).json({ error: 'Mật khẩu bảo trì không chính xác.' });
+      return;
+    }
+
+    maintenanceAttempts.delete(ip);
+    const exp = Date.now() + 12 * 60 * 60 * 1000;
+    const payload = Buffer.from(JSON.stringify({ scope: 'maintenance_bypass', exp })).toString(
+      'base64url'
+    );
+    const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+    res.json({ ok: true, token: `${payload}.${sig}` });
   });
 
   // Public Google Drive media proxy with HTTP Range streaming so mobile/desktop visitors
