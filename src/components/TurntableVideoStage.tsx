@@ -30,12 +30,12 @@ function sampleBorderPalette(
   const stepX = Math.max(4, Math.floor(width / 24));
   const stepY = Math.max(4, Math.floor(height / 16));
 
-  // Sample top edge (full width) and upper/mid left & right edges (avoiding bottom center pedestal)
+  // Sample top edge and upper/mid left & right edges (avoiding bottom center pedestal)
   for (let x = 2; x < width - 2; x += stepX) {
     const idx = (2 * width + x) * 4;
     samples.push([data[idx], data[idx + 1], data[idx + 2]]);
   }
-  const sideLimitY = Math.floor(height * 0.8);
+  const sideLimitY = Math.floor(height * 0.78);
   for (let y = 4; y < sideLimitY; y += stepY) {
     const leftIdx = (y * width + 2) * 4;
     const rightIdx = (y * width + (width - 3)) * 4;
@@ -47,7 +47,6 @@ function sampleBorderPalette(
     return { bgR: 20, bgG: 20, bgB: 20, spread: 24 };
   }
 
-  // Use median per channel so occasional UI corner marks don't skew the background color
   const rs = samples.map((s) => s[0]).sort((a, b) => a - b);
   const gs = samples.map((s) => s[1]).sort((a, b) => a - b);
   const bs = samples.map((s) => s[2]).sort((a, b) => a - b);
@@ -56,7 +55,6 @@ function sampleBorderPalette(
   const bgG = gs[mid];
   const bgB = bs[mid];
 
-  // Estimate natural background noise / compression gradient across border pixels
   const dists = samples
     .map(([r, g, b]) => Math.sqrt((r - bgR) ** 2 + (g - bgG) ** 2 + (b - bgB) ** 2))
     .sort((a, b) => a - b);
@@ -67,11 +65,11 @@ function sampleBorderPalette(
 }
 
 /**
- * Edge-connected flood-fill background removal:
- * 1. Flood-fills ONLY pixels reachable from the frame perimeter that match the border background
- *    without crossing a sharp object silhouette edge.
- * 2. Guarantees 100% solid opaque pixels inside the equipment (never fades dark lenses, metal, or shadows).
- * 3. Applies a clean 1-2px anti-aliased feather + color despill strictly on the outer silhouette boundary.
+ * Multi-stage studio cutout for 360° turntable videos:
+ * 1. Strict border-connected flood fill (protects interior dark equipment details 100%).
+ * 2. Lower-zone cast floor-shadow sweep (cleans turntable floor shadows under the base).
+ * 3. Connected-component island removal (erases detached UI icons / QR watermarks / stray specks).
+ * 4. 2px anti-aliased boundary feathering + color despill.
  */
 function processChromaFrame(
   ctx: CanvasRenderingContext2D,
@@ -83,12 +81,13 @@ function processChromaFrame(
     const data = img.data;
     const total = width * height;
     const { bgR, bgG, bgB, spread } = sampleBorderPalette(data, width, height);
+    const bgLuma = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
 
     const maxBgDist = spread;
     const maxBgDistSq = maxBgDist * maxBgDist;
     const maxStepDiffSq = 26 * 26;
 
-    // 0 = unvisited/foreground, 1 = confirmed background
+    // 0 = foreground, 1 = background
     const isBg = new Uint8Array(total);
     const queue = new Int32Array(total);
     let head = 0;
@@ -106,7 +105,6 @@ function processChromaFrame(
       }
     };
 
-    // Seed all 4 outer edges
     for (let x = 0; x < width; x++) {
       trySeed(x);
       trySeed((height - 1) * width + x);
@@ -116,7 +114,7 @@ function processChromaFrame(
       trySeed(y * width + (width - 1));
     }
 
-    // Fast 4-connected BFS flood fill
+    // Stage 1: Strict global BFS flood fill
     while (head < tail) {
       const pIdx = queue[head++];
       const pOff = pIdx * 4;
@@ -127,74 +125,155 @@ function processChromaFrame(
       const x = pIdx % width;
       const y = (pIdx - x) / width;
 
-      // Left
-      if (x > 0) {
-        const nIdx = pIdx - 1;
-        if (isBg[nIdx] === 0) {
-          const nOff = nIdx * 4;
-          const nr = data[nOff];
-          const ng = data[nOff + 1];
-          const nb = data[nOff + 2];
-          const dBgSq = (nr - bgR) ** 2 + (ng - bgG) ** 2 + (nb - bgB) ** 2;
-          const dStepSq = (nr - pr) ** 2 + (ng - pg) ** 2 + (nb - pb) ** 2;
-          if (dBgSq <= maxBgDistSq && dStepSq <= maxStepDiffSq) {
-            isBg[nIdx] = 1;
-            queue[tail++] = nIdx;
-          }
+      const checkNeighbor = (nIdx: number) => {
+        if (isBg[nIdx] !== 0) return;
+        const nOff = nIdx * 4;
+        const nr = data[nOff];
+        const ng = data[nOff + 1];
+        const nb = data[nOff + 2];
+        const dBgSq = (nr - bgR) ** 2 + (ng - bgG) ** 2 + (nb - bgB) ** 2;
+        const dStepSq = (nr - pr) ** 2 + (ng - pg) ** 2 + (nb - pb) ** 2;
+        if (dBgSq <= maxBgDistSq && dStepSq <= maxStepDiffSq) {
+          isBg[nIdx] = 1;
+          queue[tail++] = nIdx;
         }
-      }
-      // Right
-      if (x + 1 < width) {
-        const nIdx = pIdx + 1;
-        if (isBg[nIdx] === 0) {
-          const nOff = nIdx * 4;
-          const nr = data[nOff];
-          const ng = data[nOff + 1];
-          const nb = data[nOff + 2];
-          const dBgSq = (nr - bgR) ** 2 + (ng - bgG) ** 2 + (nb - bgB) ** 2;
-          const dStepSq = (nr - pr) ** 2 + (ng - pg) ** 2 + (nb - pb) ** 2;
-          if (dBgSq <= maxBgDistSq && dStepSq <= maxStepDiffSq) {
-            isBg[nIdx] = 1;
-            queue[tail++] = nIdx;
-          }
-        }
-      }
-      // Up
-      if (y > 0) {
-        const nIdx = pIdx - width;
-        if (isBg[nIdx] === 0) {
-          const nOff = nIdx * 4;
-          const nr = data[nOff];
-          const ng = data[nOff + 1];
-          const nb = data[nOff + 2];
-          const dBgSq = (nr - bgR) ** 2 + (ng - bgG) ** 2 + (nb - bgB) ** 2;
-          const dStepSq = (nr - pr) ** 2 + (ng - pg) ** 2 + (nb - pb) ** 2;
-          if (dBgSq <= maxBgDistSq && dStepSq <= maxStepDiffSq) {
-            isBg[nIdx] = 1;
-            queue[tail++] = nIdx;
-          }
-        }
-      }
-      // Down
-      if (y + 1 < height) {
-        const nIdx = pIdx + width;
-        if (isBg[nIdx] === 0) {
-          const nOff = nIdx * 4;
-          const nr = data[nOff];
-          const ng = data[nOff + 1];
-          const nb = data[nOff + 2];
-          const dBgSq = (nr - bgR) ** 2 + (ng - bgG) ** 2 + (nb - bgB) ** 2;
-          const dStepSq = (nr - pr) ** 2 + (ng - pg) ** 2 + (nb - pb) ** 2;
-          if (dBgSq <= maxBgDistSq && dStepSq <= maxStepDiffSq) {
-            isBg[nIdx] = 1;
-            queue[tail++] = nIdx;
+      };
+
+      if (x > 0) checkNeighbor(pIdx - 1);
+      if (x + 1 < width) checkNeighbor(pIdx + 1);
+      if (y > 0) checkNeighbor(pIdx - width);
+      if (y + 1 < height) checkNeighbor(pIdx + width);
+    }
+
+    // Stage 2: Lower-zone floor shadow cleanup (turntable cast shadow below the object base)
+    const shadowZoneStartY = Math.floor(height * 0.62);
+    const maxShadowDistSq = Math.max(62, maxBgDist * 2.6) ** 2;
+    const maxShadowStepSq = 24 * 24;
+    const maxShadowLuma = Math.max(72, bgLuma + 24);
+
+    head = 0;
+    tail = 0;
+    for (let y = shadowZoneStartY; y < height; y++) {
+      const rowOffset = y * width;
+      for (let x = 0; x < width; x++) {
+        const pIdx = rowOffset + x;
+        if (isBg[pIdx] === 1) {
+          // Only enqueue boundary bg pixels touching foreground to keep BFS super fast
+          const touchesFg =
+            (x > 0 && isBg[pIdx - 1] === 0) ||
+            (x + 1 < width && isBg[pIdx + 1] === 0) ||
+            (y > shadowZoneStartY && isBg[pIdx - width] === 0) ||
+            (y + 1 < height && isBg[pIdx + width] === 0);
+          if (touchesFg) {
+            queue[tail++] = pIdx;
           }
         }
       }
     }
 
-    // Clear all confirmed background pixels & anti-alias only the 1px outer silhouette rim
-    const featherThresh = maxBgDist * 1.45;
+    while (head < tail) {
+      const pIdx = queue[head++];
+      const pOff = pIdx * 4;
+      const pr = data[pOff];
+      const pg = data[pOff + 1];
+      const pb = data[pOff + 2];
+
+      const x = pIdx % width;
+      const y = (pIdx - x) / width;
+
+      const checkShadowNeighbor = (nIdx: number, ny: number) => {
+        if (ny < shadowZoneStartY || isBg[nIdx] !== 0) return;
+        const nOff = nIdx * 4;
+        const nr = data[nOff];
+        const ng = data[nOff + 1];
+        const nb = data[nOff + 2];
+
+        const luma = 0.299 * nr + 0.587 * ng + 0.114 * nb;
+        const chroma = Math.max(nr, ng, nb) - Math.min(nr, ng, nb);
+        if (luma > maxShadowLuma || chroma > 24) return;
+
+        const dBgSq = (nr - bgR) ** 2 + (ng - bgG) ** 2 + (nb - bgB) ** 2;
+        const dStepSq = (nr - pr) ** 2 + (ng - pg) ** 2 + (nb - pb) ** 2;
+        if (dBgSq <= maxShadowDistSq && dStepSq <= maxShadowStepSq) {
+          isBg[nIdx] = 1;
+          queue[tail++] = nIdx;
+        }
+      };
+
+      if (x > 0) checkShadowNeighbor(pIdx - 1, y);
+      if (x + 1 < width) checkShadowNeighbor(pIdx + 1, y);
+      if (y > shadowZoneStartY) checkShadowNeighbor(pIdx - width, y - 1);
+      if (y + 1 < height) checkShadowNeighbor(pIdx + width, y + 1);
+    }
+
+    // Stage 3: Connected-component filter — removes floating QR codes, corner watermarks & stray specks
+    const compLabel = new Int32Array(total);
+    const compSizes: number[] = [0];
+    let currentLabel = 0;
+    let largestSize = 0;
+
+    for (let i = 0; i < total; i++) {
+      if (isBg[i] === 0 && compLabel[i] === 0) {
+        currentLabel += 1;
+        let qHead = 0;
+        let qTail = 0;
+        compLabel[i] = currentLabel;
+        queue[qTail++] = i;
+
+        while (qHead < qTail) {
+          const pIdx = queue[qHead++];
+          const x = pIdx % width;
+          const y = (pIdx - x) / width;
+
+          if (x > 0) {
+            const n = pIdx - 1;
+            if (isBg[n] === 0 && compLabel[n] === 0) {
+              compLabel[n] = currentLabel;
+              queue[qTail++] = n;
+            }
+          }
+          if (x + 1 < width) {
+            const n = pIdx + 1;
+            if (isBg[n] === 0 && compLabel[n] === 0) {
+              compLabel[n] = currentLabel;
+              queue[qTail++] = n;
+            }
+          }
+          if (y > 0) {
+            const n = pIdx - width;
+            if (isBg[n] === 0 && compLabel[n] === 0) {
+              compLabel[n] = currentLabel;
+              queue[qTail++] = n;
+            }
+          }
+          if (y + 1 < height) {
+            const n = pIdx + width;
+            if (isBg[n] === 0 && compLabel[n] === 0) {
+              compLabel[n] = currentLabel;
+              queue[qTail++] = n;
+            }
+          }
+        }
+
+        compSizes[currentLabel] = qTail;
+        if (qTail > largestSize) {
+          largestSize = qTail;
+        }
+      }
+    }
+
+    if (largestSize > 0) {
+      const minKeepSize = largestSize * 0.08;
+      for (let i = 0; i < total; i++) {
+        const lbl = compLabel[i];
+        if (lbl > 0 && compSizes[lbl] < minKeepSize) {
+          isBg[i] = 1;
+        }
+      }
+    }
+
+    // Stage 4: Apply transparency + crisp 1-2px outer silhouette anti-aliasing & despill
+    const featherThresh = maxBgDist * 1.55;
     for (let y = 0; y < height; y++) {
       const rowOffset = y * width;
       for (let x = 0; x < width; x++) {
@@ -205,7 +284,6 @@ function processChromaFrame(
           continue;
         }
 
-        // Check if strictly adjacent to a background pixel (1px silhouette edge)
         const touchesBg =
           (x > 0 && isBg[pIdx - 1] === 1) ||
           (x + 1 < width && isBg[pIdx + 1] === 1) ||
@@ -217,10 +295,8 @@ function processChromaFrame(
             (data[off] - bgR) ** 2 + (data[off + 1] - bgG) ** 2 + (data[off + 2] - bgB) ** 2
           );
           if (dist < featherThresh) {
-            // Smooth 1px edge feather while keeping silhouette crisp
-            const alphaFactor = Math.max(0.28, Math.min(1, dist / featherThresh));
+            const alphaFactor = Math.max(0.25, Math.min(1, dist / featherThresh));
             data[off + 3] = Math.round(255 * alphaFactor);
-            // Gentle edge color despill toward foreground contrast
             const keep = 0.72;
             const inv = 1 - keep;
             data[off] = Math.max(0, Math.min(255, Math.round((data[off] - bgR * inv) / keep)));
@@ -234,7 +310,6 @@ function processChromaFrame(
             );
           }
         }
-        // All interior foreground pixels stay 100% opaque (alpha = 255) and untouched!
       }
     }
 
@@ -259,7 +334,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const framesRef = useRef<HTMLCanvasElement[]>([]);
-  const progressRef = useRef<number>(0); // 0..1 normalized rotation
+  const progressRef = useRef<number>(0);
   const velocityRef = useRef<number>(0);
   const isDraggingRef = useRef<boolean>(false);
   const lastPointerXRef = useRef<number>(0);
@@ -277,7 +352,6 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   const resolvedUrl = resolveDriveMediaUrl(videoUrl, 'video');
   const computedLight = computeViewerLighting(activePreset, lightingSettings, usePresetDefaults);
 
-  // Extract evenly-spaced turntable frames for instant zero-lag 360° scrubbing
   useEffect(() => {
     let cancelled = false;
     framesRef.current = [];
@@ -410,7 +484,6 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     };
   }, [resolvedUrl, chromaRemove, cropMargin]);
 
-  // Continuous smooth Canvas renderer for extracted turntable frames
   useEffect(() => {
     if (fallbackVideoMode) return;
     const canvas = canvasRef.current;
@@ -471,7 +544,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         // Subtle museum spotlight disc & pedestal shadow underneath object
         const shadowW = drawW * 0.64;
         const shadowH = Math.max(18 * dpr, drawH * 0.11);
-        const shadowY = Math.min(ch - bottomSafe * 0.72, drawY + drawH * 0.94);
+        const shadowY = Math.min(ch - bottomSafe * 0.72, drawY + drawH * 0.9);
         const grad = ctx.createRadialGradient(
           cw / 2,
           shadowY,
@@ -489,7 +562,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         ctx.fill();
 
         if (chromaRemove) {
-          ctx.strokeStyle = 'rgba(212, 175, 55, 0.22)';
+          ctx.strokeStyle = 'rgba(212, 175, 55, 0.24)';
           ctx.lineWidth = 1.5 * dpr;
           ctx.beginPath();
           ctx.ellipse(cw / 2, shadowY, shadowW * 0.42, shadowH * 0.62, 0, 0, Math.PI * 2);
@@ -520,7 +593,6 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     };
   }, [fallbackVideoMode, chromaRemove]);
 
-  // Fallback video autoRotate scrubber if frame extraction wasn't possible
   useEffect(() => {
     if (!fallbackVideoMode || !fallbackVideoRef.current || fallbackDuration <= 0) return;
     let rafId = 0;
@@ -565,7 +637,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {
-      // ignore if already released
+      // ignore
     }
   };
 
@@ -590,7 +662,6 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       }}
       aria-label={`Trình xoay 360 độ cho ${title}`}
     >
-      {/* Subtle overhead museum spotlight cone */}
       <div
         className="pointer-events-none absolute inset-x-0 top-0 h-[55%] opacity-55"
         style={{
@@ -632,7 +703,6 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         </div>
       )}
 
-      {/* Frame Extraction Progress Toast */}
       {extractProgress !== null && (
         <div className="pointer-events-none fixed left-1/2 top-24 z-20 -translate-x-1/2 rounded-xl border border-amber-500/30 bg-[#171310]/95 px-6 py-3 text-center shadow-2xl">
           <p className="text-xs font-medium text-amber-200">
