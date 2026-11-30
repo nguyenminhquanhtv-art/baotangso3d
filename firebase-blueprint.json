@@ -36,6 +36,19 @@
         "lobbyTvVideoDriveId": { "type": "string", "maxLength": 128 },
         "lobbyTvVideoTitle": { "type": "string", "maxLength": 160 },
         "lobbyTvIdleMessage": { "type": "string", "maxLength": 300 },
+        "lightingPreset": {
+          "type": "string",
+          "enum": ["antique-spot", "warm-heritage", "chiaroscuro", "soft-museum", "studio-restoration"],
+          "maxLength": 32
+        },
+        "lightingExposure": { "type": "number" },
+        "lightingKeyIntensity": { "type": "number" },
+        "lightingAmbientIntensity": { "type": "number" },
+        "lightingWarmth": {
+          "type": "string",
+          "enum": ["candle-amber", "warm-tungsten", "neutral-gallery"],
+          "maxLength": 32
+        },
         "driveFolderId": { "type": "string", "maxLength": 128 },
         "customFieldDefs": { "type": "array" },
         "defaultPaintings": { "type": "array" },
@@ -76,6 +89,11 @@
         "lobbyTvVideoDriveId",
         "lobbyTvVideoTitle",
         "lobbyTvIdleMessage",
+        "lightingPreset",
+        "lightingExposure",
+        "lightingKeyIntensity",
+        "lightingAmbientIntensity",
+        "lightingWarmth",
         "driveFolderId",
         "customFieldDefs",
         "defaultPaintings",
@@ -105,6 +123,11 @@
         "hasGlassCase": { "type": "boolean" },
         "hasSpotlights": { "type": "boolean" },
         "hasVelvetStanchions": { "type": "boolean" },
+        "lightingPreset": {
+          "type": "string",
+          "enum": ["inherit", "antique-spot", "warm-heritage", "chiaroscuro", "soft-museum", "studio-restoration"],
+          "maxLength": 32
+        },
         "paintings": { "type": "array" },
         "customFields": { "type": "array" },
         "featured": { "type": "boolean" },

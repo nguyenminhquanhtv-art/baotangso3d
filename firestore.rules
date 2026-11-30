@@ -71,6 +71,11 @@ service cloud.firestore {
         'lobbyTvVideoDriveId',
         'lobbyTvVideoTitle',
         'lobbyTvIdleMessage',
+        'lightingPreset',
+        'lightingExposure',
+        'lightingKeyIntensity',
+        'lightingAmbientIntensity',
+        'lightingWarmth',
         'driveFolderId',
         'customFieldDefs',
         'defaultPaintings',
@@ -110,6 +115,11 @@ service cloud.firestore {
         'lobbyTvVideoDriveId',
         'lobbyTvVideoTitle',
         'lobbyTvIdleMessage',
+        'lightingPreset',
+        'lightingExposure',
+        'lightingKeyIntensity',
+        'lightingAmbientIntensity',
+        'lightingWarmth',
         'driveFolderId',
         'customFieldDefs',
         'defaultPaintings',
@@ -149,6 +159,11 @@ service cloud.firestore {
       data.lobbyTvVideoDriveId is string && data.lobbyTvVideoDriveId.size() <= 128 &&
       data.lobbyTvVideoTitle is string && data.lobbyTvVideoTitle.size() <= 160 &&
       data.lobbyTvIdleMessage is string && data.lobbyTvIdleMessage.size() <= 300 &&
+      data.lightingPreset in ['antique-spot', 'warm-heritage', 'chiaroscuro', 'soft-museum', 'studio-restoration'] &&
+      data.lightingExposure is number && data.lightingExposure >= 0.45 && data.lightingExposure <= 1.35 &&
+      data.lightingKeyIntensity is number && data.lightingKeyIntensity >= 0.2 && data.lightingKeyIntensity <= 2.2 &&
+      data.lightingAmbientIntensity is number && data.lightingAmbientIntensity >= 0.05 && data.lightingAmbientIntensity <= 1.1 &&
+      data.lightingWarmth in ['candle-amber', 'warm-tungsten', 'neutral-gallery'] &&
       data.driveFolderId is string && data.driveFolderId.size() <= 128 &&
       data.customFieldDefs is list && data.customFieldDefs.size() <= 15 &&
       (data.customFieldDefs.size() == 0 || data.customFieldDefs[0] is map) &&
@@ -205,6 +220,7 @@ service cloud.firestore {
         'hasGlassCase',
         'hasSpotlights',
         'hasVelvetStanchions',
+        'lightingPreset',
         'paintings',
         'customFields',
         'featured',
@@ -231,6 +247,7 @@ service cloud.firestore {
       data.hasGlassCase is bool &&
       data.hasSpotlights is bool &&
       data.hasVelvetStanchions is bool &&
+      (!('lightingPreset' in data) || data.lightingPreset in ['inherit', 'antique-spot', 'warm-heritage', 'chiaroscuro', 'soft-museum', 'studio-restoration']) &&
       data.paintings is list && data.paintings.size() <= 8 &&
       (data.paintings.size() == 0 || data.paintings[0] is map) &&
       data.customFields is list && data.customFields.size() <= 15 &&
@@ -286,6 +303,11 @@ service cloud.firestore {
           'lobbyTvVideoDriveId',
           'lobbyTvVideoTitle',
           'lobbyTvIdleMessage',
+          'lightingPreset',
+          'lightingExposure',
+          'lightingKeyIntensity',
+          'lightingAmbientIntensity',
+          'lightingWarmth',
           'driveFolderId',
           'customFieldDefs',
           'defaultPaintings',
@@ -325,6 +347,7 @@ service cloud.firestore {
           'hasGlassCase',
           'hasSpotlights',
           'hasVelvetStanchions',
+          'lightingPreset',
           'paintings',
           'customFields',
           'featured',

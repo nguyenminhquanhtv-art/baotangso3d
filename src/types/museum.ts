@@ -38,6 +38,13 @@ export interface GalleryPainting {
 export type ProceduralModelKey = 'camera' | 'microphone' | 'recorder' | 'none';
 export type MuseumThemeMode = 'classical-dark' | 'archival-ivory';
 export type SeasonalTheme = 'none' | 'noel' | 'tet';
+export type ExhibitLightingPreset =
+  | 'antique-spot'
+  | 'warm-heritage'
+  | 'chiaroscuro'
+  | 'soft-museum'
+  | 'studio-restoration';
+export type LightingWarmth = 'candle-amber' | 'warm-tungsten' | 'neutral-gallery';
 
 export interface MuseumSettings {
   siteTitle: string;
@@ -71,6 +78,11 @@ export interface MuseumSettings {
   lobbyTvVideoDriveId: string;
   lobbyTvVideoTitle: string;
   lobbyTvIdleMessage: string;
+  lightingPreset: ExhibitLightingPreset;
+  lightingExposure: number;
+  lightingKeyIntensity: number;
+  lightingAmbientIntensity: number;
+  lightingWarmth: LightingWarmth;
   driveFolderId: string;
   customFieldDefs: CustomFieldDef[];
   defaultPaintings: GalleryPainting[];
@@ -96,6 +108,7 @@ export interface MuseumExhibit {
   hasGlassCase: boolean;
   hasSpotlights: boolean;
   hasVelvetStanchions: boolean;
+  lightingPreset?: ExhibitLightingPreset | 'inherit';
   paintings: GalleryPainting[];
   customFields: CustomFieldValue[];
   featured: boolean;

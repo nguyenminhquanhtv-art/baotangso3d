@@ -71,6 +71,11 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   lobbyTvVideoDriveId: '',
   lobbyTvVideoTitle: 'Phim Giới thiệu Bảo tàng Số HTV',
   lobbyTvIdleMessage: 'Chào mừng bạn đến tham quan bảo tàng số HTV',
+  lightingPreset: 'antique-spot',
+  lightingExposure: 0.78,
+  lightingKeyIntensity: 0.95,
+  lightingAmbientIntensity: 0.24,
+  lightingWarmth: 'warm-tungsten',
   driveFolderId: '',
   customFieldDefs: [
     { key: 'year_commissioned', label: 'Năm đưa vào sử dụng' },

@@ -19,12 +19,31 @@ import {
 } from 'lucide-react';
 import { DEFAULT_PAINTINGS } from '../data/defaultMuseumData';
 import { formatBytes, resolveDriveMediaUrl } from '../lib/driveService';
+import {
+  LIGHTING_PRESETS,
+  LIGHTING_PRESET_ORDER,
+  computeViewerLighting,
+} from '../lib/lightingPresets';
 import { buildProceduralExhibit } from '../three/proceduralExhibits';
-import { GalleryPainting, MuseumExhibit, TextStyleConfig } from '../types/museum';
+import {
+  ExhibitLightingPreset,
+  GalleryPainting,
+  MuseumExhibit,
+  MuseumSettings,
+  TextStyleConfig,
+} from '../types/museum';
 
 interface MuseumViewer3DProps {
   exhibit: MuseumExhibit;
   defaultPaintings: GalleryPainting[];
+  lightingSettings: Pick<
+    MuseumSettings,
+    | 'lightingPreset'
+    | 'lightingExposure'
+    | 'lightingKeyIntensity'
+    | 'lightingAmbientIntensity'
+    | 'lightingWarmth'
+  >;
   isMusicPlaying: boolean;
   onToggleMusic: () => void;
   onClose: () => void;
@@ -516,14 +535,21 @@ function createRadialShadowTexture(): THREE.CanvasTexture {
 export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   exhibit,
   defaultPaintings,
+  lightingSettings,
   isMusicPlaying,
   onToggleMusic,
   onClose,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
 
+  const configuredPreset: ExhibitLightingPreset =
+    exhibit.lightingPreset && exhibit.lightingPreset !== 'inherit'
+      ? exhibit.lightingPreset
+      : lightingSettings.lightingPreset;
+
   const [autoRotate, setAutoRotate] = useState(true);
-  const [lightingMood, setLightingMood] = useState<'warm' | 'studio'>('warm');
+  const [activePreset, setActivePreset] = useState<ExhibitLightingPreset>(configuredPreset);
+  const [usePresetDefaults, setUsePresetDefaults] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
   const [showInfo, setShowInfo] = useState(false);
   const [loadProgress, setLoadProgress] = useState<number | null>(exhibit.glbUrl ? 5 : null);
@@ -540,9 +566,14 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
   const sceneActionsRef = useRef<{
     focusCenter: (preset?: 'overview' | 'closeup' | 'gallery') => void;
-    setMood: (mood: 'warm' | 'studio') => void;
+    applyLighting: (preset: ExhibitLightingPreset, useRecommended: boolean) => void;
     triggerRender: () => void;
   } | null>(null);
+
+  useEffect(() => {
+    setActivePreset(configuredPreset);
+    setUsePresetDefaults(false);
+  }, [configuredPreset, exhibit.id]);
 
   const paintingsToDisplay =
     exhibit.paintings && exhibit.paintings.length > 0
@@ -574,7 +605,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 0.78;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
@@ -685,18 +716,19 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       });
     }
 
-    // Studio reflection map via RoomEnvironment
+    // Studio reflection map via RoomEnvironment (modulated down via scene.environmentIntensity so vintage gear never looks plastic)
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
     const envTex = pmremGenerator.fromScene(new RoomEnvironment(), 0.04).texture;
     scene.environment = envTex;
+    scene.environmentIntensity = 0.22;
     pmremGenerator.dispose();
 
     // Lighting rig (<= 3 shadow casters)
-    const hemiLight = new THREE.HemisphereLight(0xcbd5e1, 0x3b2614, 0.72);
+    const hemiLight = new THREE.HemisphereLight(0xd6cfc6, 0x2b1d12, 0.34);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffe4b5, 2.1);
-    keyLight.position.set(4.5, 7.5, 4.5);
+    const keyLight = new THREE.DirectionalLight(0xffe2b0, 0.95);
+    keyLight.position.set(4.4, 7.2, 4.0);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
     keyLight.shadow.camera.near = 1;
@@ -709,12 +741,12 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x93c5fd, 0.85);
+    const rimLight = new THREE.DirectionalLight(0xffc878, 0.36);
     rimLight.position.set(-5, 4, -4.5);
     scene.add(rimLight);
 
-    const heroSpot = new THREE.SpotLight(0xffdfb0, 22, 16, Math.PI / 5, 0.65, 1.4);
-    heroSpot.position.set(0, 6.4, 1.2);
+    const heroSpot = new THREE.SpotLight(0xffdbb0, 13.5, 16, Math.PI / 6.8, 0.78, 1.4);
+    heroSpot.position.set(0.1, 6.2, 1.15);
     heroSpot.target.position.set(0, 1.45, 0);
     scene.add(heroSpot);
     scene.add(heroSpot.target);
@@ -1284,7 +1316,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
                     for (const m of mats) {
                       if ('envMapIntensity' in m) {
-                        (m as THREE.MeshStandardMaterial).envMapIntensity = 1.25;
+                        (m as THREE.MeshStandardMaterial).envMapIntensity = 0.85;
                       }
                     }
                   }
@@ -1348,6 +1380,44 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       requestRender();
     });
 
+    const applyLightingRig = (presetId: ExhibitLightingPreset, useRecommended: boolean) => {
+      const cfg = computeViewerLighting(presetId, lightingSettings, useRecommended);
+      renderer.toneMappingExposure = cfg.exposure;
+      scene.environmentIntensity = cfg.environmentIntensity;
+      scene.background = new THREE.Color(cfg.bgHex);
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.color.setHex(cfg.bgHex);
+      }
+
+      hemiLight.color.setHex(cfg.hemiSky);
+      hemiLight.groundColor.setHex(cfg.hemiGround);
+      hemiLight.intensity = cfg.hemiIntensity;
+
+      keyLight.color.setHex(cfg.keyColor);
+      keyLight.intensity = cfg.keyIntensity;
+      keyLight.position.set(...cfg.keyPosition);
+
+      rimLight.color.setHex(cfg.rimColor);
+      rimLight.intensity = cfg.rimIntensity;
+
+      heroSpot.color.setHex(cfg.spotColor);
+      heroSpot.intensity = cfg.spotIntensity;
+      heroSpot.angle = cfg.spotAngle;
+      heroSpot.penumbra = cfg.spotPenumbra;
+      heroSpot.position.set(...cfg.spotPosition);
+
+      for (const sl of miniSpotLights) {
+        sl.color.setHex(cfg.miniSpotColor);
+        sl.intensity = cfg.miniSpotIntensity;
+      }
+      for (const lm of miniSpotLensMats) {
+        lm.emissive.setHex(cfg.miniSpotLensEmissive);
+      }
+      requestRender();
+    };
+
+    applyLightingRig(activePreset, usePresetDefaults);
+
     sceneActionsRef.current = {
       focusCenter: (preset = 'overview') => {
         setSelectedPainting(null);
@@ -1359,33 +1429,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
           startTransition(defaultCamPos, defaultTarget);
         }
       },
-      setMood: (mood) => {
-        if (mood === 'studio') {
-          keyLight.color.setHex(0xffffff);
-          keyLight.intensity = 2.4;
-          hemiLight.intensity = 1.05;
-          heroSpot.intensity = 18;
-          for (const sl of miniSpotLights) {
-            sl.color.setHex(0xfff7e6);
-            sl.intensity = 10;
-          }
-          for (const lm of miniSpotLensMats) {
-            lm.emissive.setHex(0xfff4d4);
-          }
-        } else {
-          keyLight.color.setHex(0xffe4b5);
-          keyLight.intensity = 2.1;
-          hemiLight.intensity = 0.72;
-          heroSpot.intensity = 22;
-          for (const sl of miniSpotLights) {
-            sl.color.setHex(0xffe1a8);
-            sl.intensity = 12;
-          }
-          for (const lm of miniSpotLensMats) {
-            lm.emissive.setHex(0xffd78a);
-          }
-        }
-        requestRender();
+      applyLighting: (preset, useRecommended) => {
+        applyLightingRig(preset, useRecommended);
       },
       triggerRender: () => {
         requestRender();
@@ -1496,10 +1541,24 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     }
   }, [autoRotate]);
 
-  const handleMoodToggle = () => {
-    const next = lightingMood === 'warm' ? 'studio' : 'warm';
-    setLightingMood(next);
-    sceneActionsRef.current?.setMood(next);
+  useEffect(() => {
+    sceneActionsRef.current?.applyLighting(activePreset, usePresetDefaults);
+  }, [
+    activePreset,
+    usePresetDefaults,
+    lightingSettings.lightingPreset,
+    lightingSettings.lightingExposure,
+    lightingSettings.lightingKeyIntensity,
+    lightingSettings.lightingAmbientIntensity,
+    lightingSettings.lightingWarmth,
+  ]);
+
+  const handleCycleLightingPreset = () => {
+    const idx = LIGHTING_PRESET_ORDER.indexOf(activePreset);
+    const next = LIGHTING_PRESET_ORDER[(idx + 1) % LIGHTING_PRESET_ORDER.length];
+    const isAdminConfigured = next === configuredPreset;
+    setActivePreset(next);
+    setUsePresetDefaults(!isAdminConfigured);
   };
 
   return (
@@ -1808,11 +1867,12 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
             <button
               type="button"
-              onClick={handleMoodToggle}
+              onClick={handleCycleLightingPreset}
+              title="Nhấn để đổi kiểu đánh đèn trưng bày 3D"
               className="flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
             >
-              <Sun className="h-3.5 w-3.5" />
-              <span>{lightingMood === 'warm' ? 'Đèn bảo tàng' : 'Ánh sáng Studio'}</span>
+              <Sun className="h-3.5 w-3.5 text-amber-300" />
+              <span>Đèn: {LIGHTING_PRESETS[activePreset].shortLabel}</span>
             </button>
 
             <button

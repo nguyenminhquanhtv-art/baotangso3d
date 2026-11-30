@@ -18,10 +18,10 @@ import {
 } from 'lucide-react';
 import { resolveDriveMediaUrl } from '../lib/driveService';
 import {
-  AnimatedVisitor,
-  populateMuseumVisitors,
-  updateMuseumVisitors,
-} from '../three/museumVisitors';
+  clampLightingNumber,
+  getWarmthPalette,
+  sanitizeLightingWarmth,
+} from '../lib/lightingPresets';
 import { GalleryPainting, MuseumExhibit, MuseumSettings, TextStyleConfig } from '../types/museum';
 
 export type HallRoom = 'lobby' | 'paintings' | 'exhibits';
@@ -690,6 +690,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     toggleLobbyTv: () => void;
     getCurrentZ: () => number;
   } | null>(null);
+  const hallLightingRef = useRef<{
+    apply: (s: MuseumSettings) => void;
+  } | null>(null);
 
   const paintingsList: GalleryPainting[] =
     settings.artGalleryPaintings && settings.artGalleryPaintings.length > 0
@@ -732,7 +735,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.24;
+    renderer.toneMappingExposure = 0.92;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
@@ -768,10 +771,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 160);
 
     // Rich Museum Three-Point & Warm Chandelier Lighting (3 lights max for smooth mobile FPS)
-    const hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x3b2a1e, 1.35);
+    const hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x3b2a1e, 0.88);
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff2db, 1.75);
+    const keyLight = new THREE.DirectionalLight(0xfff2db, 1.45);
     keyLight.position.set(2.8, 10.0, 5.2);
     keyLight.castShadow = !isSoftwareGl;
     keyLight.shadow.mapSize.set(1024, 1024);
@@ -779,9 +782,41 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     keyLight.shadow.normalBias = 0.02;
     scene.add(keyLight);
 
-    const accentPoint = new THREE.PointLight(0xffd796, 2.8, 32, 1.3);
+    const accentPoint = new THREE.PointLight(0xffd796, 2.3, 32, 1.3);
     accentPoint.position.set(0, 6.2, 0.5);
     scene.add(accentPoint);
+
+    const applyHallLighting = (s: MuseumSettings) => {
+      const exp = clampLightingNumber(s.lightingExposure, 0.45, 1.35, 0.78);
+      const keyVal = clampLightingNumber(s.lightingKeyIntensity, 0.2, 2.2, 0.95);
+      const ambVal = clampLightingNumber(s.lightingAmbientIntensity, 0.05, 1.1, 0.24);
+      const warmth = sanitizeLightingWarmth(s.lightingWarmth, 'warm-tungsten');
+      const palette = getWarmthPalette(warmth);
+
+      const presetEnvBoost =
+        s.lightingPreset === 'chiaroscuro'
+          ? 0.78
+          : s.lightingPreset === 'studio-restoration'
+          ? 1.15
+          : 1.0;
+
+      renderer.toneMappingExposure = THREE.MathUtils.clamp(exp * 1.16, 0.62, 1.35);
+      scene.environmentIntensity = THREE.MathUtils.clamp(
+        (0.14 + ambVal * 0.72) * presetEnvBoost,
+        0.12,
+        0.92
+      );
+      hemiLight.intensity = THREE.MathUtils.clamp(0.42 + ambVal * 1.65, 0.36, 1.72);
+      hemiLight.color.setHex(palette.hemiSky);
+      hemiLight.groundColor.setHex(palette.hemiGround);
+
+      keyLight.intensity = THREE.MathUtils.clamp(0.62 + keyVal * 0.85, 0.52, 2.25);
+      keyLight.color.setHex(palette.keyColor);
+
+      accentPoint.intensity = THREE.MathUtils.clamp(0.9 + keyVal * 1.45, 0.75, 3.6);
+      accentPoint.color.setHex(palette.spotColor);
+    };
+    applyHallLighting(settings);
 
     // Shared Luxury Architectural Materials
     const marbleFloorTex = registerDisposable(createLuxuryMarbleFloorTexture());
@@ -2264,18 +2299,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       camera.lookAt(0, 2.4, corridorCurrentZ - 6);
     }
 
-    // Populate authentic Vietnamese museum visitors (Cựu chiến binh, Áo dài, Trẻ em)
-    const visitorsEndZ =
-      room === 'lobby'
-        ? -8
-        : -(Math.max(3, Math.ceil((room === 'paintings' ? paintingsList.length : exhibits.length) / 2)) * 4.4 + 4.4);
-    const museumVisitors: AnimatedVisitor[] = populateMuseumVisitors({
-      scene,
-      room,
-      endZ: visitorsEndZ,
-      disposables,
-    });
-
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
@@ -2285,7 +2308,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let renderBusy = false;
     let renderDirty = false;
     let lastTickTime = performance.now();
-    let visitorElapsed = 0;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -2322,11 +2344,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         const rawDt = Math.max(0.001, (now - lastTickTime) / 1000);
         const dt = Math.min(0.05, rawDt);
         lastTickTime = now;
-        visitorElapsed += Math.min(0.15, rawDt);
 
-        updateMuseumVisitors(museumVisitors, visitorElapsed);
-
-        let needsMoreFrames = museumVisitors.length > 0 || isTvPlaying;
+        let needsMoreFrames = isTvPlaying;
 
         if (isTvPlaying && tvVideoTex && tvVideoEl && tvVideoEl.readyState >= 2) {
           tvVideoTex.needsUpdate = true;
@@ -2500,6 +2519,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       getCurrentZ: () => corridorTargetZ,
     };
 
+    hallLightingRef.current = {
+      apply: (nextSettings: MuseumSettings) => {
+        if (disposed) return;
+        applyHallLighting(nextSettings);
+        requestRender();
+      },
+    };
+
     const rayTargets = Array.from(clickTargets.keys());
     let pointerDownPos = { x: 0, y: 0 };
     let isDraggingCorridor = false;
@@ -2654,6 +2681,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
       corridorControlRef.current = null;
+      hallLightingRef.current = null;
       if (isTvPlaying) {
         isTvPlaying = false;
         onLobbyTvPlaybackChangeRef.current?.(false);
@@ -2706,6 +2734,17 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     paintingsList,
     exhibits,
     initialCorridorZ,
+  ]);
+
+  useEffect(() => {
+    hallLightingRef.current?.apply(settings);
+  }, [
+    settings,
+    settings.lightingPreset,
+    settings.lightingExposure,
+    settings.lightingKeyIntensity,
+    settings.lightingAmbientIntensity,
+    settings.lightingWarmth,
   ]);
 
   const activePainting =

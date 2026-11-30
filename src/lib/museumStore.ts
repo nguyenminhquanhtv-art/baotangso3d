@@ -13,6 +13,11 @@ import {
 } from 'firebase/firestore';
 import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS } from '../data/defaultMuseumData';
 import {
+  clampLightingNumber,
+  sanitizeLightingPreset,
+  sanitizeLightingWarmth,
+} from './lightingPresets';
+import {
   MuseumExhibit,
   MuseumSettings,
   MuseumVisitStats,
@@ -133,6 +138,32 @@ export function subscribeMuseumSettings(
             300,
             DEFAULT_MUSEUM_SETTINGS.lobbyTvIdleMessage
           ),
+          lightingPreset: sanitizeLightingPreset(
+            raw.lightingPreset,
+            DEFAULT_MUSEUM_SETTINGS.lightingPreset
+          ),
+          lightingExposure: clampLightingNumber(
+            raw.lightingExposure,
+            0.45,
+            1.35,
+            DEFAULT_MUSEUM_SETTINGS.lightingExposure
+          ),
+          lightingKeyIntensity: clampLightingNumber(
+            raw.lightingKeyIntensity,
+            0.2,
+            2.2,
+            DEFAULT_MUSEUM_SETTINGS.lightingKeyIntensity
+          ),
+          lightingAmbientIntensity: clampLightingNumber(
+            raw.lightingAmbientIntensity,
+            0.05,
+            1.1,
+            DEFAULT_MUSEUM_SETTINGS.lightingAmbientIntensity
+          ),
+          lightingWarmth: sanitizeLightingWarmth(
+            raw.lightingWarmth,
+            DEFAULT_MUSEUM_SETTINGS.lightingWarmth
+          ),
           driveFolderId: sanitizeString(raw.driveFolderId, 128, ''),
           customFieldDefs: Array.isArray(raw.customFieldDefs)
             ? raw.customFieldDefs.slice(0, 15)
@@ -226,6 +257,12 @@ function mapExhibitDoc(id: string, raw: Record<string, unknown>): MuseumExhibit 
     hasGlassCase: Boolean(raw.hasGlassCase),
     hasSpotlights: Boolean(raw.hasSpotlights),
     hasVelvetStanchions: Boolean(raw.hasVelvetStanchions),
+    lightingPreset:
+      raw.lightingPreset === 'inherit'
+        ? 'inherit'
+        : raw.lightingPreset
+        ? sanitizeLightingPreset(raw.lightingPreset, 'antique-spot')
+        : 'inherit',
     paintings: Array.isArray(raw.paintings) ? raw.paintings.slice(0, 8) : [],
     customFields: Array.isArray(raw.customFields) ? raw.customFields.slice(0, 15) : [],
     featured: Boolean(raw.featured),
@@ -295,6 +332,32 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       (settings.lobbyTvIdleMessage || '').trim(),
       300,
       DEFAULT_MUSEUM_SETTINGS.lobbyTvIdleMessage
+    ),
+    lightingPreset: sanitizeLightingPreset(
+      settings.lightingPreset,
+      DEFAULT_MUSEUM_SETTINGS.lightingPreset
+    ),
+    lightingExposure: clampLightingNumber(
+      settings.lightingExposure,
+      0.45,
+      1.35,
+      DEFAULT_MUSEUM_SETTINGS.lightingExposure
+    ),
+    lightingKeyIntensity: clampLightingNumber(
+      settings.lightingKeyIntensity,
+      0.2,
+      2.2,
+      DEFAULT_MUSEUM_SETTINGS.lightingKeyIntensity
+    ),
+    lightingAmbientIntensity: clampLightingNumber(
+      settings.lightingAmbientIntensity,
+      0.05,
+      1.1,
+      DEFAULT_MUSEUM_SETTINGS.lightingAmbientIntensity
+    ),
+    lightingWarmth: sanitizeLightingWarmth(
+      settings.lightingWarmth,
+      DEFAULT_MUSEUM_SETTINGS.lightingWarmth
     ),
     driveFolderId: sanitizeString(settings.driveFolderId.trim(), 128, ''),
     customFieldDefs: settings.customFieldDefs.slice(0, 15).map((f) => {
@@ -378,6 +441,10 @@ export async function saveExhibit(
     hasGlassCase: Boolean(exhibit.hasGlassCase),
     hasSpotlights: Boolean(exhibit.hasSpotlights),
     hasVelvetStanchions: Boolean(exhibit.hasVelvetStanchions),
+    lightingPreset:
+      exhibit.lightingPreset && exhibit.lightingPreset !== 'inherit'
+        ? sanitizeLightingPreset(exhibit.lightingPreset, 'antique-spot')
+        : 'inherit',
     paintings: exhibit.paintings.slice(0, 8).map((p) => {
       const tfs = sanitizeFontSize(p.titleFontSize);
       const tcol = sanitizeColorHex(p.titleColor);

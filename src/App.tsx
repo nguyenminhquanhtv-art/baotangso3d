@@ -373,6 +373,7 @@ function MuseumApp() {
           <MuseumViewer3D
             exhibit={selectedExhibit}
             defaultPaintings={settings.defaultPaintings}
+            lightingSettings={settings}
             isMusicPlaying={isMusicPlaying}
             onToggleMusic={handleToggleMusic}
             onClose={() => setSelectedExhibit(null)}
