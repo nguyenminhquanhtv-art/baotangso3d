@@ -221,6 +221,12 @@ service cloud.firestore {
         'hasSpotlights',
         'hasVelvetStanchions',
         'lightingPreset',
+        'turntableVideoUrl',
+        'turntableDriveId',
+        'turntableFileName',
+        'turntableFileSize',
+        'turntableChromaRemove',
+        'turntableCropMargin',
         'paintings',
         'customFields',
         'featured',
@@ -248,6 +254,12 @@ service cloud.firestore {
       data.hasSpotlights is bool &&
       data.hasVelvetStanchions is bool &&
       (!('lightingPreset' in data) || data.lightingPreset in ['inherit', 'antique-spot', 'warm-heritage', 'chiaroscuro', 'soft-museum', 'studio-restoration']) &&
+      (!('turntableVideoUrl' in data) || (data.turntableVideoUrl is string && data.turntableVideoUrl.size() <= 1000)) &&
+      (!('turntableDriveId' in data) || (data.turntableDriveId is string && data.turntableDriveId.size() <= 128)) &&
+      (!('turntableFileName' in data) || (data.turntableFileName is string && data.turntableFileName.size() <= 255)) &&
+      (!('turntableFileSize' in data) || (data.turntableFileSize is number && data.turntableFileSize >= 0)) &&
+      (!('turntableChromaRemove' in data) || data.turntableChromaRemove is bool) &&
+      (!('turntableCropMargin' in data) || (data.turntableCropMargin is number && data.turntableCropMargin >= 0 && data.turntableCropMargin <= 0.25)) &&
       data.paintings is list && data.paintings.size() <= 8 &&
       (data.paintings.size() == 0 || data.paintings[0] is map) &&
       data.customFields is list && data.customFields.size() <= 15 &&
@@ -348,6 +360,12 @@ service cloud.firestore {
           'hasSpotlights',
           'hasVelvetStanchions',
           'lightingPreset',
+          'turntableVideoUrl',
+          'turntableDriveId',
+          'turntableFileName',
+          'turntableFileSize',
+          'turntableChromaRemove',
+          'turntableCropMargin',
           'paintings',
           'customFields',
           'featured',

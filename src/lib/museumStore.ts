@@ -263,6 +263,15 @@ function mapExhibitDoc(id: string, raw: Record<string, unknown>): MuseumExhibit 
         : raw.lightingPreset
         ? sanitizeLightingPreset(raw.lightingPreset, 'antique-spot')
         : 'inherit',
+    turntableVideoUrl: sanitizeString(raw.turntableVideoUrl, 1000, ''),
+    turntableDriveId: sanitizeString(raw.turntableDriveId, 128, ''),
+    turntableFileName: sanitizeString(raw.turntableFileName, 255, ''),
+    turntableFileSize: typeof raw.turntableFileSize === 'number' ? raw.turntableFileSize : 0,
+    turntableChromaRemove: Boolean(raw.turntableChromaRemove),
+    turntableCropMargin:
+      typeof raw.turntableCropMargin === 'number' && Number.isFinite(raw.turntableCropMargin)
+        ? Math.min(0.25, Math.max(0, Math.round(raw.turntableCropMargin * 100) / 100))
+        : 0,
     paintings: Array.isArray(raw.paintings) ? raw.paintings.slice(0, 8) : [],
     customFields: Array.isArray(raw.customFields) ? raw.customFields.slice(0, 15) : [],
     featured: Boolean(raw.featured),
@@ -445,6 +454,15 @@ export async function saveExhibit(
       exhibit.lightingPreset && exhibit.lightingPreset !== 'inherit'
         ? sanitizeLightingPreset(exhibit.lightingPreset, 'antique-spot')
         : 'inherit',
+    turntableVideoUrl: sanitizeString((exhibit.turntableVideoUrl || '').trim(), 1000, ''),
+    turntableDriveId: sanitizeString((exhibit.turntableDriveId || '').trim(), 128, ''),
+    turntableFileName: sanitizeString((exhibit.turntableFileName || '').trim(), 255, ''),
+    turntableFileSize: Math.max(0, Number(exhibit.turntableFileSize) || 0),
+    turntableChromaRemove: Boolean(exhibit.turntableChromaRemove),
+    turntableCropMargin:
+      typeof exhibit.turntableCropMargin === 'number' && Number.isFinite(exhibit.turntableCropMargin)
+        ? Math.min(0.25, Math.max(0, Math.round(exhibit.turntableCropMargin * 100) / 100))
+        : 0,
     paintings: exhibit.paintings.slice(0, 8).map((p) => {
       const tfs = sanitizeFontSize(p.titleFontSize);
       const tcol = sanitizeColorHex(p.titleColor);

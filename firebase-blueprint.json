@@ -128,6 +128,12 @@
           "enum": ["inherit", "antique-spot", "warm-heritage", "chiaroscuro", "soft-museum", "studio-restoration"],
           "maxLength": 32
         },
+        "turntableVideoUrl": { "type": "string", "maxLength": 1000 },
+        "turntableDriveId": { "type": "string", "maxLength": 128 },
+        "turntableFileName": { "type": "string", "maxLength": 255 },
+        "turntableFileSize": { "type": "number" },
+        "turntableChromaRemove": { "type": "boolean" },
+        "turntableCropMargin": { "type": "number" },
         "paintings": { "type": "array" },
         "customFields": { "type": "array" },
         "featured": { "type": "boolean" },

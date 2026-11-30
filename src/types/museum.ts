@@ -109,6 +109,12 @@ export interface MuseumExhibit {
   hasSpotlights: boolean;
   hasVelvetStanchions: boolean;
   lightingPreset?: ExhibitLightingPreset | 'inherit';
+  turntableVideoUrl?: string;
+  turntableDriveId?: string;
+  turntableFileName?: string;
+  turntableFileSize?: number;
+  turntableChromaRemove?: boolean;
+  turntableCropMargin?: number;
   paintings: GalleryPainting[];
   customFields: CustomFieldValue[];
   featured: boolean;
