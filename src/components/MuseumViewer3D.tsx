@@ -552,7 +552,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   const hasTurntableVideo =
     !hasGlbModel && Boolean(exhibit.turntableVideoUrl && exhibit.turntableVideoUrl.trim().length > 0);
 
-  const [autoRotate, setAutoRotate] = useState(true);
+  const [autoRotate, setAutoRotate] = useState(exhibit.autoRotateOnOpen !== false);
   const [turntableZoom, setTurntableZoom] = useState(1);
   const [activePreset, setActivePreset] = useState<ExhibitLightingPreset>(configuredPreset);
   const [usePresetDefaults, setUsePresetDefaults] = useState(false);
@@ -579,8 +579,9 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   useEffect(() => {
     setActivePreset(configuredPreset);
     setUsePresetDefaults(false);
+    setAutoRotate(exhibit.autoRotateOnOpen !== false);
     setTurntableZoom(1);
-  }, [configuredPreset, exhibit.id]);
+  }, [configuredPreset, exhibit.id, exhibit.autoRotateOnOpen]);
 
   const paintingsToDisplay =
     exhibit.paintings && exhibit.paintings.length > 0

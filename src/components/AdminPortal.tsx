@@ -120,6 +120,7 @@ const EMPTY_EXHIBIT = (
   hasSpotlights: false,
   hasVelvetStanchions: false,
   lightingPreset: 'inherit',
+  autoRotateOnOpen: true,
   turntableVideoUrl: '',
   turntableDriveId: '',
   turntableFileName: '',
@@ -1740,30 +1741,51 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </label>
                     </div>
 
-                    <div className="border-t border-stone-800/80 pt-3">
-                      <label className="block text-xs font-medium text-stone-300">
-                        Cách đánh đèn riêng cho thiết bị này (tùy chọn)
-                      </label>
-                      <select
-                        value={editingExhibit.lightingPreset || 'inherit'}
-                        onChange={(e) =>
-                          setEditingExhibit({
-                            ...editingExhibit,
-                            lightingPreset: e.target.value as ExhibitLightingPreset | 'inherit',
-                          })
-                        }
-                        className="mt-1.5 w-full max-w-md rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
-                      >
-                        <option value="inherit">
-                          Theo cấu hình đánh đèn chung của Bảo tàng (Đang chọn:{' '}
-                          {LIGHTING_PRESETS[draftSettings.lightingPreset]?.shortLabel || 'Đèn rọi Cổ vật'})
-                        </option>
-                        {LIGHTING_PRESET_ORDER.map((presetId) => (
-                          <option key={presetId} value={presetId}>
-                            {LIGHTING_PRESETS[presetId].label}
+                    <div className="grid grid-cols-1 gap-4 border-t border-stone-800/80 pt-3 md:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Cách đánh đèn riêng cho thiết bị này (tùy chọn)
+                        </label>
+                        <select
+                          value={editingExhibit.lightingPreset || 'inherit'}
+                          onChange={(e) =>
+                            setEditingExhibit({
+                              ...editingExhibit,
+                              lightingPreset: e.target.value as ExhibitLightingPreset | 'inherit',
+                            })
+                          }
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        >
+                          <option value="inherit">
+                            Theo cấu hình đánh đèn chung của Bảo tàng (Đang chọn:{' '}
+                            {LIGHTING_PRESETS[draftSettings.lightingPreset]?.shortLabel || 'Đèn rọi Cổ vật'})
                           </option>
-                        ))}
-                      </select>
+                          {LIGHTING_PRESET_ORDER.map((presetId) => (
+                            <option key={presetId} value={presetId}>
+                              {LIGHTING_PRESETS[presetId].label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Chế độ xoay khi bấm vào xem thiết bị
+                        </label>
+                        <select
+                          value={editingExhibit.autoRotateOnOpen !== false ? 'auto' : 'static'}
+                          onChange={(e) =>
+                            setEditingExhibit({
+                              ...editingExhibit,
+                              autoRotateOnOpen: e.target.value === 'auto',
+                            })
+                          }
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        >
+                          <option value="auto">Tự động xoay 360° khi bấm vào xem</option>
+                          <option value="static">Không tự xoay (chỉ xoay khi khách tự kéo chuột)</option>
+                        </select>
+                      </div>
                     </div>
                   </div>
 

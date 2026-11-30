@@ -221,6 +221,7 @@ service cloud.firestore {
         'hasSpotlights',
         'hasVelvetStanchions',
         'lightingPreset',
+        'autoRotateOnOpen',
         'turntableVideoUrl',
         'turntableDriveId',
         'turntableFileName',
@@ -254,6 +255,7 @@ service cloud.firestore {
       data.hasSpotlights is bool &&
       data.hasVelvetStanchions is bool &&
       (!('lightingPreset' in data) || data.lightingPreset in ['inherit', 'antique-spot', 'warm-heritage', 'chiaroscuro', 'soft-museum', 'studio-restoration']) &&
+      (!('autoRotateOnOpen' in data) || data.autoRotateOnOpen is bool) &&
       (!('turntableVideoUrl' in data) || (data.turntableVideoUrl is string && data.turntableVideoUrl.size() <= 1000)) &&
       (!('turntableDriveId' in data) || (data.turntableDriveId is string && data.turntableDriveId.size() <= 128)) &&
       (!('turntableFileName' in data) || (data.turntableFileName is string && data.turntableFileName.size() <= 255)) &&
@@ -360,6 +362,7 @@ service cloud.firestore {
           'hasSpotlights',
           'hasVelvetStanchions',
           'lightingPreset',
+          'autoRotateOnOpen',
           'turntableVideoUrl',
           'turntableDriveId',
           'turntableFileName',

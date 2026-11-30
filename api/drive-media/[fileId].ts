@@ -291,8 +291,9 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
   const kind = String(kindParam || urlObj.searchParams.get('kind') || '');
   const rawRange = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
   const parsedRange = rawRange ? parseByteRange(rawRange) : null;
-  const videoChunkBytes = 2 * 1024 * 1024;
-  const maxChunkForKind = kind === 'video' ? videoChunkBytes : MAX_VERCEL_CHUNK_BYTES;
+  const videoInitialChunkBytes = 2 * 1024 * 1024;
+  const maxChunkForKind =
+    kind === 'video' && !parsedRange ? videoInitialChunkBytes : MAX_VERCEL_CHUNK_BYTES;
   let validRange: string | undefined;
   if (parsedRange) {
     const requestedSpan =
@@ -303,7 +304,7 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
         : parsedRange.start + maxChunkForKind - 1;
     validRange = `bytes=${parsedRange.start}-${effectiveEnd}`;
   } else if (method === 'GET' && kind === 'video') {
-    validRange = `bytes=0-${videoChunkBytes - 1}`;
+    validRange = `bytes=0-${videoInitialChunkBytes - 1}`;
   }
 
   const controller = new AbortController();

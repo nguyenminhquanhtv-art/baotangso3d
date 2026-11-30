@@ -109,6 +109,7 @@ export interface MuseumExhibit {
   hasSpotlights: boolean;
   hasVelvetStanchions: boolean;
   lightingPreset?: ExhibitLightingPreset | 'inherit';
+  autoRotateOnOpen?: boolean;
   turntableVideoUrl?: string;
   turntableDriveId?: string;
   turntableFileName?: string;

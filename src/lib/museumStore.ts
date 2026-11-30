@@ -263,6 +263,7 @@ function mapExhibitDoc(id: string, raw: Record<string, unknown>): MuseumExhibit 
         : raw.lightingPreset
         ? sanitizeLightingPreset(raw.lightingPreset, 'antique-spot')
         : 'inherit',
+    autoRotateOnOpen: raw.autoRotateOnOpen === undefined ? true : Boolean(raw.autoRotateOnOpen),
     turntableVideoUrl: sanitizeString(raw.turntableVideoUrl, 1000, ''),
     turntableDriveId: sanitizeString(raw.turntableDriveId, 128, ''),
     turntableFileName: sanitizeString(raw.turntableFileName, 255, ''),
@@ -454,6 +455,7 @@ export async function saveExhibit(
       exhibit.lightingPreset && exhibit.lightingPreset !== 'inherit'
         ? sanitizeLightingPreset(exhibit.lightingPreset, 'antique-spot')
         : 'inherit',
+    autoRotateOnOpen: exhibit.autoRotateOnOpen !== false,
     turntableVideoUrl: sanitizeString((exhibit.turntableVideoUrl || '').trim(), 1000, ''),
     turntableDriveId: sanitizeString((exhibit.turntableDriveId || '').trim(), 128, ''),
     turntableFileName: sanitizeString((exhibit.turntableFileName || '').trim(), 255, ''),
