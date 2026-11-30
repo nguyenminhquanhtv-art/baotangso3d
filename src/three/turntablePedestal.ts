@@ -36,31 +36,43 @@ function sampleCornerColor(
   let r = 0;
   let g = 0;
   let b = 0;
+  let valid = 0;
   for (const [x, y] of pts) {
     const px = ctx.getImageData(x, y, 1, 1).data;
-    r += px[0];
-    g += px[1];
-    b += px[2];
+    if (px[3] > 20) {
+      r += px[0];
+      g += px[1];
+      b += px[2];
+      valid++;
+    }
   }
-  return [Math.round(r / 4), Math.round(g / 4), Math.round(b / 4)];
+  if (valid === 0) return [18, 18, 18];
+  return [Math.round(r / valid), Math.round(g / valid), Math.round(b / valid)];
 }
 
+/**
+ * Keys out solid studio backdrops or applies a crisp elliptical mask.
+ * Returns the ratio of opaque pixels remaining so we can abort chroma-keying
+ * if a dark scene accidentally matches the key color.
+ */
 function applyBackdropKeyAndFeather(
   ctx: CanvasRenderingContext2D,
   w: number,
   h: number,
   chromaRemove: boolean,
   keyColor: [number, number, number] | null
-) {
+): number {
   if (chromaRemove && keyColor) {
     const img = ctx.getImageData(0, 0, w, h);
     const d = img.data;
     const [kr, kg, kb] = keyColor;
-    const low = 28;
-    const high = 68;
+    const low = 24;
+    const high = 56;
     const span = high - low;
     const cx = w / 2;
     const cy = h / 2;
+    let visiblePixels = 0;
+    const totalPixels = w * h;
 
     for (let y = 0; y < h; y++) {
       const ny = (y - cy) / cy;
@@ -78,34 +90,45 @@ function applyBackdropKeyAndFeather(
           d[idx + 3] = Math.round(d[idx + 3] * t * t);
         }
 
-        // Gentle outer border fade (outer 5% rim) so stray corner icons never leak
+        // Trim outermost 5% rim so corner studio icons never leak into the 3D scene
         const nx = (x - cx) / cx;
         const edgeDist = Math.max(Math.abs(nx), Math.abs(ny));
-        if (edgeDist > 0.9) {
-          const edgeAlpha = Math.max(0, 1 - (edgeDist - 0.9) / 0.1);
+        if (edgeDist > 0.92) {
+          const edgeAlpha = Math.max(0, 1 - (edgeDist - 0.92) / 0.08);
           d[idx + 3] = Math.round(d[idx + 3] * edgeAlpha);
+        }
+
+        if (d[idx + 3] > 90) {
+          visiblePixels++;
         }
       }
     }
-    ctx.putImageData(img, 0, 0);
-  } else {
-    // Soft elliptical feather mask so un-keyed videos blend smoothly into the 3D gallery
-    ctx.save();
-    ctx.globalCompositeOperation = 'destination-in';
-    const cx = w / 2;
-    const cy = h / 2;
-    ctx.translate(cx, cy);
-    ctx.scale(1, h / w);
-    const grad = ctx.createRadialGradient(0, 0, w * 0.28, 0, 0, w * 0.5);
-    grad.addColorStop(0, 'rgba(255,255,255,1)');
-    grad.addColorStop(0.75, 'rgba(255,255,255,0.92)');
-    grad.addColorStop(1, 'rgba(255,255,255,0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(0, 0, w * 0.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+
+    const visibleRatio = visiblePixels / Math.max(1, totalPixels);
+    // Safety guard: only commit chroma mask if the foreground object remains intact
+    if (visibleRatio >= 0.04) {
+      ctx.putImageData(img, 0, 0);
+      return visibleRatio;
+    }
   }
+
+  // Clean elliptical cutout mask (keeps center 100% opaque, clips corners)
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-in';
+  const cx = w / 2;
+  const cy = h / 2;
+  ctx.translate(cx, cy);
+  ctx.scale(1, h / w);
+  const grad = ctx.createRadialGradient(0, 0, w * 0.36, 0, 0, w * 0.49);
+  grad.addColorStop(0, 'rgba(255,255,255,1)');
+  grad.addColorStop(0.75, 'rgba(255,255,255,0.95)');
+  grad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, w * 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+  return 0.72;
 }
 
 export function mountTurntablePedestalExhibit(
@@ -130,28 +153,39 @@ export function mountTurntablePedestalExhibit(
   displayCanvas.height = 512;
   const displayCtx = displayCanvas.getContext('2d');
 
-  const canvasTex = new THREE.CanvasTexture(displayCanvas);
+  // Seed initial canvas with a subtle warm placeholder dot so texture upload never fails
+  if (displayCtx) {
+    displayCtx.fillStyle = 'rgba(42, 32, 22, 0.9)';
+    displayCtx.beginPath();
+    displayCtx.arc(256, 256, 70, 0, Math.PI * 2);
+    displayCtx.fill();
+  }
+
+  let canvasTex = new THREE.CanvasTexture(displayCanvas);
   canvasTex.colorSpace = THREE.SRGBColorSpace;
   canvasTex.minFilter = THREE.LinearFilter;
   canvasTex.magFilter = THREE.LinearFilter;
 
+  // CRITICAL: Keep transparent = false + alphaTest so Three.js includes the exhibit
+  // in the opaque & MeshPhysicalMaterial transmission pass (visible inside glass vitrine!).
   const mat = new THREE.MeshStandardMaterial({
     map: canvasTex,
     emissiveMap: canvasTex,
     emissive: new THREE.Color(0xfff5e4),
-    emissiveIntensity: 0.62,
-    roughness: 0.9,
+    emissiveIntensity: 0.82,
+    roughness: 0.88,
     metalness: 0.02,
-    envMapIntensity: 0.08,
-    transparent: true,
-    alphaTest: 0.06,
+    envMapIntensity: 0.1,
+    transparent: false,
+    alphaTest: 0.3,
     side: THREE.DoubleSide,
   });
 
   const geo = new THREE.PlaneGeometry(1.4, 1.4);
   const planeMesh = new THREE.Mesh(geo, mat);
-  planeMesh.position.y = 0.75;
-  planeMesh.renderOrder = 2;
+  planeMesh.position.y = 0.78;
+  planeMesh.frustumCulled = false;
+  planeMesh.renderOrder = 1;
   group.add(planeMesh);
 
   let disposed = false;
@@ -165,7 +199,7 @@ export function mountTurntablePedestalExhibit(
   const resizePlaneToAspect = (w: number, h: number) => {
     const aspect = Math.max(0.4, Math.min(2.4, w / Math.max(1, h)));
     const maxW = hasGlassCase ? 1.42 : 1.88;
-    const maxH = hasGlassCase ? 1.46 : 1.78;
+    const maxH = hasGlassCase ? 1.48 : 1.8;
     let planeW = maxW;
     let planeH = planeW / aspect;
     if (planeH > maxH) {
@@ -174,6 +208,21 @@ export function mountTurntablePedestalExhibit(
     }
     planeMesh.scale.set(planeW / 1.4, planeH / 1.4, 1);
     planeMesh.position.y = planeH / 2 + 0.03;
+  };
+
+  const replaceCanvasTexture = () => {
+    const nextTex = new THREE.CanvasTexture(displayCanvas);
+    nextTex.colorSpace = THREE.SRGBColorSpace;
+    nextTex.minFilter = THREE.LinearFilter;
+    nextTex.magFilter = THREE.LinearFilter;
+    nextTex.needsUpdate = true;
+
+    const prevTex = canvasTex;
+    canvasTex = nextTex;
+    mat.map = canvasTex;
+    mat.emissiveMap = canvasTex;
+    mat.needsUpdate = true;
+    prevTex.dispose();
   };
 
   const hiddenVideo = document.createElement('video');
@@ -191,8 +240,12 @@ export function mountTurntablePedestalExhibit(
         done = true;
         vid.removeEventListener('seeked', finish);
         window.clearTimeout(timer);
-        resolve();
+        requestAnimationFrame(() => resolve());
       };
+      if (Math.abs(vid.currentTime - t) < 0.002 && vid.readyState >= 2) {
+        requestAnimationFrame(() => resolve());
+        return;
+      }
       const timer = window.setTimeout(finish, 1400);
       vid.addEventListener('seeked', finish, { once: true });
       try {
@@ -201,6 +254,14 @@ export function mountTurntablePedestalExhibit(
         finish();
       }
     });
+
+  const drawFrameIndex = (idx: number) => {
+    if (!displayCtx || !frames[idx]) return;
+    lastDrawnIdx = idx;
+    displayCtx.clearRect(0, 0, displayCanvas.width, displayCanvas.height);
+    displayCtx.drawImage(frames[idx], 0, 0);
+    canvasTex.needsUpdate = true;
+  };
 
   const extractAllFrames = async () => {
     onProgress?.(3);
@@ -251,36 +312,41 @@ export function mountTurntablePedestalExhibit(
       displayCanvas.width = outW;
       displayCanvas.height = outH;
       resizePlaneToAspect(outW, outH);
+      replaceCanvasTexture();
 
+      let useChroma = chromaRemove;
       let keyColor: [number, number, number] | null = null;
       const nextFrames: HTMLCanvasElement[] = [];
 
       for (let i = 0; i < TARGET_FRAMES; i++) {
         if (disposed) return;
-        const t = Math.min(Math.max(0, duration - 0.03), (i / TARGET_FRAMES) * duration);
+        const t = Math.min(
+          Math.max(0.02, duration - 0.03),
+          ((i + 0.5) / TARGET_FRAMES) * duration
+        );
         await waitForSeek(hiddenVideo, t);
         if (disposed) return;
 
         const fc = document.createElement('canvas');
         fc.width = outW;
         fc.height = outH;
-        const fCtx = fc.getContext('2d', { willReadFrequently: chromaRemove });
+        const fCtx = fc.getContext('2d', { willReadFrequently: useChroma });
         if (!fCtx) continue;
 
         fCtx.drawImage(hiddenVideo, sx, sy, sw, sh, 0, 0, outW, outH);
 
-        if (chromaRemove && !keyColor) {
+        if (useChroma && !keyColor) {
           keyColor = sampleCornerColor(fCtx, outW, outH);
         }
-        applyBackdropKeyAndFeather(fCtx, outW, outH, chromaRemove, keyColor);
+        const remaining = applyBackdropKeyAndFeather(fCtx, outW, outH, useChroma, keyColor);
+        if (useChroma && i === 0 && remaining < 0.04) {
+          useChroma = false;
+        }
 
         nextFrames.push(fc);
-        if (i === 0 && displayCtx) {
+        if (i === 0) {
           frames = [fc];
-          lastDrawnIdx = -1;
-          displayCtx.clearRect(0, 0, outW, outH);
-          displayCtx.drawImage(fc, 0, 0);
-          canvasTex.needsUpdate = true;
+          drawFrameIndex(0);
           onRequestRender();
         }
         onProgress?.(Math.round(((i + 1) / TARGET_FRAMES) * 100));
@@ -289,6 +355,7 @@ export function mountTurntablePedestalExhibit(
       if (!disposed && nextFrames.length > 0) {
         frames = nextFrames;
         lastDrawnIdx = -1;
+        drawFrameIndex(0);
         onProgress?.(null);
         onRequestRender();
       }
@@ -299,12 +366,22 @@ export function mountTurntablePedestalExhibit(
         err instanceof DOMException &&
         (err.name === 'SecurityError' || msg.toLowerCase().includes('tainted'))
       ) {
-        // Fallback to direct VideoTexture if external CORS prevents canvas pixel reads
         corsFallbackVideo = document.createElement('video');
         corsFallbackVideo.playsInline = true;
         corsFallbackVideo.muted = true;
         corsFallbackVideo.loop = true;
         corsFallbackVideo.src = resolvedUrl;
+        corsFallbackVideo.addEventListener('loadeddata', () => {
+          if (disposed || !corsFallbackVideo) return;
+          if (corsFallbackVideo.duration && Number.isFinite(corsFallbackVideo.duration)) {
+            videoDuration = corsFallbackVideo.duration;
+          }
+          resizePlaneToAspect(
+            corsFallbackVideo.videoWidth || 1280,
+            corsFallbackVideo.videoHeight || 720
+          );
+          onRequestRender();
+        });
         corsVideoTex = new THREE.VideoTexture(corsFallbackVideo);
         corsVideoTex.colorSpace = THREE.SRGBColorSpace;
         mat.map = corsVideoTex;
@@ -333,7 +410,6 @@ export function mountTurntablePedestalExhibit(
     update: (dt: number, cameraPos: THREE.Vector3, autoRotate: boolean) => {
       if (disposed) return;
 
-      // Keep exhibit upright while facing camera azimuth in 3D space
       const camAzimuth = Math.atan2(cameraPos.x, cameraPos.z);
       planeMesh.rotation.y = camAzimuth;
 
@@ -362,15 +438,11 @@ export function mountTurntablePedestalExhibit(
       const norm = (((camAzimuth - spinAngle) / (Math.PI * 2)) % 1 + 1) % 1;
       const idx = Math.min(frames.length - 1, Math.floor(norm * frames.length));
       if (idx !== lastDrawnIdx) {
-        lastDrawnIdx = idx;
-        displayCtx.clearRect(0, 0, displayCanvas.width, displayCanvas.height);
-        displayCtx.drawImage(frames[idx], 0, 0);
-        canvasTex.needsUpdate = true;
+        drawFrameIndex(idx);
       }
     },
     applyLighting: (cfg: ComputedViewerLighting) => {
-      // Scale emissive tint & intensity gently with admin's museum lighting preset
-      const boost = THREE.MathUtils.clamp(cfg.exposure * 0.78, 0.38, 0.92);
+      const boost = THREE.MathUtils.clamp(cfg.exposure * 0.95, 0.55, 1.05);
       mat.emissiveIntensity = boost;
       mat.emissive.setHex(cfg.spotColor);
       mat.color.setHex(0xffffff);
