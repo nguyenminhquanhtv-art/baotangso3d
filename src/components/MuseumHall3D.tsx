@@ -262,125 +262,6 @@ function createMuseumWallTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Bright luxury Calacatta Gold & Ivory marble floor texture exclusively for the Grand Lobby
- */
-function createLobbyCalacattaFloorTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#dfd3be';
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Bright warm-ivory Calacatta marble quadrant tiles
-  for (let gx = 0; gx < 2; gx++) {
-    for (let gy = 0; gy < 2; gy++) {
-      const alt = (gx + gy) % 2 === 0;
-      const grad = ctx.createLinearGradient(gx * 256, gy * 256, (gx + 1) * 256, (gy + 1) * 256);
-      if (alt) {
-        grad.addColorStop(0, '#fbf8f2');
-        grad.addColorStop(0.5, '#f2eadb');
-        grad.addColorStop(1, '#e7dcc8');
-      } else {
-        grad.addColorStop(0, '#eee4d2');
-        grad.addColorStop(0.5, '#f7f1e5');
-        grad.addColorStop(1, '#e2d4bd');
-      }
-      ctx.fillStyle = grad;
-      ctx.fillRect(gx * 256 + 3, gy * 256 + 3, 250, 250);
-    }
-  }
-
-  // Delicate Calacatta gold & dove-grey mineral veining
-  for (let i = 0; i < 30; i++) {
-    ctx.strokeStyle =
-      i % 3 === 0 ? 'rgba(196, 154, 78, 0.24)' : 'rgba(136, 122, 106, 0.16)';
-    ctx.lineWidth = i % 3 === 0 ? 1.8 : 1.2;
-    ctx.beginPath();
-    const y0 = (i * 39) % 512;
-    ctx.moveTo(0, y0);
-    ctx.bezierCurveTo(
-      170,
-      y0 + Math.sin(i * 1.1) * 44,
-      340,
-      y0 + Math.cos(i * 0.9) * 44,
-      512,
-      y0 + Math.sin(i * 1.6) * 28
-    );
-    ctx.stroke();
-  }
-
-  // Warm champagne-brass tile inlay borders
-  ctx.strokeStyle = 'rgba(202, 160, 82, 0.65)';
-  ctx.lineWidth = 3.5;
-  ctx.strokeRect(2, 2, 508, 508);
-  ctx.beginPath();
-  ctx.moveTo(256, 0);
-  ctx.lineTo(256, 512);
-  ctx.moveTo(0, 256);
-  ctx.lineTo(512, 256);
-  ctx.stroke();
-
-  // Subtle bronze-taupe cabochon diamond accent at center intersection
-  ctx.fillStyle = '#9b7e5b';
-  ctx.beginPath();
-  ctx.moveTo(256, 236);
-  ctx.lineTo(276, 256);
-  ctx.lineTo(256, 276);
-  ctx.lineTo(236, 256);
-  ctx.closePath();
-  ctx.fill();
-  ctx.strokeStyle = '#dfc07c';
-  ctx.lineWidth = 2;
-  ctx.stroke();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(7, 7);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
- * Luminous pearl-ivory Venetian plaster & champagne-gold boiserie wall texture for the Lobby
- */
-function createLobbyIvoryWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, '#dfd3c0');
-  grad.addColorStop(0.5, '#f2e9d9');
-  grad.addColorStop(1, '#d6c6b0');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Subtle vertical silk luster bands
-  ctx.fillStyle = 'rgba(255, 250, 240, 0.16)';
-  for (let x = 0; x < 512; x += 32) {
-    ctx.fillRect(x, 0, 12, 512);
-  }
-
-  // Champagne-gold recessed Neoclassical boiserie molding
-  ctx.strokeStyle = 'rgba(196, 152, 72, 0.55)';
-  ctx.lineWidth = 6;
-  ctx.strokeRect(36, 48, 440, 416);
-  ctx.strokeStyle = 'rgba(148, 124, 96, 0.3)';
-  ctx.lineWidth = 2.5;
-  ctx.strokeRect(50, 62, 412, 388);
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
  * Soft warm radial spotlight glow sprite (zero extra dynamic WebGL lights)
  */
 function createWarmGlowTexture(): THREE.CanvasTexture {
@@ -779,11 +660,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const scene = new THREE.Scene();
-    const hallBgHex = room === 'lobby' ? 0x2d231b : 0x1b140f;
-    scene.background = new THREE.Color(hallBgHex);
+    scene.background = new THREE.Color(0x1b140f);
     scene.fog = new THREE.FogExp2(
-      hallBgHex,
-      room === 'lobby' ? 0.0082 : 0.013
+      0x1b140f,
+      room === 'lobby' ? 0.011 : 0.013
     );
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -802,16 +682,16 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
     const keyLight = new THREE.DirectionalLight(0xfff2db, 1.45);
     if (room === 'lobby') {
-      keyLight.position.set(-7.4, 9.4, 6.2);
-      keyLight.target.position.set(0, 1.0, -1.8);
+      keyLight.position.set(-8.6, 11.2, 7.4);
+      keyLight.target.position.set(0, 1.0, -2.0);
       scene.add(keyLight.target);
       keyLight.shadow.mapSize.set(2048, 2048);
-      keyLight.shadow.camera.left = -12.5;
-      keyLight.shadow.camera.right = 12.5;
-      keyLight.shadow.camera.top = 12.5;
-      keyLight.shadow.camera.bottom = -12.5;
+      keyLight.shadow.camera.left = -16.5;
+      keyLight.shadow.camera.right = 16.5;
+      keyLight.shadow.camera.top = 16.5;
+      keyLight.shadow.camera.bottom = -16.5;
       keyLight.shadow.camera.near = 1.0;
-      keyLight.shadow.camera.far = 32;
+      keyLight.shadow.camera.far = 38;
       keyLight.shadow.bias = -0.00035;
       keyLight.shadow.normalBias = 0.025;
       keyLight.shadow.radius = 2.6;
@@ -824,8 +704,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     keyLight.castShadow = !isSoftwareGl;
     scene.add(keyLight);
 
-    const accentPoint = new THREE.PointLight(0xffd796, 2.3, 32, 1.3);
-    accentPoint.position.set(0, 6.2, 0.5);
+    const accentPoint = new THREE.PointLight(0xffd796, 2.3, 38, 1.3);
+    accentPoint.position.set(0, 7.2, 0.5);
     scene.add(accentPoint);
 
     const lobbySpotEntries: Array<{ light: THREE.SpotLight; weight: number }> = [];
@@ -846,32 +726,32 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           ? 1.15
           : 1.0;
 
-      const lobbyAmbientScale = room === 'lobby' ? 0.64 : 1.0;
+      const lobbyAmbientScale = room === 'lobby' ? 0.74 : 1.0;
 
       renderer.toneMappingExposure = THREE.MathUtils.clamp(exp * 1.16, 0.62, 1.35);
       scene.environmentIntensity = THREE.MathUtils.clamp(
-        (0.14 + ambVal * 0.72) * presetEnvBoost * (room === 'lobby' ? 0.74 : 1.0),
+        (0.14 + ambVal * 0.72) * presetEnvBoost * (room === 'lobby' ? 0.82 : 1.0),
         0.1,
         0.92
       );
       hemiLight.intensity = THREE.MathUtils.clamp(
         (0.42 + ambVal * 1.65) * lobbyAmbientScale,
-        0.26,
+        0.28,
         1.72
       );
       hemiLight.color.setHex(palette.hemiSky);
-      hemiLight.groundColor.setHex(room === 'lobby' ? 0x3b2c20 : palette.hemiGround);
+      hemiLight.groundColor.setHex(palette.hemiGround);
 
       keyLight.intensity = THREE.MathUtils.clamp(
-        room === 'lobby' ? 0.85 + keyVal * 1.15 : 0.62 + keyVal * 0.85,
+        room === 'lobby' ? (0.72 + keyVal * 0.92) : (0.62 + keyVal * 0.85),
         0.45,
-        2.6
+        2.35
       );
       keyLight.color.setHex(palette.keyColor);
 
       accentPoint.intensity = THREE.MathUtils.clamp(
-        (0.9 + keyVal * 1.45) * (room === 'lobby' ? 0.52 : 1.0),
-        0.55,
+        (0.9 + keyVal * 1.45) * (room === 'lobby' ? 0.68 : 1.0),
+        0.65,
         3.6
       );
       accentPoint.color.setHex(palette.spotColor);
@@ -882,15 +762,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         entry.light.color.setHex(palette.spotColor);
       }
       if (lobbyVitrineInnerPoint) {
-        lobbyVitrineInnerPoint.intensity = THREE.MathUtils.clamp(1.15 * spotScale, 0.75, 2.9);
+        lobbyVitrineInnerPoint.intensity = THREE.MathUtils.clamp(1.35 * spotScale, 0.85, 3.2);
         lobbyVitrineInnerPoint.color.setHex(palette.keyColor);
       }
       if (lobbyBeamShaderMat) {
         lobbyBeamShaderMat.uniforms.uColor.value.setHex(palette.spotColor);
         lobbyBeamShaderMat.uniforms.uOpacity.value = THREE.MathUtils.clamp(
-          0.085 + keyVal * 0.04,
+          0.09 + keyVal * 0.04,
           0.05,
-          0.15
+          0.16
         );
       }
     };
@@ -1087,11 +967,35 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const addVelvetRopeLine = (
       parent: THREE.Object3D,
       points: Array<[number, number]>,
-      postHeight = 0.88
+      postHeight = 0.88,
+      closed = false,
+      radiusScale = 1
     ) => {
-      const baseGeo = registerDisposable(new THREE.CylinderGeometry(0.12, 0.15, 0.06, 16));
-      const poleGeo = registerDisposable(new THREE.CylinderGeometry(0.028, 0.034, postHeight, 12));
-      const knobGeo = registerDisposable(new THREE.SphereGeometry(0.06, 12, 12));
+      const baseGeo = registerDisposable(
+        new THREE.CylinderGeometry(0.12 * radiusScale, 0.15 * radiusScale, 0.06, 16)
+      );
+      const poleGeo = registerDisposable(
+        new THREE.CylinderGeometry(0.028 * radiusScale, 0.034 * radiusScale, postHeight, 12)
+      );
+      const knobGeo = registerDisposable(new THREE.SphereGeometry(0.06 * radiusScale, 12, 12));
+
+      const addRopeSpan = (x1: number, z1: number, x2: number, z2: number) => {
+        const midX = (x1 + x2) / 2;
+        const midZ = (z1 + z2) / 2;
+        const curve = new THREE.CatmullRomCurve3([
+          new THREE.Vector3(x1, postHeight - 0.04, z1),
+          new THREE.Vector3(midX, postHeight - 0.24, midZ),
+          new THREE.Vector3(x2, postHeight - 0.04, z2),
+        ]);
+        const rope = new THREE.Mesh(
+          registerDisposable(
+            new THREE.TubeGeometry(curve, 16, 0.026 * Math.max(1, radiusScale * 0.9), 8, false)
+          ),
+          velvetRopeMat
+        );
+        rope.castShadow = !isSoftwareGl;
+        parent.add(rope);
+      };
 
       for (let i = 0; i < points.length; i++) {
         const [px, pz] = points[i];
@@ -1113,20 +1017,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         if (i > 0) {
           const [prevX, prevZ] = points[i - 1];
-          const midX = (prevX + px) / 2;
-          const midZ = (prevZ + pz) / 2;
-          const curve = new THREE.CatmullRomCurve3([
-            new THREE.Vector3(prevX, postHeight - 0.04, prevZ),
-            new THREE.Vector3(midX, postHeight - 0.24, midZ),
-            new THREE.Vector3(px, postHeight - 0.04, pz),
-          ]);
-          const rope = new THREE.Mesh(
-            registerDisposable(new THREE.TubeGeometry(curve, 14, 0.025, 8, false)),
-            velvetRopeMat
-          );
-          rope.castShadow = !isSoftwareGl;
-          parent.add(rope);
+          addRopeSpan(prevX, prevZ, px, pz);
         }
+      }
+      if (closed && points.length >= 3) {
+        const [lastX, lastZ] = points[points.length - 1];
+        const [firstX, firstZ] = points[0];
+        addRopeSpan(lastX, lastZ, firstX, firstZ);
       }
     };
 
@@ -1339,84 +1236,16 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let rightGlowMesh: THREE.Mesh | null = null;
 
     if (room === 'lobby') {
-      // ================= GRAND ROYAL MUSEUM ROTUNDA LOBBY =================
-      // Bright Luxury Calacatta Gold & Pearl-Ivory Architectural Materials (Lobby only)
-      const lobbyFloorTex = registerDisposable(createLobbyCalacattaFloorTexture());
-      lobbyFloorTex.anisotropy = maxAniso;
-      const lobbyFloorMat = registerDisposable(
-        new THREE.MeshPhysicalMaterial({
-          map: lobbyFloorTex,
-          roughness: 0.13,
-          metalness: 0.05,
-          clearcoat: 0.92,
-          clearcoatRoughness: 0.09,
-        })
-      );
-
-      const lobbyWallTex = registerDisposable(createLobbyIvoryWallTexture());
-      lobbyWallTex.anisotropy = maxAniso;
-      const lobbyWallMat = registerDisposable(
-        new THREE.MeshStandardMaterial({
-          map: lobbyWallTex,
-          roughness: 0.56,
-          metalness: 0.06,
-        })
-      );
-
-      const lobbyWainscotMat = registerDisposable(
-        new THREE.MeshPhysicalMaterial({
-          color: 0xc8b294,
-          roughness: 0.32,
-          metalness: 0.04,
-          clearcoat: 0.45,
-        })
-      );
-
-      const lobbyColumnMat = registerDisposable(
-        new THREE.MeshPhysicalMaterial({
-          color: 0xf2eadc,
-          roughness: 0.18,
-          metalness: 0.04,
-          clearcoat: 0.82,
-        })
-      );
-
-      const lobbyPlinthMarbleMat = registerDisposable(
-        new THREE.MeshPhysicalMaterial({
-          color: 0xeae0cf,
-          roughness: 0.22,
-          metalness: 0.04,
-          clearcoat: 0.78,
-        })
-      );
-
-      const lobbyApronMat = registerDisposable(
-        new THREE.MeshPhysicalMaterial({
-          color: 0x7b5034,
-          roughness: 0.32,
-          metalness: 0.06,
-          clearcoat: 0.55,
-        })
-      );
-
-      const lobbyTrackBronzeMat = registerDisposable(
-        new THREE.MeshPhysicalMaterial({
-          color: 0x3e3024,
-          roughness: 0.28,
-          metalness: 0.58,
-          clearcoat: 0.4,
-        })
-      );
-
+      // ================= GRAND ROYAL MUSEUM ROTUNDA LOBBY (SPACIOUS EDITION) =================
       const floor = new THREE.Mesh(
-        registerDisposable(new THREE.CircleGeometry(20, 64)),
-        lobbyFloorMat
+        registerDisposable(new THREE.CircleGeometry(24, 64)),
+        marbleFloorMat
       );
       floor.rotation.x = -Math.PI / 2;
       floor.receiveShadow = true;
       scene.add(floor);
 
-      // Royal Red Carpet Runners leading into Left & Right arched doorways
+      // Royal Red Carpet Runners leading from grand entrance to Left & Right arched doorways
       const addCarpetRunner = (x1: number, z1: number, x2: number, z2: number, widthVal: number) => {
         const dx = x2 - x1;
         const dz = z2 - z1;
@@ -1431,29 +1260,17 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         mesh.receiveShadow = true;
         scene.add(mesh);
       };
-      addCarpetRunner(0, 9.2, 0, 0.55, 2.6);
-      addCarpetRunner(-1.8, -1.2, -5.6, -5.2, 2.25);
-      addCarpetRunner(1.8, -1.2, 5.6, -5.2, 2.25);
+      addCarpetRunner(0, 12.6, 0, 0.4, 2.9);
+      addCarpetRunner(-2.4, -1.8, -8.2, -7.4, 2.45);
+      addCarpetRunner(2.4, -1.8, 8.2, -7.4, 2.45);
 
-      // Velvet stanchions lining the grand entrance approach cleanly around the rectangular vitrine
-      addVelvetRopeLine(scene, [
-        [-1.55, 6.8],
-        [-1.55, 3.6],
-        [-2.75, 0.55],
-      ]);
-      addVelvetRopeLine(scene, [
-        [1.55, 6.8],
-        [1.55, 3.6],
-        [2.75, 0.55],
-      ]);
-
-      // Full 360-degree 12-sided Classical Rotunda Walls so no empty void appears anywhere
-      const rotundaRadius = 13.8;
+      // Full 360-degree 12-sided Classical Rotunda Walls (expanded 18.2m radius & 10.2m height)
+      const rotundaRadius = 18.2;
       const wallPanels = 12;
-      const panelWidth = 2 * rotundaRadius * Math.tan(Math.PI / wallPanels) + 0.18;
-      const rotundaUpperGeo = registerDisposable(new THREE.BoxGeometry(panelWidth, 7.6, 0.4));
-      const rotundaLowerGeo = registerDisposable(new THREE.BoxGeometry(panelWidth, 1.45, 0.48));
-      const rotundaCorniceGeo = registerDisposable(new THREE.BoxGeometry(panelWidth + 0.12, 0.34, 0.6));
+      const panelWidth = 2 * rotundaRadius * Math.tan(Math.PI / wallPanels) + 0.22;
+      const rotundaUpperGeo = registerDisposable(new THREE.BoxGeometry(panelWidth, 8.75, 0.45));
+      const rotundaLowerGeo = registerDisposable(new THREE.BoxGeometry(panelWidth, 1.45, 0.54));
+      const rotundaCorniceGeo = registerDisposable(new THREE.BoxGeometry(panelWidth + 0.14, 0.36, 0.68));
 
       for (let i = 0; i < wallPanels; i++) {
         const a = (i / wallPanels) * Math.PI * 2;
@@ -1461,12 +1278,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         wg.position.set(Math.sin(a) * rotundaRadius, 0, Math.cos(a) * rotundaRadius);
         wg.rotation.y = a + Math.PI;
 
-        const upper = new THREE.Mesh(rotundaUpperGeo, lobbyWallMat);
-        upper.position.y = 5.25;
+        const upper = new THREE.Mesh(rotundaUpperGeo, upperWallMat);
+        upper.position.y = 5.82;
         upper.receiveShadow = true;
         wg.add(upper);
 
-        const lower = new THREE.Mesh(rotundaLowerGeo, lobbyWainscotMat);
+        const lower = new THREE.Mesh(rotundaLowerGeo, walnutMat);
         lower.position.y = 0.725;
         lower.receiveShadow = true;
         wg.add(lower);
@@ -1479,50 +1296,50 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         wg.add(dadoRail);
 
         const topCornice = new THREE.Mesh(rotundaCorniceGeo, goldMat);
-        topCornice.position.y = 9.0;
+        topCornice.position.y = 10.15;
         wg.add(topCornice);
 
         // Fluted Corinthian column at each rotunda corner
         const colBase = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(0.95, 0.45, 0.95)),
-          lobbyColumnMat
+          registerDisposable(new THREE.BoxGeometry(1.06, 0.48, 1.06)),
+          creamMarbleMat
         );
-        colBase.position.set(panelWidth / 2, 0.225, 0.45);
+        colBase.position.set(panelWidth / 2, 0.24, 0.48);
         colBase.castShadow = !isSoftwareGl;
         colBase.receiveShadow = true;
         wg.add(colBase);
 
         const shaft = new THREE.Mesh(
-          registerDisposable(new THREE.CylinderGeometry(0.32, 0.37, 7.9, 16)),
-          lobbyColumnMat
+          registerDisposable(new THREE.CylinderGeometry(0.35, 0.41, 8.95, 16)),
+          creamMarbleMat
         );
-        shaft.position.set(panelWidth / 2, 4.4, 0.45);
+        shaft.position.set(panelWidth / 2, 4.95, 0.48);
         shaft.castShadow = !isSoftwareGl;
         shaft.receiveShadow = true;
         wg.add(shaft);
 
         const cap = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(0.96, 0.38, 0.96)),
+          registerDisposable(new THREE.BoxGeometry(1.08, 0.42, 1.08)),
           goldMat
         );
-        cap.position.set(panelWidth / 2, 8.55, 0.45);
+        cap.position.set(panelWidth / 2, 9.64, 0.48);
         cap.castShadow = !isSoftwareGl;
         cap.receiveShadow = true;
         wg.add(cap);
 
         // Warm wall sconce between columns
         const sconcePlate = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(0.22, 0.42, 0.08)),
+          registerDisposable(new THREE.BoxGeometry(0.24, 0.46, 0.08)),
           goldMat
         );
-        sconcePlate.position.set(0, 4.2, 0.24);
+        sconcePlate.position.set(0, 4.5, 0.27);
         wg.add(sconcePlate);
 
         const sconceBulb = new THREE.Mesh(
-          registerDisposable(new THREE.SphereGeometry(0.11, 10, 10)),
+          registerDisposable(new THREE.SphereGeometry(0.12, 10, 10)),
           sconceBulbMat
         );
-        sconceBulb.position.set(0, 4.42, 0.36);
+        sconceBulb.position.set(0, 4.74, 0.39);
         wg.add(sconceBulb);
 
         scene.add(wg);
@@ -1530,90 +1347,81 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       // Grand Coffered Rotunda Ceiling + Illuminated Golden Skylight Oculus
       const ceiling = new THREE.Mesh(
-        registerDisposable(new THREE.CircleGeometry(14.5, 48)),
-        registerDisposable(new THREE.MeshStandardMaterial({ color: 0xd8cab6, roughness: 0.76 }))
+        registerDisposable(new THREE.CircleGeometry(19.0, 48)),
+        registerDisposable(new THREE.MeshStandardMaterial({ color: 0x241a13, roughness: 0.85 }))
       );
       ceiling.rotation.x = Math.PI / 2;
-      ceiling.position.y = 9.05;
+      ceiling.position.y = 10.22;
       scene.add(ceiling);
 
-      for (const cofferRadius of [7.4, 11.0]) {
-        const cofferRing = new THREE.Mesh(
-          registerDisposable(new THREE.TorusGeometry(cofferRadius, 0.09, 10, 56)),
-          goldMat
-        );
-        cofferRing.rotation.x = Math.PI / 2;
-        cofferRing.position.set(0, 9.01, -1.2);
-        scene.add(cofferRing);
-      }
-
       const skylightRing = new THREE.Mesh(
-        registerDisposable(new THREE.TorusGeometry(4.2, 0.16, 12, 48)),
+        registerDisposable(new THREE.TorusGeometry(5.2, 0.18, 12, 48)),
         goldMat
       );
       skylightRing.rotation.x = Math.PI / 2;
-      skylightRing.position.set(0, 8.98, -1.2);
+      skylightRing.position.set(0, 10.14, -1.4);
       scene.add(skylightRing);
 
       const skylightDome = new THREE.Mesh(
-        registerDisposable(new THREE.CircleGeometry(4.1, 48)),
+        registerDisposable(new THREE.CircleGeometry(5.1, 48)),
         registerDisposable(
           new THREE.MeshBasicMaterial({
-            color: 0xfff5dc,
+            color: 0xfff0cc,
             transparent: true,
-            opacity: 0.44,
+            opacity: 0.28,
           })
         )
       );
       skylightDome.rotation.x = Math.PI / 2;
-      skylightDome.position.set(0, 9.02, -1.2);
+      skylightDome.position.set(0, 10.18, -1.4);
       scene.add(skylightDome);
 
-      // Central Grand Crystal Chandelier hanging gracefully high above the Rectangular Vitrine
-      const mainChandelier = buildChandelier(1.32);
-      mainChandelier.position.set(0, 7.35, -1.2);
+      // Central Grand Crystal Chandelier hanging gracefully high above the Large Vitrine
+      const mainChandelier = buildChandelier(1.52);
+      mainChandelier.position.set(0, 8.35, -1.4);
       scene.add(mainChandelier);
 
       // Decorative Rear Center Arch Alcove behind the Showcase (between Left & Right Doors)
       const rearArch = new THREE.Group();
-      rearArch.position.set(0, 0, -10.8);
+      rearArch.position.set(0, 0, -14.8);
       const rearFrame = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(4.8, 5.4, 0.25)),
-        lobbyPlinthMarbleMat
+        registerDisposable(new THREE.BoxGeometry(5.8, 6.4, 0.28)),
+        darkMarbleMat
       );
-      rearFrame.position.y = 2.7;
+      rearFrame.position.y = 3.2;
       rearFrame.castShadow = !isSoftwareGl;
       rearFrame.receiveShadow = true;
       rearArch.add(rearFrame);
       const rearTrim = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(5.1, 5.7, 0.15)),
+        registerDisposable(new THREE.BoxGeometry(6.15, 6.75, 0.16)),
         goldMat
       );
-      rearTrim.position.set(0, 2.7, -0.05);
+      rearTrim.position.set(0, 3.2, -0.05);
       rearTrim.castShadow = !isSoftwareGl;
       rearArch.add(rearTrim);
       const rearCrest = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(4.2, 4.8)),
+        registerDisposable(new THREE.PlaneGeometry(5.1, 5.7)),
         registerDisposable(
           new THREE.MeshStandardMaterial({
-            color: 0x6e181b,
-            roughness: 0.72,
+            color: 0x5c1111,
+            roughness: 0.78,
           })
         )
       );
-      rearCrest.position.set(0, 2.7, 0.14);
+      rearCrest.position.set(0, 3.2, 0.16);
       rearCrest.receiveShadow = true;
       rearArch.add(rearCrest);
       scene.add(rearArch);
 
-      // === REFINED RECTANGULAR GLASS VITRINE WITH 3 HERITAGE DEVICES ===
+      // === GRAND RECTANGULAR GLASS VITRINE WITH 3 HERITAGE DEVICES + 4 GOLDEN COLUMNS & RED ROPES ===
+      const vitrineZ = -1.4;
       const vitrineGroup = new THREE.Group();
-      vitrineGroup.position.set(0, 0, -1.2);
+      vitrineGroup.position.set(0, 0, vitrineZ);
 
-      // Bright honed travertine marble & brushed gold rectangular base plinth
+      // Large classic dark marble, walnut & brass rectangular base plinth
       const plinthFloorTrim = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(5.04, 0.08, 1.66)),
-        lobbyPlinthMarbleMat
+        registerDisposable(new THREE.BoxGeometry(6.9, 0.08, 2.46)),
+        darkMarbleMat
       );
       plinthFloorTrim.position.y = 0.04;
       plinthFloorTrim.castShadow = !isSoftwareGl;
@@ -1621,7 +1429,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       vitrineGroup.add(plinthFloorTrim);
 
       const plinthStepGold = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(4.88, 0.04, 1.52)),
+        registerDisposable(new THREE.BoxGeometry(6.72, 0.04, 2.3)),
         goldMat
       );
       plinthStepGold.position.y = 0.1;
@@ -1630,50 +1438,50 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       vitrineGroup.add(plinthStepGold);
 
       const plinthBody = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(4.68, 0.72, 1.36)),
-        lobbyPlinthMarbleMat
+        registerDisposable(new THREE.BoxGeometry(6.48, 0.74, 2.1)),
+        darkMarbleMat
       );
-      plinthBody.position.y = 0.48;
+      plinthBody.position.y = 0.49;
       plinthBody.castShadow = !isSoftwareGl;
       plinthBody.receiveShadow = true;
       vitrineGroup.add(plinthBody);
 
-      // Warm honey-walnut & brass recessed front/rear cabinet trim
+      // Classic walnut & brass recessed front/rear cabinet trim
       const plinthApron = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(4.42, 0.54, 1.38)),
-        lobbyApronMat
+        registerDisposable(new THREE.BoxGeometry(6.16, 0.54, 2.12)),
+        walnutMat
       );
-      plinthApron.position.y = 0.48;
+      plinthApron.position.y = 0.49;
       plinthApron.castShadow = !isSoftwareGl;
       plinthApron.receiveShadow = true;
       vitrineGroup.add(plinthApron);
 
       const plinthUpperRim = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(4.78, 0.06, 1.46)),
+        registerDisposable(new THREE.BoxGeometry(6.6, 0.06, 2.22)),
         goldMat
       );
-      plinthUpperRim.position.y = 0.87;
+      plinthUpperRim.position.y = 0.89;
       plinthUpperRim.castShadow = !isSoftwareGl;
       plinthUpperRim.receiveShadow = true;
       vitrineGroup.add(plinthUpperRim);
 
-      // Rich satin burgundy-velvet showcase interior floor deck
+      // Deep royal velvet showcase interior floor deck
       const deckMat = registerDisposable(
         new THREE.MeshStandardMaterial({
-          color: 0x4d161b,
-          roughness: 0.88,
+          color: 0x261212,
+          roughness: 0.9,
           metalness: 0.04,
         })
       );
       const vitrineDeck = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(4.56, 0.028, 1.24)),
+        registerDisposable(new THREE.BoxGeometry(6.3, 0.028, 1.92)),
         deckMat
       );
-      vitrineDeck.position.y = 0.914;
+      vitrineDeck.position.y = 0.934;
       vitrineDeck.receiveShadow = true;
       vitrineGroup.add(vitrineDeck);
 
-      // Refined engraved brass nameplate on front face of plinth (lightweight replacement for heavy slab)
+      // Refined engraved brass nameplate on front face of plinth
       const lobbyPlaqueTex = registerDisposable(
         createItemPlaqueTexture(
           settings.lobbyPlaqueTitle || 'BẢO TÀNG SỐ HTV',
@@ -1685,7 +1493,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       );
       lobbyPlaqueTex.anisotropy = maxAniso;
       const lobbyPlaquePlate = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(1.92, 0.44)),
+        registerDisposable(new THREE.PlaneGeometry(2.25, 0.5)),
         registerDisposable(
           new THREE.MeshStandardMaterial({
             map: lobbyPlaqueTex,
@@ -1694,24 +1502,24 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           })
         )
       );
-      lobbyPlaquePlate.position.set(0, 0.48, 0.696);
+      lobbyPlaquePlate.position.set(0, 0.49, 1.068);
       vitrineGroup.add(lobbyPlaquePlate);
 
-      // Rectangular Lightly-Frosted Anti-Reflective Museum Glass Hood (4.56m x 1.24m x 1.42m)
-      const vHalfW = 2.28;
-      const vHalfD = 0.62;
-      const vBottomY = 0.928;
-      const vHeight = 1.42;
+      // Large Rectangular Museum Glass Hood (6.30m x 1.92m x 1.82m)
+      const vHalfW = 3.15;
+      const vHalfD = 0.96;
+      const vBottomY = 0.948;
+      const vHeight = 1.82;
       const vTopY = vBottomY + vHeight;
 
-      const mullionGeo = registerDisposable(new THREE.BoxGeometry(0.022, vHeight, 0.022));
-      const finialGeo = registerDisposable(new THREE.ConeGeometry(0.02, 0.045, 4));
-      const glassEdgeGeo = registerDisposable(new THREE.BoxGeometry(0.01, vHeight - 0.02, 0.01));
+      const mullionGeo = registerDisposable(new THREE.BoxGeometry(0.028, vHeight, 0.028));
+      const finialGeo = registerDisposable(new THREE.ConeGeometry(0.024, 0.055, 4));
+      const glassEdgeGeo = registerDisposable(new THREE.BoxGeometry(0.012, vHeight - 0.02, 0.012));
       const glassEdgeMat = registerDisposable(
         new THREE.MeshBasicMaterial({
-          color: 0xe6f5ff,
+          color: 0xe2f4ff,
           transparent: true,
-          opacity: 0.34,
+          opacity: 0.3,
           depthWrite: false,
         })
       );
@@ -1727,18 +1535,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         vitrineGroup.add(mullion);
 
         const edgeSheen = new THREE.Mesh(glassEdgeGeo, glassEdgeMat);
-        edgeSheen.position.set(mx * 0.992, vBottomY + vHeight / 2, mz * 0.988);
+        edgeSheen.position.set(mx * 0.994, vBottomY + vHeight / 2, mz * 0.99);
         vitrineGroup.add(edgeSheen);
 
         const finial = new THREE.Mesh(finialGeo, goldMat);
         finial.rotation.y = Math.PI / 4;
-        finial.position.set(mx, vTopY + 0.028, mz);
+        finial.position.set(mx, vTopY + 0.032, mz);
         vitrineGroup.add(finial);
       }
 
       // Slim top perimeter brass frame rails + interior micro-track downlights
-      const topRailXGeo = registerDisposable(new THREE.BoxGeometry(vHalfW * 2 + 0.03, 0.026, 0.028));
-      const topRailZGeo = registerDisposable(new THREE.BoxGeometry(0.028, 0.026, vHalfD * 2 + 0.03));
+      const topRailXGeo = registerDisposable(new THREE.BoxGeometry(vHalfW * 2 + 0.036, 0.03, 0.032));
+      const topRailZGeo = registerDisposable(new THREE.BoxGeometry(0.032, 0.03, vHalfD * 2 + 0.036));
       for (const sign of [-1, 1]) {
         const rx = new THREE.Mesh(topRailXGeo, goldMat);
         rx.position.set(0, vTopY, sign * vHalfD);
@@ -1752,49 +1560,49 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
 
       const innerLightBar = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(4.2, 0.016, 0.032)),
+        registerDisposable(new THREE.BoxGeometry(5.8, 0.018, 0.036)),
         sconceBulbMat
       );
-      innerLightBar.position.set(0, vTopY - 0.022, 0);
+      innerLightBar.position.set(0, vTopY - 0.024, 0);
       vitrineGroup.add(innerLightBar);
 
-      const microCanGeo = registerDisposable(new THREE.CylinderGeometry(0.032, 0.04, 0.065, 12));
-      const microLensGeo = registerDisposable(new THREE.CircleGeometry(0.03, 12));
-      for (const mx of [-1.42, 0, 1.42]) {
-        const microCan = new THREE.Mesh(microCanGeo, lobbyTrackBronzeMat);
-        microCan.position.set(mx, vTopY - 0.04, 0);
+      const microCanGeo = registerDisposable(new THREE.CylinderGeometry(0.038, 0.048, 0.075, 12));
+      const microLensGeo = registerDisposable(new THREE.CircleGeometry(0.036, 12));
+      for (const mx of [-2.02, 0, 2.02]) {
+        const microCan = new THREE.Mesh(microCanGeo, darkMarbleMat);
+        microCan.position.set(mx, vTopY - 0.045, 0);
         vitrineGroup.add(microCan);
 
         const microLens = new THREE.Mesh(microLensGeo, sconceBulbMat);
         microLens.rotation.x = Math.PI / 2;
-        microLens.position.set(mx, vTopY - 0.074, 0);
+        microLens.position.set(mx, vTopY - 0.084, 0);
         vitrineGroup.add(microLens);
       }
 
-      lobbyVitrineInnerPoint = new THREE.PointLight(0xffe9c4, 1.15, 5.2, 1.5);
-      lobbyVitrineInnerPoint.position.set(0, vTopY - 0.14, -1.2);
+      lobbyVitrineInnerPoint = new THREE.PointLight(0xffe9c4, 1.35, 6.8, 1.45);
+      lobbyVitrineInnerPoint.position.set(0, vTopY - 0.16, vitrineZ);
       scene.add(lobbyVitrineInnerPoint);
 
-      // Subtle frosted FrontSide museum glass (visibly catches museum light without obscuring GLB devices)
+      // Subtle lightly-frosted FrontSide museum glass (clearly registers as glass without obscuring GLB devices)
       const glassMat = registerDisposable(
         new THREE.MeshPhysicalMaterial({
-          color: 0xe6f2f8,
-          roughness: 0.08,
-          metalness: 0.04,
-          reflectivity: 0.35,
-          ior: 1.24,
-          clearcoat: 0.65,
-          clearcoatRoughness: 0.07,
-          envMapIntensity: 0.48,
+          color: 0xeaf5fc,
+          roughness: 0.065,
+          metalness: 0.03,
+          reflectivity: 0.3,
+          ior: 1.22,
+          clearcoat: 0.58,
+          clearcoatRoughness: 0.055,
+          envMapIntensity: 0.38,
           transparent: true,
-          opacity: isSoftwareGl ? 0.14 : 0.125,
+          opacity: isSoftwareGl ? 0.11 : 0.095,
           depthWrite: false,
           side: THREE.FrontSide,
         })
       );
 
-      const frontBackGlassGeo = registerDisposable(new THREE.PlaneGeometry(vHalfW * 2 - 0.022, vHeight - 0.02));
-      const leftRightGlassGeo = registerDisposable(new THREE.PlaneGeometry(vHalfD * 2 - 0.022, vHeight - 0.02));
+      const frontBackGlassGeo = registerDisposable(new THREE.PlaneGeometry(vHalfW * 2 - 0.028, vHeight - 0.022));
+      const leftRightGlassGeo = registerDisposable(new THREE.PlaneGeometry(vHalfD * 2 - 0.028, vHeight - 0.022));
       const glassMidY = vBottomY + vHeight / 2;
 
       const frontGlass = new THREE.Mesh(frontBackGlassGeo, glassMat);
@@ -1821,7 +1629,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       vitrineGroup.add(leftGlass);
 
       const topGlass = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(vHalfW * 2 - 0.024, vHalfD * 2 - 0.024)),
+        registerDisposable(new THREE.PlaneGeometry(vHalfW * 2 - 0.028, vHalfD * 2 - 0.028)),
         glassMat
       );
       topGlass.rotation.x = -Math.PI / 2;
@@ -1839,8 +1647,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         lobbyGlbExhibits.length === 1
           ? [0]
           : lobbyGlbExhibits.length === 2
-          ? [-0.88, 0.88]
-          : [-1.42, 0, 1.42];
+          ? [-1.32, 1.32]
+          : [-2.02, 0, 2.02];
       const slotYaw =
         lobbyGlbExhibits.length === 1
           ? [0.08]
@@ -1848,41 +1656,41 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           ? [0.22, -0.22]
           : [0.28, 0.08, -0.28];
 
-      const riserBaseGeo = registerDisposable(new THREE.CylinderGeometry(0.45, 0.49, 0.055, 32));
-      const riserGoldGeo = registerDisposable(new THREE.TorusGeometry(0.46, 0.015, 8, 32));
+      const riserBaseGeo = registerDisposable(new THREE.CylinderGeometry(0.62, 0.68, 0.06, 36));
+      const riserGoldGeo = registerDisposable(new THREE.TorusGeometry(0.64, 0.018, 8, 36));
 
       if (lobbyGlbExhibits.length > 0) {
         lobbyGlbExhibits.forEach((slotExhibit, slotIdx) => {
           const sx = slotXs[slotIdx];
-          const riser = new THREE.Mesh(riserBaseGeo, lobbyPlinthMarbleMat);
-          riser.position.set(sx, 0.955, 0);
+          const riser = new THREE.Mesh(riserBaseGeo, darkMarbleMat);
+          riser.position.set(sx, 0.975, 0);
           riser.castShadow = !isSoftwareGl;
           riser.receiveShadow = true;
           vitrineGroup.add(riser);
 
           const riserTrim = new THREE.Mesh(riserGoldGeo, goldMat);
           riserTrim.rotation.x = Math.PI / 2;
-          riserTrim.position.set(sx, 0.982, 0);
+          riserTrim.position.set(sx, 1.005, 0);
           vitrineGroup.add(riserTrim);
 
           const riserGlow = new THREE.Mesh(
-            registerDisposable(new THREE.PlaneGeometry(1.18, 1.18)),
+            registerDisposable(new THREE.PlaneGeometry(1.56, 1.56)),
             warmGlowMat
           );
           riserGlow.rotation.x = -Math.PI / 2;
-          riserGlow.position.set(sx, 0.984, 0);
+          riserGlow.position.set(sx, 1.007, 0);
           vitrineGroup.add(riserGlow);
 
-          const contactShadow = createPedestalContactShadow(0.84, 0.45);
-          contactShadow.position.set(sx, 0.986, 0);
+          const contactShadow = createPedestalContactShadow(1.16, 0.48);
+          contactShadow.position.set(sx, 1.009, 0);
           vitrineGroup.add(contactShadow);
 
           const modelHolder = new THREE.Group();
-          modelHolder.position.set(sx, 0.988, 0);
+          modelHolder.position.set(sx, 1.012, 0);
           modelHolder.rotation.y = slotYaw[slotIdx];
           vitrineGroup.add(modelHolder);
 
-          mountLobbyGlbExhibit(slotExhibit, modelHolder, 0.96);
+          mountLobbyGlbExhibit(slotExhibit, modelHolder, 1.32);
 
           const miniPlaqueTex = registerDisposable(
             createItemPlaqueTexture(
@@ -1895,7 +1703,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           );
           miniPlaqueTex.anisotropy = maxAniso;
           const miniPlaque = new THREE.Mesh(
-            registerDisposable(new THREE.PlaneGeometry(0.76, 0.19)),
+            registerDisposable(new THREE.PlaneGeometry(0.94, 0.23)),
             registerDisposable(
               new THREE.MeshStandardMaterial({
                 map: miniPlaqueTex,
@@ -1904,15 +1712,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               })
             )
           );
-          miniPlaque.position.set(sx, 0.98, 0.47);
+          miniPlaque.position.set(sx, 1.01, 0.68);
           miniPlaque.rotation.x = -0.52;
           vitrineGroup.add(miniPlaque);
 
           const slotHitbox = new THREE.Mesh(
-            registerDisposable(new THREE.BoxGeometry(1.34, 1.55, 1.15)),
+            registerDisposable(new THREE.BoxGeometry(1.82, 1.95, 1.65)),
             registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
           );
-          slotHitbox.position.set(sx, 1.62, 0);
+          slotHitbox.position.set(sx, 1.85, 0);
           slotHitbox.layers.set(1);
           vitrineGroup.add(slotHitbox);
 
@@ -1924,61 +1732,75 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         });
       } else {
         // Keep vitrine strictly GLB-only with 3 subtle illuminated velvet risers when no GLB has been uploaded yet
-        [-1.42, 0, 1.42].forEach((sx) => {
-          const riser = new THREE.Mesh(riserBaseGeo, lobbyPlinthMarbleMat);
-          riser.position.set(sx, 0.955, 0);
+        [-2.02, 0, 2.02].forEach((sx) => {
+          const riser = new THREE.Mesh(riserBaseGeo, darkMarbleMat);
+          riser.position.set(sx, 0.975, 0);
           riser.castShadow = !isSoftwareGl;
           riser.receiveShadow = true;
           vitrineGroup.add(riser);
 
           const riserTrim = new THREE.Mesh(riserGoldGeo, goldMat);
           riserTrim.rotation.x = Math.PI / 2;
-          riserTrim.position.set(sx, 0.982, 0);
+          riserTrim.position.set(sx, 1.005, 0);
           vitrineGroup.add(riserTrim);
 
           const riserGlow = new THREE.Mesh(
-            registerDisposable(new THREE.PlaneGeometry(1.1, 1.1)),
+            registerDisposable(new THREE.PlaneGeometry(1.48, 1.48)),
             warmGlowMat
           );
           riserGlow.rotation.x = -Math.PI / 2;
-          riserGlow.position.set(sx, 0.984, 0);
+          riserGlow.position.set(sx, 1.007, 0);
           vitrineGroup.add(riserGlow);
         });
       }
 
       scene.add(vitrineGroup);
 
+      // 4 Golden Stanchion Columns + Red Velvet Ropes surrounding all 4 sides of the Glass Vitrine
+      addVelvetRopeLine(
+        scene,
+        [
+          [-4.25, vitrineZ + 2.05],
+          [4.25, vitrineZ + 2.05],
+          [4.25, vitrineZ - 2.05],
+          [-4.25, vitrineZ - 2.05],
+        ],
+        1.02,
+        true,
+        1.25
+      );
+
       // === ARTISTIC MUSEUM TRACK LIGHTING RING & VOLUMETRIC GALLERY SPOTLIGHTS ===
       const trackRingGroup = new THREE.Group();
-      trackRingGroup.position.set(0, 6.25, -1.2);
+      trackRingGroup.position.set(0, 6.9, vitrineZ);
 
       const trackRing = new THREE.Mesh(
-        registerDisposable(new THREE.TorusGeometry(3.05, 0.045, 10, 48)),
-        lobbyTrackBronzeMat
+        registerDisposable(new THREE.TorusGeometry(4.15, 0.052, 10, 56)),
+        darkMarbleMat
       );
       trackRing.rotation.x = Math.PI / 2;
       trackRingGroup.add(trackRing);
 
       const trackAccentRing = new THREE.Mesh(
-        registerDisposable(new THREE.TorusGeometry(3.05, 0.018, 8, 48)),
+        registerDisposable(new THREE.TorusGeometry(4.15, 0.02, 8, 56)),
         goldMat
       );
       trackAccentRing.rotation.x = Math.PI / 2;
-      trackAccentRing.position.y = 0.04;
+      trackAccentRing.position.y = 0.045;
       trackRingGroup.add(trackAccentRing);
 
-      const suspRodGeo = registerDisposable(new THREE.CylinderGeometry(0.016, 0.016, 2.75, 8));
+      const suspRodGeo = registerDisposable(new THREE.CylinderGeometry(0.018, 0.018, 3.3, 8));
       for (const a of [0.35, Math.PI - 0.35, Math.PI + 0.35, -0.35]) {
         const rod = new THREE.Mesh(suspRodGeo, goldMat);
-        rod.position.set(Math.cos(a) * 3.05, 1.375, Math.sin(a) * 3.05);
+        rod.position.set(Math.cos(a) * 4.15, 1.65, Math.sin(a) * 4.15);
         trackRingGroup.add(rod);
       }
       scene.add(trackRingGroup);
 
-      const spotCanBodyGeo = registerDisposable(new THREE.CylinderGeometry(0.085, 0.115, 0.24, 16));
-      const spotCanLensGeo = registerDisposable(new THREE.CircleGeometry(0.095, 16));
-      const spotYokeGeo = registerDisposable(new THREE.BoxGeometry(0.22, 0.03, 0.03));
-      const beamConeGeo = registerDisposable(new THREE.CylinderGeometry(0.1, 0.85, 1, 24, 1, true));
+      const spotCanBodyGeo = registerDisposable(new THREE.CylinderGeometry(0.095, 0.125, 0.26, 16));
+      const spotCanLensGeo = registerDisposable(new THREE.CircleGeometry(0.105, 16));
+      const spotYokeGeo = registerDisposable(new THREE.BoxGeometry(0.24, 0.032, 0.032));
+      const beamConeGeo = registerDisposable(new THREE.CylinderGeometry(0.12, 0.98, 1, 24, 1, true));
       lobbyBeamShaderMat = registerDisposable(
         new THREE.ShaderMaterial({
           uniforms: {
@@ -2033,8 +1855,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           spot.castShadow = true;
           spot.shadow.mapSize.set(2048, 2048);
           spot.shadow.camera.near = 1.5;
-          spot.shadow.camera.far = 14;
-          spot.shadow.camera.fov = 42;
+          spot.shadow.camera.far = 16;
+          spot.shadow.camera.fov = 44;
           spot.shadow.bias = -0.0003;
           spot.shadow.normalBias = 0.02;
           spot.shadow.radius = 2.8;
@@ -2049,15 +1871,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         fixture.lookAt(opts.to);
 
         const yoke = new THREE.Mesh(spotYokeGeo, goldMat);
-        yoke.position.set(0, 0.09, 0);
+        yoke.position.set(0, 0.1, 0);
         fixture.add(yoke);
 
-        const can = new THREE.Mesh(spotCanBodyGeo, lobbyTrackBronzeMat);
+        const can = new THREE.Mesh(spotCanBodyGeo, darkMarbleMat);
         can.rotation.x = Math.PI / 2;
         fixture.add(can);
 
         const lens = new THREE.Mesh(spotCanLensGeo, sconceBulbMat);
-        lens.position.set(0, 0, 0.125);
+        lens.position.set(0, 0, 0.135);
         fixture.add(lens);
         scene.add(fixture);
 
@@ -2077,16 +1899,16 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       // 3 Hero Museum Spotlights carving highlights & sculptural shadows onto the 3 GLB exhibit slots
       const heroSpotSources =
         slotXs.length === 1
-          ? [{ sx: 0, cam: new THREE.Vector3(-0.95, 6.2, 1.85) }]
+          ? [{ sx: 0, cam: new THREE.Vector3(-1.1, 6.85, 2.5) }]
           : slotXs.length === 2
           ? [
-              { sx: -0.88, cam: new THREE.Vector3(-1.35, 6.2, 1.55) },
-              { sx: 0.88, cam: new THREE.Vector3(1.35, 6.2, 1.55) },
+              { sx: -1.32, cam: new THREE.Vector3(-1.9, 6.85, 2.2) },
+              { sx: 1.32, cam: new THREE.Vector3(1.9, 6.85, 2.2) },
             ]
           : [
-              { sx: -1.42, cam: new THREE.Vector3(-1.85, 6.2, 1.25) },
-              { sx: 0, cam: new THREE.Vector3(-0.85, 6.2, 1.85) },
-              { sx: 1.42, cam: new THREE.Vector3(1.85, 6.2, 1.25) },
+              { sx: -2.02, cam: new THREE.Vector3(-2.55, 6.85, 1.85) },
+              { sx: 0, cam: new THREE.Vector3(-0.95, 6.85, 2.55) },
+              { sx: 2.02, cam: new THREE.Vector3(2.55, 6.85, 1.85) },
             ];
       const heroShadowIdx = Math.floor(heroSpotSources.length / 2);
 
@@ -2094,10 +1916,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         const isShadowSpot = idx === heroShadowIdx;
         addMuseumArtSpot({
           from: cam,
-          to: new THREE.Vector3(sx, 1.38, -1.2),
-          weight: isShadowSpot ? 2.6 : 2.3,
+          to: new THREE.Vector3(sx, 1.58, vitrineZ),
+          weight: isShadowSpot ? 2.65 : 2.35,
           angle: isShadowSpot ? Math.PI / 8.5 : Math.PI / 13,
-          distance: 13,
+          distance: 15,
           withBeam: true,
           castShadow: isShadowSpot,
         });
@@ -2105,25 +1927,25 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       // Dramatic Grazing Accent Spotlights for Left & Right Grand Portals + 16:9 Lobby TV
       addMuseumArtSpot({
-        from: new THREE.Vector3(-2.55, 6.2, -2.85),
-        to: new THREE.Vector3(-5.85, 2.9, -5.4),
-        weight: 1.85,
+        from: new THREE.Vector3(-3.45, 6.85, -3.55),
+        to: new THREE.Vector3(-8.35, 3.0, -7.6),
+        weight: 2.05,
         angle: Math.PI / 7.5,
-        distance: 15,
+        distance: 19,
       });
       addMuseumArtSpot({
-        from: new THREE.Vector3(2.55, 6.2, -2.85),
-        to: new THREE.Vector3(5.85, 2.9, -5.4),
-        weight: 1.85,
+        from: new THREE.Vector3(3.45, 6.85, -3.55),
+        to: new THREE.Vector3(8.35, 3.0, -7.6),
+        weight: 2.05,
         angle: Math.PI / 7.5,
-        distance: 15,
+        distance: 19,
       });
       addMuseumArtSpot({
-        from: new THREE.Vector3(2.65, 6.2, 0.25),
-        to: new THREE.Vector3(5.45, 2.1, 0.45),
-        weight: 1.45,
+        from: new THREE.Vector3(3.75, 6.85, 0.35),
+        to: new THREE.Vector3(8.2, 2.15, 0.65),
+        weight: 1.65,
         angle: Math.PI / 8,
-        distance: 12,
+        distance: 16,
       });
 
       applyHallLighting(settings);
@@ -2143,16 +1965,16 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         // Flanking boiserie wall bay behind portal
         const wallSlab = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(6.8, 8.6, 0.35)),
-          lobbyWallMat
+          registerDisposable(new THREE.BoxGeometry(7.2, 9.2, 0.35)),
+          upperWallMat
         );
-        wallSlab.position.set(0, 4.3, -0.32);
+        wallSlab.position.set(0, 4.6, -0.32);
         wallSlab.receiveShadow = true;
         portal.add(wallSlab);
 
         const wallLower = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(6.8, 1.45, 0.42)),
-          lobbyWainscotMat
+          registerDisposable(new THREE.BoxGeometry(7.2, 1.45, 0.42)),
+          walnutMat
         );
         wallLower.position.set(0, 0.725, -0.28);
         wallLower.receiveShadow = true;
@@ -2177,7 +1999,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         for (const sx of [-1.72, 1.72]) {
           const pBase = new THREE.Mesh(
             registerDisposable(new THREE.BoxGeometry(0.56, 0.38, 0.56)),
-            lobbyColumnMat
+            creamMarbleMat
           );
           pBase.position.set(sx, 0.19, 0.12);
           pBase.castShadow = !isSoftwareGl;
@@ -2186,7 +2008,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
           const pCol = new THREE.Mesh(
             registerDisposable(new THREE.CylinderGeometry(0.2, 0.23, 4.15, 16)),
-            lobbyColumnMat
+            creamMarbleMat
           );
           pCol.position.set(sx, 2.45, 0.12);
           pCol.castShadow = !isSoftwareGl;
@@ -2283,7 +2105,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         const pivotL = new THREE.Group();
         pivotL.position.set(-1.36, 2.225, 0.08);
-        const leafL = new THREE.Mesh(doorLeafGeo, lobbyApronMat);
+        const leafL = new THREE.Mesh(doorLeafGeo, walnutMat);
         leafL.position.x = 0.67;
         leafL.castShadow = !isSoftwareGl;
         leafL.receiveShadow = true;
@@ -2301,7 +2123,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         const pivotR = new THREE.Group();
         pivotR.position.set(1.36, 2.225, 0.08);
-        const leafR = new THREE.Mesh(doorLeafGeo, lobbyApronMat);
+        const leafR = new THREE.Mesh(doorLeafGeo, walnutMat);
         leafR.position.x = -0.67;
         leafR.castShadow = !isSoftwareGl;
         leafR.receiveShadow = true;
@@ -2351,9 +2173,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       };
 
       const leftP = buildGrandPortal({
-        x: -5.85,
-        z: -5.4,
-        rotY: 0.42,
+        x: -8.35,
+        z: -7.6,
+        rotY: 0.46,
         title: settings.leftHallTitle,
         kicker: 'CÁNH TRÁI · TRIỂN LÃM MỸ THUẬT',
         target: 'paintings',
@@ -2363,9 +2185,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       leftGlowMesh = leftP.innerGlow;
 
       const rightP = buildGrandPortal({
-        x: 5.85,
-        z: -5.4,
-        rotY: -0.42,
+        x: 8.35,
+        z: -7.6,
+        rotY: -0.46,
         title: settings.rightHallTitle,
         kicker: 'CÁNH PHẢI · DI SẢN TRUYỀN HÌNH',
         target: 'exhibits',
@@ -2381,12 +2203,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         : '';
 
       const tvGroup = new THREE.Group();
-      tvGroup.position.set(5.45, 0, 0.45);
-      tvGroup.rotation.y = -0.64;
+      tvGroup.position.set(8.2, 0, 0.65);
+      tvGroup.rotation.y = -0.72;
 
       const tvPlinth = new THREE.Mesh(
         registerDisposable(new THREE.BoxGeometry(2.28, 0.14, 0.92)),
-        lobbyPlinthMarbleMat
+        darkMarbleMat
       );
       tvPlinth.position.y = 0.07;
       tvPlinth.castShadow = !isSoftwareGl;
@@ -2403,7 +2225,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       const tvCabinet = new THREE.Mesh(
         registerDisposable(new THREE.BoxGeometry(1.62, 0.86, 0.46)),
-        lobbyApronMat
+        walnutMat
       );
       tvCabinet.position.y = 0.6;
       tvCabinet.castShadow = !isSoftwareGl;
@@ -2460,7 +2282,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       const tvInnerBezel = new THREE.Mesh(
         registerDisposable(new THREE.BoxGeometry(3.02, 1.72, 0.135)),
-        lobbyTrackBronzeMat
+        darkMarbleMat
       );
       tvInnerBezel.position.set(0, 2.24, 0.008);
       tvGroup.add(tvInnerBezel);
@@ -2623,19 +2445,19 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         });
       };
 
-      // Setup Grand Lobby Camera & OrbitControls (focused slightly lower & wider so vitrine + both portals read cleanly)
-      camera.position.set(0, 2.65, 8.85);
+      // Setup Grand Lobby Camera & OrbitControls framed nicely for the spacious rotunda & big vitrine
+      camera.position.set(0, 3.05, 11.4);
       controls = new OrbitControls(camera, renderer.domElement);
-      controls.target.set(0, 1.85, -2.0);
+      controls.target.set(0, 2.0, -2.2);
       controls.enablePan = false;
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.06;
-      controls.minDistance = 4.4;
-      controls.maxDistance = 12.6;
+      controls.minDistance = 5.0;
+      controls.maxDistance = 16.2;
       controls.minPolarAngle = 0.85;
       controls.maxPolarAngle = 1.48;
-      controls.minAzimuthAngle = -0.96;
-      controls.maxAzimuthAngle = 0.96;
+      controls.minAzimuthAngle = -1.04;
+      controls.maxAzimuthAngle = 1.04;
       controls.addEventListener('start', () => {
         lobbyGlideGoal = null;
       });
