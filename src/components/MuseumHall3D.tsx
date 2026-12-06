@@ -26,12 +26,10 @@ import {
   getWarmthPalette,
   sanitizeLightingWarmth,
 } from '../lib/lightingPresets';
-import { buildProceduralExhibit } from '../three/proceduralExhibits';
 import {
   GalleryPainting,
   MuseumExhibit,
   MuseumSettings,
-  ProceduralModelKey,
   TextStyleConfig,
 } from '../types/museum';
 
@@ -665,7 +663,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     scene.background = new THREE.Color(0x1b140f);
     scene.fog = new THREE.FogExp2(
       0x1b140f,
-      room === 'lobby' ? 0.015 : room === 'exhibits' ? 0.0085 : 0.013
+      room === 'lobby' ? 0.015 : 0.013
     );
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -678,7 +676,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
     const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 160);
 
-    // Rich Museum Three-Point & Warm Chandelier Lighting (3 lights max for smooth mobile FPS)
+    // Rich Museum Three-Point & Warm Chandelier Lighting
     const hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x3b2a1e, 0.88);
     scene.add(hemiLight);
 
@@ -694,6 +692,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     accentPoint.position.set(0, 6.2, 0.5);
     scene.add(accentPoint);
 
+    const lobbySpotEntries: Array<{ light: THREE.SpotLight; weight: number }> = [];
+    let lobbyVitrineInnerPoint: THREE.PointLight | null = null;
+    let lobbyBeamShaderMat: THREE.ShaderMaterial | null = null;
+
     const applyHallLighting = (s: MuseumSettings) => {
       const exp = clampLightingNumber(s.lightingExposure, 0.45, 1.35, 0.78);
       const keyVal = clampLightingNumber(s.lightingKeyIntensity, 0.2, 2.2, 0.95);
@@ -708,21 +710,53 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           ? 1.15
           : 1.0;
 
+      const lobbyAmbientScale = room === 'lobby' ? 0.76 : 1.0;
+
       renderer.toneMappingExposure = THREE.MathUtils.clamp(exp * 1.16, 0.62, 1.35);
       scene.environmentIntensity = THREE.MathUtils.clamp(
-        (0.14 + ambVal * 0.72) * presetEnvBoost,
-        0.12,
+        (0.14 + ambVal * 0.72) * presetEnvBoost * (room === 'lobby' ? 0.82 : 1.0),
+        0.1,
         0.92
       );
-      hemiLight.intensity = THREE.MathUtils.clamp(0.42 + ambVal * 1.65, 0.36, 1.72);
+      hemiLight.intensity = THREE.MathUtils.clamp(
+        (0.42 + ambVal * 1.65) * lobbyAmbientScale,
+        0.28,
+        1.72
+      );
       hemiLight.color.setHex(palette.hemiSky);
       hemiLight.groundColor.setHex(palette.hemiGround);
 
-      keyLight.intensity = THREE.MathUtils.clamp(0.62 + keyVal * 0.85, 0.52, 2.25);
+      keyLight.intensity = THREE.MathUtils.clamp(
+        (0.62 + keyVal * 0.85) * (room === 'lobby' ? 0.72 : 1.0),
+        0.45,
+        2.25
+      );
       keyLight.color.setHex(palette.keyColor);
 
-      accentPoint.intensity = THREE.MathUtils.clamp(0.9 + keyVal * 1.45, 0.75, 3.6);
+      accentPoint.intensity = THREE.MathUtils.clamp(
+        (0.9 + keyVal * 1.45) * (room === 'lobby' ? 0.68 : 1.0),
+        0.65,
+        3.6
+      );
       accentPoint.color.setHex(palette.spotColor);
+
+      const spotScale = THREE.MathUtils.clamp(0.75 + keyVal * 0.85, 0.55, 2.4);
+      for (const entry of lobbySpotEntries) {
+        entry.light.intensity = entry.weight * spotScale;
+        entry.light.color.setHex(palette.spotColor);
+      }
+      if (lobbyVitrineInnerPoint) {
+        lobbyVitrineInnerPoint.intensity = THREE.MathUtils.clamp(1.25 * spotScale, 0.8, 3.2);
+        lobbyVitrineInnerPoint.color.setHex(palette.keyColor);
+      }
+      if (lobbyBeamShaderMat) {
+        lobbyBeamShaderMat.uniforms.uColor.value.setHex(palette.spotColor);
+        lobbyBeamShaderMat.uniforms.uOpacity.value = THREE.MathUtils.clamp(
+          0.09 + keyVal * 0.04,
+          0.05,
+          0.16
+        );
+      }
     };
     applyHallLighting(settings);
 
@@ -1015,99 +1049,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       return plane;
     };
 
-    const buildFramedShowcaseStand = (ex: MuseumExhibit, maxFitSize: number): THREE.Group => {
-      const stand = new THREE.Group();
-      const s = maxFitSize / 1.35;
-
-      const foot = new THREE.Mesh(
-        registerDisposable(new THREE.CylinderGeometry(0.32 * s, 0.36 * s, 0.045 * s, 28)),
-        goldMat
-      );
-      foot.position.y = 0.0225 * s;
-      stand.add(foot);
-
-      for (const sx of [-0.42 * s, 0.42 * s]) {
-        const post = new THREE.Mesh(
-          registerDisposable(new THREE.CylinderGeometry(0.018 * s, 0.022 * s, 0.92 * s, 12)),
-          goldMat
-        );
-        post.position.set(sx, 0.48 * s, 0);
-        stand.add(post);
-      }
-
-      const outerFrame = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(0.98 * s, 0.98 * s, 0.055 * s)),
-        goldMat
-      );
-      outerFrame.position.y = 0.66 * s;
-      outerFrame.castShadow = !isSoftwareGl;
-      stand.add(outerFrame);
-
-      const innerBacking = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(0.88 * s, 0.88 * s, 0.068 * s)),
-        darkMarbleMat
-      );
-      innerBacking.position.y = 0.66 * s;
-      stand.add(innerBacking);
-
-      const placeholderTex = registerDisposable(
-        createArtworkPlaceholderTexture(ex.title, canvasRedrawTasks)
-      );
-      const cardMat = registerDisposable(
-        new THREE.MeshStandardMaterial({
-          map: placeholderTex,
-          roughness: 0.35,
-          metalness: 0.05,
-        })
-      );
-      const frontImg = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(0.82 * s, 0.82 * s)),
-        cardMat
-      );
-      frontImg.position.set(0, 0.66 * s, 0.038 * s);
-      stand.add(frontImg);
-
-      const backImg = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(0.82 * s, 0.82 * s)),
-        cardMat
-      );
-      backImg.rotation.y = Math.PI;
-      backImg.position.set(0, 0.66 * s, -0.038 * s);
-      stand.add(backImg);
-
-      const resolvedImg = resolveDriveMediaUrl(ex.thumbnailUrl, 'image');
-      if (resolvedImg) {
-        textureLoader.load(
-          resolvedImg,
-          (loadedTex) => {
-            if (disposed) {
-              loadedTex.dispose();
-              return;
-            }
-            loadedTex.colorSpace = THREE.SRGBColorSpace;
-            loadedTex.anisotropy = maxAniso;
-            cardMat.map = loadedTex;
-            cardMat.needsUpdate = true;
-            disposables.push(loadedTex);
-            requestRender();
-          },
-          undefined,
-          () => {
-            // Keep graceful placeholder texture
-          }
-        );
-      }
-
-      const crown = new THREE.Mesh(
-        registerDisposable(new THREE.OctahedronGeometry(0.065 * s, 0)),
-        goldMat
-      );
-      crown.position.y = 1.22 * s;
-      stand.add(crown);
-
-      return stand;
-    };
-
     const normalizeAndGroundModel = (model: THREE.Object3D, maxFitSize: number) => {
       const box = new THREE.Box3().setFromObject(model);
       if (!box.isEmpty()) {
@@ -1146,76 +1087,75 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       });
     };
 
-    const mountExhibitModelOnHolder = (
+    const mountLobbyGlbExhibit = (
       ex: MuseumExhibit,
       holder: THREE.Group,
-      maxFitSize: number,
-      fallbackKey: ProceduralModelKey
+      maxFitSize: number
     ) => {
-      let placeholderObj: THREE.Object3D;
-      const effectiveKey: ProceduralModelKey =
-        ex.proceduralModelKey && ex.proceduralModelKey !== 'none'
-          ? ex.proceduralModelKey
-          : ex.thumbnailUrl
-          ? 'none'
-          : fallbackKey;
+      // Subtle museum brass loading emblem while the .GLB model fetches from cache/network
+      const loadingPlaceholder = new THREE.Group();
+      const badgeDisc = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.2, 0.025, 24),
+        goldMat
+      );
+      badgeDisc.position.y = 0.015;
+      loadingPlaceholder.add(badgeDisc);
+      const gemBeacon = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.11, 0),
+        crystalMat
+      );
+      gemBeacon.position.y = 0.26;
+      loadingPlaceholder.add(gemBeacon);
+      holder.add(loadingPlaceholder);
 
-      if (effectiveKey !== 'none') {
-        const built = buildProceduralExhibit(effectiveKey, isSoftwareGl);
-        normalizeAndGroundModel(built.group, maxFitSize);
-        placeholderObj = built.group;
-      } else {
-        placeholderObj = buildFramedShowcaseStand(ex, maxFitSize);
-      }
-      holder.add(placeholderObj);
-
-      if (ex.glbUrl && ex.glbUrl.trim().length > 0) {
-        enqueueGlbLoad(async () => {
+      enqueueGlbLoad(async () => {
+        if (disposed || glbAbortController.signal.aborted) return;
+        try {
+          const buf = await loadGlbArrayBufferWithChunks(ex.glbUrl, glbAbortController.signal);
           if (disposed || glbAbortController.signal.aborted) return;
-          try {
-            const buf = await loadGlbArrayBufferWithChunks(ex.glbUrl, glbAbortController.signal);
-            if (disposed || glbAbortController.signal.aborted) return;
-            await new Promise<void>((resolve) => {
-              getSharedGltfLoader().parse(
-                buf,
-                '',
-                (gltf) => {
-                  if (disposed) {
-                    disposeObjectTree(gltf.scene);
-                    resolve();
-                    return;
-                  }
-                  const model = gltf.scene;
-                  normalizeAndGroundModel(model, maxFitSize);
-                  model.traverse((child) => {
-                    if ((child as THREE.Mesh).isMesh) {
-                      const mesh = child as THREE.Mesh;
-                      mesh.castShadow = !isSoftwareGl;
-                      mesh.receiveShadow = true;
-                      if (mesh.material) {
-                        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-                        for (const m of mats) {
-                          if ('envMapIntensity' in m) {
-                            (m as THREE.MeshStandardMaterial).envMapIntensity = 0.85;
-                          }
+          await new Promise<void>((resolve) => {
+            getSharedGltfLoader().parse(
+              buf,
+              '',
+              (gltf) => {
+                if (disposed) {
+                  disposeObjectTree(gltf.scene);
+                  resolve();
+                  return;
+                }
+                const model = gltf.scene;
+                normalizeAndGroundModel(model, maxFitSize);
+                model.traverse((child) => {
+                  if ((child as THREE.Mesh).isMesh) {
+                    const mesh = child as THREE.Mesh;
+                    mesh.castShadow = !isSoftwareGl;
+                    mesh.receiveShadow = true;
+                    if (mesh.material) {
+                      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+                      for (const m of mats) {
+                        if ('envMapIntensity' in m) {
+                          (m as THREE.MeshStandardMaterial).envMapIntensity = 0.92;
                         }
                       }
                     }
-                  });
-                  holder.remove(placeholderObj);
-                  disposeObjectTree(placeholderObj);
-                  holder.add(model);
-                  requestRender();
-                  resolve();
-                },
-                () => resolve()
-              );
-            });
-          } catch {
-            // Keep procedural or framed showcase fallback cleanly
-          }
-        });
-      }
+                  }
+                });
+                holder.remove(loadingPlaceholder);
+                loadingPlaceholder.traverse((child) => {
+                  const m = child as THREE.Mesh;
+                  if (m.geometry) m.geometry.dispose();
+                });
+                holder.add(model);
+                requestRender();
+                resolve();
+              },
+              () => resolve()
+            );
+          });
+        } catch {
+          // Keep clean loading emblem on failure
+        }
+      });
     };
 
     interface ClickTarget {
@@ -1245,11 +1185,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let corridorTargetPitch = 0;
     let corridorCurrentPitch = 0;
     let minCorridorZ = -12;
-    const maxCorridorZ = room === 'exhibits' ? 3.2 : 2.6;
+    const maxCorridorZ = 2.6;
     let corridorFocusCam: THREE.Vector3 | null = null;
     let corridorFocusLook: THREE.Vector3 | null = null;
     const corridorItemPoses: Array<{ camPos: THREE.Vector3; lookAt: THREE.Vector3 }> = [];
-    const pedestalSpinners: THREE.Group[] = [];
 
     let leftDoorPivotL: THREE.Group | null = null;
     let leftDoorPivotR: THREE.Group | null = null;
@@ -1518,15 +1457,24 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       lobbyPlaquePlate.position.set(0, 0.48, 0.696);
       vitrineGroup.add(lobbyPlaquePlate);
 
-      // Rectangular Tempered Glass Hood (4.56m x 1.24m x 1.42m) — transparent & airy
+      // Rectangular Ultra-Clear Anti-Reflective Museum Glass Hood (4.56m x 1.24m x 1.42m)
       const vHalfW = 2.28;
       const vHalfD = 0.62;
       const vBottomY = 0.928;
       const vHeight = 1.42;
       const vTopY = vBottomY + vHeight;
 
-      const mullionGeo = registerDisposable(new THREE.BoxGeometry(0.036, vHeight, 0.036));
-      const finialGeo = registerDisposable(new THREE.ConeGeometry(0.028, 0.055, 4));
+      const mullionGeo = registerDisposable(new THREE.BoxGeometry(0.022, vHeight, 0.022));
+      const finialGeo = registerDisposable(new THREE.ConeGeometry(0.02, 0.045, 4));
+      const glassEdgeGeo = registerDisposable(new THREE.BoxGeometry(0.01, vHeight - 0.02, 0.01));
+      const glassEdgeMat = registerDisposable(
+        new THREE.MeshBasicMaterial({
+          color: 0xdff4ff,
+          transparent: true,
+          opacity: 0.24,
+          depthWrite: false,
+        })
+      );
       for (const [mx, mz] of [
         [-vHalfW, -vHalfD],
         [vHalfW, -vHalfD],
@@ -1537,15 +1485,19 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         mullion.position.set(mx, vBottomY + vHeight / 2, mz);
         vitrineGroup.add(mullion);
 
+        const edgeSheen = new THREE.Mesh(glassEdgeGeo, glassEdgeMat);
+        edgeSheen.position.set(mx * 0.992, vBottomY + vHeight / 2, mz * 0.988);
+        vitrineGroup.add(edgeSheen);
+
         const finial = new THREE.Mesh(finialGeo, goldMat);
         finial.rotation.y = Math.PI / 4;
-        finial.position.set(mx, vTopY + 0.035, mz);
+        finial.position.set(mx, vTopY + 0.028, mz);
         vitrineGroup.add(finial);
       }
 
-      // Top perimeter brass frame rails + warm interior showcase light bar
-      const topRailXGeo = registerDisposable(new THREE.BoxGeometry(vHalfW * 2 + 0.04, 0.04, 0.044));
-      const topRailZGeo = registerDisposable(new THREE.BoxGeometry(0.044, 0.04, vHalfD * 2 + 0.04));
+      // Slim top perimeter brass frame rails + interior micro-track downlights
+      const topRailXGeo = registerDisposable(new THREE.BoxGeometry(vHalfW * 2 + 0.03, 0.026, 0.028));
+      const topRailZGeo = registerDisposable(new THREE.BoxGeometry(0.028, 0.026, vHalfD * 2 + 0.03));
       for (const sign of [-1, 1]) {
         const rx = new THREE.Mesh(topRailXGeo, goldMat);
         rx.position.set(0, vTopY, sign * vHalfD);
@@ -1557,29 +1509,49 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
 
       const innerLightBar = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(4.15, 0.025, 0.05)),
+        registerDisposable(new THREE.BoxGeometry(4.2, 0.016, 0.032)),
         sconceBulbMat
       );
-      innerLightBar.position.set(0, vTopY - 0.03, 0);
+      innerLightBar.position.set(0, vTopY - 0.022, 0);
       vitrineGroup.add(innerLightBar);
 
+      const microCanGeo = registerDisposable(new THREE.CylinderGeometry(0.032, 0.04, 0.065, 12));
+      const microLensGeo = registerDisposable(new THREE.CircleGeometry(0.03, 12));
+      for (const mx of [-1.42, 0, 1.42]) {
+        const microCan = new THREE.Mesh(microCanGeo, darkMarbleMat);
+        microCan.position.set(mx, vTopY - 0.04, 0);
+        vitrineGroup.add(microCan);
+
+        const microLens = new THREE.Mesh(microLensGeo, sconceBulbMat);
+        microLens.rotation.x = Math.PI / 2;
+        microLens.position.set(mx, vTopY - 0.074, 0);
+        vitrineGroup.add(microLens);
+      }
+
+      lobbyVitrineInnerPoint = new THREE.PointLight(0xffe9c4, 1.35, 5.2, 1.5);
+      lobbyVitrineInnerPoint.position.set(0, vTopY - 0.14, -1.2);
+      scene.add(lobbyVitrineInnerPoint);
+
+      // Ultra-clear FrontSide museum glass (never double-stacks back pane behind artifacts)
       const glassMat = registerDisposable(
         new THREE.MeshPhysicalMaterial({
-          color: 0xeef8ff,
-          roughness: 0.04,
+          color: 0xffffff,
+          roughness: 0.015,
           metalness: 0.02,
-          transmission: isSoftwareGl ? 0 : 0.92,
-          ior: 1.5,
-          thickness: 0.04,
-          clearcoat: 1.0,
+          reflectivity: 0.22,
+          ior: 1.15,
+          clearcoat: 0.42,
+          clearcoatRoughness: 0.03,
+          envMapIntensity: 0.24,
           transparent: true,
-          opacity: isSoftwareGl ? 0.16 : 1,
+          opacity: isSoftwareGl ? 0.065 : 0.05,
           depthWrite: false,
+          side: THREE.FrontSide,
         })
       );
 
-      const frontBackGlassGeo = registerDisposable(new THREE.PlaneGeometry(vHalfW * 2 - 0.036, vHeight - 0.03));
-      const leftRightGlassGeo = registerDisposable(new THREE.PlaneGeometry(vHalfD * 2 - 0.036, vHeight - 0.03));
+      const frontBackGlassGeo = registerDisposable(new THREE.PlaneGeometry(vHalfW * 2 - 0.022, vHeight - 0.02));
+      const leftRightGlassGeo = registerDisposable(new THREE.PlaneGeometry(vHalfD * 2 - 0.022, vHeight - 0.02));
       const glassMidY = vBottomY + vHeight / 2;
 
       const frontGlass = new THREE.Mesh(frontBackGlassGeo, glassMat);
@@ -1606,48 +1578,67 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       vitrineGroup.add(leftGlass);
 
       const topGlass = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(vHalfW * 2 - 0.04, vHalfD * 2 - 0.04)),
+        registerDisposable(new THREE.PlaneGeometry(vHalfW * 2 - 0.024, vHalfD * 2 - 0.024)),
         glassMat
       );
       topGlass.rotation.x = -Math.PI / 2;
-      topGlass.position.y = vTopY + 0.01;
+      topGlass.position.y = vTopY + 0.008;
       topGlass.renderOrder = 4;
       vitrineGroup.add(topGlass);
 
-      // 3 Vintage Exhibits Displayed Side-by-Side Inside the Rectangular Glass Case
-      const prioritizedExhibits = [...exhibits].sort(
-        (a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured))
-      );
-      const fallbackKeys: ProceduralModelKey[] = ['camera', 'microphone', 'recorder'];
-      const slotXs = [-1.42, 0, 1.42];
-      const slotYaw = [0.28, 0.08, -0.28];
+      // Strictly display up to 3 models that have an uploaded .GLB file inside the Lobby glass case
+      const lobbyGlbExhibits = [...exhibits]
+        .filter((ex) => Boolean(ex.glbUrl && ex.glbUrl.trim().length > 0))
+        .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)))
+        .slice(0, 3);
+
+      const slotXs =
+        lobbyGlbExhibits.length === 1
+          ? [0]
+          : lobbyGlbExhibits.length === 2
+          ? [-0.88, 0.88]
+          : [-1.42, 0, 1.42];
+      const slotYaw =
+        lobbyGlbExhibits.length === 1
+          ? [0.08]
+          : lobbyGlbExhibits.length === 2
+          ? [0.22, -0.22]
+          : [0.28, 0.08, -0.28];
 
       const riserBaseGeo = registerDisposable(new THREE.CylinderGeometry(0.45, 0.49, 0.055, 32));
       const riserGoldGeo = registerDisposable(new THREE.TorusGeometry(0.46, 0.015, 8, 32));
 
-      slotXs.forEach((sx, slotIdx) => {
-        const slotExhibit = prioritizedExhibits[slotIdx] || exhibits[slotIdx % Math.max(1, exhibits.length)];
-        const riser = new THREE.Mesh(riserBaseGeo, darkMarbleMat);
-        riser.position.set(sx, 0.955, 0);
-        riser.receiveShadow = true;
-        vitrineGroup.add(riser);
+      if (lobbyGlbExhibits.length > 0) {
+        lobbyGlbExhibits.forEach((slotExhibit, slotIdx) => {
+          const sx = slotXs[slotIdx];
+          const riser = new THREE.Mesh(riserBaseGeo, darkMarbleMat);
+          riser.position.set(sx, 0.955, 0);
+          riser.receiveShadow = true;
+          vitrineGroup.add(riser);
 
-        const riserTrim = new THREE.Mesh(riserGoldGeo, goldMat);
-        riserTrim.rotation.x = Math.PI / 2;
-        riserTrim.position.set(sx, 0.982, 0);
-        vitrineGroup.add(riserTrim);
+          const riserTrim = new THREE.Mesh(riserGoldGeo, goldMat);
+          riserTrim.rotation.x = Math.PI / 2;
+          riserTrim.position.set(sx, 0.982, 0);
+          vitrineGroup.add(riserTrim);
 
-        const contactShadow = createPedestalContactShadow(0.84, 0.45);
-        contactShadow.position.set(sx, 0.986, 0);
-        vitrineGroup.add(contactShadow);
+          const riserGlow = new THREE.Mesh(
+            registerDisposable(new THREE.PlaneGeometry(1.18, 1.18)),
+            warmGlowMat
+          );
+          riserGlow.rotation.x = -Math.PI / 2;
+          riserGlow.position.set(sx, 0.984, 0);
+          vitrineGroup.add(riserGlow);
 
-        const modelHolder = new THREE.Group();
-        modelHolder.position.set(sx, 0.988, 0);
-        modelHolder.rotation.y = slotYaw[slotIdx];
-        vitrineGroup.add(modelHolder);
+          const contactShadow = createPedestalContactShadow(0.84, 0.45);
+          contactShadow.position.set(sx, 0.986, 0);
+          vitrineGroup.add(contactShadow);
 
-        if (slotExhibit) {
-          mountExhibitModelOnHolder(slotExhibit, modelHolder, 0.94, fallbackKeys[slotIdx]);
+          const modelHolder = new THREE.Group();
+          modelHolder.position.set(sx, 0.988, 0);
+          modelHolder.rotation.y = slotYaw[slotIdx];
+          vitrineGroup.add(modelHolder);
+
+          mountLobbyGlbExhibit(slotExhibit, modelHolder, 0.96);
 
           const miniPlaqueTex = registerDisposable(
             createItemPlaqueTexture(
@@ -1684,16 +1675,199 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           clickTargets.set(slotHitbox, {
             exhibitItem: slotExhibit,
             label: slotExhibit.title,
-            sublabel: 'Nhấn để mở thiết bị 3D xoay 360°',
+            sublabel: 'Nhấn để mở thiết bị 3D (.GLB) xoay 360°',
           });
-        } else {
-          const built = buildProceduralExhibit(fallbackKeys[slotIdx], isSoftwareGl);
-          normalizeAndGroundModel(built.group, 0.94);
-          modelHolder.add(built.group);
-        }
-      });
+        });
+      } else {
+        // Keep vitrine strictly GLB-only with 3 subtle illuminated velvet risers when no GLB has been uploaded yet
+        [-1.42, 0, 1.42].forEach((sx) => {
+          const riser = new THREE.Mesh(riserBaseGeo, darkMarbleMat);
+          riser.position.set(sx, 0.955, 0);
+          riser.receiveShadow = true;
+          vitrineGroup.add(riser);
+
+          const riserTrim = new THREE.Mesh(riserGoldGeo, goldMat);
+          riserTrim.rotation.x = Math.PI / 2;
+          riserTrim.position.set(sx, 0.982, 0);
+          vitrineGroup.add(riserTrim);
+
+          const riserGlow = new THREE.Mesh(
+            registerDisposable(new THREE.PlaneGeometry(1.1, 1.1)),
+            warmGlowMat
+          );
+          riserGlow.rotation.x = -Math.PI / 2;
+          riserGlow.position.set(sx, 0.984, 0);
+          vitrineGroup.add(riserGlow);
+        });
+      }
 
       scene.add(vitrineGroup);
+
+      // === ARTISTIC MUSEUM TRACK LIGHTING RING & VOLUMETRIC GALLERY SPOTLIGHTS ===
+      const trackRingGroup = new THREE.Group();
+      trackRingGroup.position.set(0, 6.25, -1.2);
+
+      const trackRing = new THREE.Mesh(
+        registerDisposable(new THREE.TorusGeometry(3.05, 0.045, 10, 48)),
+        darkMarbleMat
+      );
+      trackRing.rotation.x = Math.PI / 2;
+      trackRingGroup.add(trackRing);
+
+      const trackAccentRing = new THREE.Mesh(
+        registerDisposable(new THREE.TorusGeometry(3.05, 0.018, 8, 48)),
+        goldMat
+      );
+      trackAccentRing.rotation.x = Math.PI / 2;
+      trackAccentRing.position.y = 0.04;
+      trackRingGroup.add(trackAccentRing);
+
+      const suspRodGeo = registerDisposable(new THREE.CylinderGeometry(0.016, 0.016, 2.75, 8));
+      for (const a of [0.35, Math.PI - 0.35, Math.PI + 0.35, -0.35]) {
+        const rod = new THREE.Mesh(suspRodGeo, goldMat);
+        rod.position.set(Math.cos(a) * 3.05, 1.375, Math.sin(a) * 3.05);
+        trackRingGroup.add(rod);
+      }
+      scene.add(trackRingGroup);
+
+      const spotCanBodyGeo = registerDisposable(new THREE.CylinderGeometry(0.085, 0.115, 0.24, 16));
+      const spotCanLensGeo = registerDisposable(new THREE.CircleGeometry(0.095, 16));
+      const spotYokeGeo = registerDisposable(new THREE.BoxGeometry(0.22, 0.03, 0.03));
+      const beamConeGeo = registerDisposable(new THREE.CylinderGeometry(0.1, 0.85, 1, 24, 1, true));
+      lobbyBeamShaderMat = registerDisposable(
+        new THREE.ShaderMaterial({
+          uniforms: {
+            uColor: { value: new THREE.Color(0xffe4ad) },
+            uOpacity: { value: 0.12 },
+          },
+          vertexShader: `
+            varying float vHeightT;
+            varying vec3 vViewNorm;
+            varying vec3 vViewDir;
+            void main() {
+              vHeightT = clamp(position.y + 0.5, 0.0, 1.0);
+              vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+              vViewNorm = normalize(normalMatrix * normal);
+              vViewDir = normalize(-mvPos.xyz);
+              gl_Position = projectionMatrix * mvPos;
+            }
+          `,
+          fragmentShader: `
+            uniform vec3 uColor;
+            uniform float uOpacity;
+            varying float vHeightT;
+            varying vec3 vViewNorm;
+            varying vec3 vViewDir;
+            void main() {
+              float edgeFade = pow(abs(dot(normalize(vViewNorm), normalize(vViewDir))), 2.1);
+              float verticalFade = smoothstep(0.0, 0.78, vHeightT) * smoothstep(1.0, 0.86, vHeightT);
+              gl_FragColor = vec4(uColor, uOpacity * edgeFade * verticalFade);
+            }
+          `,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        })
+      );
+      const beamShaderMat = lobbyBeamShaderMat;
+
+      const addMuseumArtSpot = (opts: {
+        from: THREE.Vector3;
+        to: THREE.Vector3;
+        weight: number;
+        angle: number;
+        distance: number;
+        withBeam?: boolean;
+      }) => {
+        const spot = new THREE.SpotLight(0xffe4ad, opts.weight, opts.distance, opts.angle, 0.76, 1.65);
+        spot.position.copy(opts.from);
+        spot.target.position.copy(opts.to);
+        scene.add(spot);
+        scene.add(spot.target);
+        lobbySpotEntries.push({ light: spot, weight: opts.weight });
+
+        // Sculpted gimbal spotlight fixture oriented cleanly toward target
+        const fixture = new THREE.Group();
+        fixture.position.copy(opts.from);
+        fixture.lookAt(opts.to);
+
+        const yoke = new THREE.Mesh(spotYokeGeo, goldMat);
+        yoke.position.set(0, 0.09, 0);
+        fixture.add(yoke);
+
+        const can = new THREE.Mesh(spotCanBodyGeo, darkMarbleMat);
+        can.rotation.x = Math.PI / 2;
+        fixture.add(can);
+
+        const lens = new THREE.Mesh(spotCanLensGeo, sconceBulbMat);
+        lens.position.set(0, 0, 0.125);
+        fixture.add(lens);
+        scene.add(fixture);
+
+        if (opts.withBeam) {
+          const dist = opts.from.distanceTo(opts.to);
+          const beamLen = Math.max(1.5, dist - 0.15);
+          const beam = new THREE.Mesh(beamConeGeo, beamShaderMat);
+          beam.scale.set(1, beamLen, 1);
+          const dir = opts.to.clone().sub(opts.from).normalize();
+          beam.position.copy(opts.from).addScaledVector(dir, beamLen * 0.5 + 0.12);
+          beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
+          beam.renderOrder = 3;
+          scene.add(beam);
+        }
+      };
+
+      // 3 Hero Museum Spotlights carving highlights onto the 3 GLB exhibit slots
+      const heroSpotSources =
+        slotXs.length === 1
+          ? [{ sx: 0, cam: new THREE.Vector3(0, 6.2, 1.85) }]
+          : slotXs.length === 2
+          ? [
+              { sx: -0.88, cam: new THREE.Vector3(-1.35, 6.2, 1.55) },
+              { sx: 0.88, cam: new THREE.Vector3(1.35, 6.2, 1.55) },
+            ]
+          : [
+              { sx: -1.42, cam: new THREE.Vector3(-1.85, 6.2, 1.25) },
+              { sx: 0, cam: new THREE.Vector3(0, 6.2, 1.85) },
+              { sx: 1.42, cam: new THREE.Vector3(1.85, 6.2, 1.25) },
+            ];
+
+      heroSpotSources.forEach(({ sx, cam }) => {
+        addMuseumArtSpot({
+          from: cam,
+          to: new THREE.Vector3(sx, 1.38, -1.2),
+          weight: 2.35,
+          angle: Math.PI / 13,
+          distance: 13,
+          withBeam: true,
+        });
+      });
+
+      // Dramatic Grazing Accent Spotlights for Left & Right Grand Portals + 16:9 Lobby TV
+      addMuseumArtSpot({
+        from: new THREE.Vector3(-2.55, 6.2, -2.85),
+        to: new THREE.Vector3(-5.85, 2.9, -5.4),
+        weight: 1.85,
+        angle: Math.PI / 7.5,
+        distance: 15,
+      });
+      addMuseumArtSpot({
+        from: new THREE.Vector3(2.55, 6.2, -2.85),
+        to: new THREE.Vector3(5.85, 2.9, -5.4),
+        weight: 1.85,
+        angle: Math.PI / 7.5,
+        distance: 15,
+      });
+      addMuseumArtSpot({
+        from: new THREE.Vector3(2.65, 6.2, 0.25),
+        to: new THREE.Vector3(5.45, 2.1, 0.45),
+        weight: 1.45,
+        angle: Math.PI / 8,
+        distance: 12,
+      });
+
+      applyHallLighting(settings);
 
       // === LEFT & RIGHT GRAND NEOCLASSICAL ARCHED PORTALS ===
       const buildGrandPortal = (opts: {
@@ -2188,10 +2362,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         lobbyGlideGoal = null;
       });
       controls.update();
-    } else if (room === 'paintings') {
-      // ================= GRAND ROYAL RED-CARPET PAINTINGS CORRIDOR =================
-      const isPaintingsRoom = true;
-      const itemsCount = paintingsList.length;
+    } else {
+      // ================= GRAND ROYAL RED-CARPET CORRIDOR (PAINTINGS OR EXHIBITS) =================
+      const isPaintingsRoom = room === 'paintings';
+      const itemsCount = isPaintingsRoom ? paintingsList.length : exhibits.length;
       const bays = Math.max(3, Math.ceil(itemsCount / 2));
       const baySpacing = 4.4;
       const corridorLength = bays * baySpacing + 7.2;
@@ -2582,500 +2756,36 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         });
       };
 
-      paintingsList.forEach((p, idx) => {
-        const metaParts = [p.artist, p.year].filter(Boolean);
-        hangFramedWallItem({
-          index: idx,
-          title: p.title,
-          subtitle: metaParts.join(' · ') || 'Tranh tư liệu lịch sử',
-          imageUrl: p.imageUrl,
-          hoverHint: 'Nhấn để phóng to & đọc thông tin tác phẩm',
-          titleStyle: { fontSize: p.titleFontSize, color: p.titleColor },
-          subtitleStyle: { fontSize: p.metaFontSize, color: p.metaColor },
+      if (isPaintingsRoom) {
+        paintingsList.forEach((p, idx) => {
+          const metaParts = [p.artist, p.year].filter(Boolean);
+          hangFramedWallItem({
+            index: idx,
+            title: p.title,
+            subtitle: metaParts.join(' · ') || 'Tranh tư liệu lịch sử',
+            imageUrl: p.imageUrl,
+            hoverHint: 'Nhấn để phóng to & đọc thông tin tác phẩm',
+            titleStyle: { fontSize: p.titleFontSize, color: p.titleColor },
+            subtitleStyle: { fontSize: p.metaFontSize, color: p.metaColor },
+          });
         });
-      });
+      } else {
+        exhibits.forEach((ex, idx) => {
+          const metaParts = [ex.accessionCode, ex.era].filter(Boolean);
+          hangFramedWallItem({
+            index: idx,
+            title: ex.title,
+            subtitle: metaParts.join(' · ') || ex.manufacturer || 'Hiện vật HTV',
+            imageUrl: ex.thumbnailUrl || '',
+            hoverHint: 'Nhấn để mở thiết bị 3D xoay 360° & thông số chi tiết',
+            titleStyle: ex.textStyles?.title,
+            subtitleStyle: ex.textStyles?.accessionCode || ex.textStyles?.meta,
+          });
+        });
+      }
 
       camera.position.set(0, 2.15, corridorCurrentZ);
       camera.lookAt(0, 2.4, corridorCurrentZ - 6);
-    } else {
-      // ================= GRAND EXPANSIVE 3D EQUIPMENT PAVILION (ROUND PEDESTALS) =================
-      const rows = Math.max(2, Math.ceil(exhibits.length / 2));
-      const rowSpacing = 7.4;
-      const hallLength = rows * rowSpacing + 10.6;
-      const halfWidth = 11.4; // 22.8m total width for an airy, expansive museum feel
-      const startZ = 5.4;
-      const endZ = startZ - hallLength;
-      minCorridorZ = endZ + 4.8;
-
-      corridorTargetZ = Math.max(minCorridorZ, Math.min(maxCorridorZ, initialCorridorZ));
-      corridorCurrentZ = corridorTargetZ;
-
-      const midZ = (startZ + endZ) / 2;
-
-      // Wide inlaid Calacatta & Nero Marquina marble floor
-      const wideFloorTex = registerDisposable(createLuxuryMarbleFloorTexture());
-      wideFloorTex.anisotropy = maxAniso;
-      wideFloorTex.repeat.set(14, Math.max(10, Math.round(hallLength / 2.2)));
-      const wideMarbleMat = registerDisposable(
-        new THREE.MeshPhysicalMaterial({
-          map: wideFloorTex,
-          roughness: 0.18,
-          metalness: 0.08,
-          clearcoat: 0.85,
-          clearcoatRoughness: 0.14,
-        })
-      );
-      const floor = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(halfWidth * 2 + 1, hallLength + 2)),
-        wideMarbleMat
-      );
-      floor.rotation.x = -Math.PI / 2;
-      floor.position.set(0, 0, midZ);
-      floor.receiveShadow = true;
-      scene.add(floor);
-
-      // Central Royal Red Carpet promenade (open vista without dense fence clutter)
-      const carpetTex = registerDisposable(createRedCarpetTexture());
-      carpetTex.anisotropy = maxAniso;
-      carpetTex.repeat.set(1, Math.max(6, Math.round(hallLength / 3)));
-      const hallCarpetMat = registerDisposable(
-        new THREE.MeshStandardMaterial({
-          map: carpetTex,
-          roughness: 0.85,
-          metalness: 0.03,
-        })
-      );
-      const carpet = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(3.4, hallLength - 1.2)),
-        hallCarpetMat
-      );
-      carpet.rotation.x = -Math.PI / 2;
-      carpet.position.set(0, 0.02, midZ);
-      carpet.receiveShadow = true;
-      scene.add(carpet);
-
-      // Distant perimeter walls + walnut wainscoting + gilded dado & crown moldings
-      const sideWallGeo = registerDisposable(new THREE.BoxGeometry(0.4, 7.6, hallLength + 1));
-      const sideWainscotGeo = registerDisposable(new THREE.BoxGeometry(0.48, 1.45, hallLength + 1));
-      const sideRailGeo = registerDisposable(new THREE.BoxGeometry(0.54, 0.12, hallLength + 1));
-      const sideCrownGeo = registerDisposable(new THREE.BoxGeometry(0.64, 0.3, hallLength + 1));
-
-      for (const side of [-1, 1]) {
-        const wall = new THREE.Mesh(sideWallGeo, upperWallMat);
-        wall.position.set(side * (halfWidth + 0.18), 3.8, midZ);
-        scene.add(wall);
-
-        const wainscot = new THREE.Mesh(sideWainscotGeo, walnutMat);
-        wainscot.position.set(side * (halfWidth + 0.16), 0.725, midZ);
-        scene.add(wainscot);
-
-        const rail = new THREE.Mesh(sideRailGeo, goldMat);
-        rail.position.set(side * (halfWidth + 0.16), 1.48, midZ);
-        scene.add(rail);
-
-        const crown = new THREE.Mesh(sideCrownGeo, goldMat);
-        crown.position.set(side * (halfWidth + 0.14), 7.45, midZ);
-        scene.add(crown);
-      }
-
-      // Soaring Elliptical Coffered Vault Ceiling + Central Luminous Skylight Spine
-      const vaultGeo = registerDisposable(
-        new THREE.CylinderGeometry(
-          halfWidth + 0.25,
-          halfWidth + 0.25,
-          hallLength + 1,
-          28,
-          1,
-          true,
-          0,
-          Math.PI
-        )
-      );
-      const vaultMat = registerDisposable(
-        new THREE.MeshStandardMaterial({
-          color: 0x241a13,
-          roughness: 0.84,
-          side: THREE.BackSide,
-        })
-      );
-      const vault = new THREE.Mesh(vaultGeo, vaultMat);
-      vault.rotation.z = Math.PI / 2;
-      vault.rotation.y = Math.PI / 2;
-      vault.scale.y = 0.42;
-      vault.position.set(0, 7.4, midZ);
-      scene.add(vault);
-
-      const skylightStrip = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(3.2, hallLength - 1.6)),
-        registerDisposable(
-          new THREE.MeshBasicMaterial({
-            color: 0xfff0cc,
-            transparent: true,
-            opacity: 0.26,
-            side: THREE.DoubleSide,
-          })
-        )
-      );
-      skylightStrip.rotation.x = Math.PI / 2;
-      skylightStrip.position.set(0, 7.4 + halfWidth * 0.42 - 0.18, midZ);
-      scene.add(skylightStrip);
-
-      // Architectural pilasters, sconces & elliptical vault ribs spaced generously along the vast hall
-      const pilasterGeo = registerDisposable(new THREE.BoxGeometry(0.24, 5.8, 0.42));
-      const pilasterCapGeo = registerDisposable(new THREE.BoxGeometry(0.36, 0.26, 0.54));
-      const archRibGeo = registerDisposable(
-        new THREE.TorusGeometry(halfWidth + 0.02, 0.13, 10, 36, Math.PI)
-      );
-
-      for (let z = 1.6; z > endZ + 1.2; z -= rowSpacing) {
-        const rib = new THREE.Mesh(archRibGeo, goldMat);
-        rib.scale.y = 0.42;
-        rib.position.set(0, 7.4, z);
-        scene.add(rib);
-
-        for (const side of [-1, 1]) {
-          const pilaster = new THREE.Mesh(pilasterGeo, creamMarbleMat);
-          pilaster.position.set(side * (halfWidth - 0.04), 4.45, z);
-          scene.add(pilaster);
-
-          const pCap = new THREE.Mesh(pilasterCapGeo, goldMat);
-          pCap.position.set(side * (halfWidth - 0.05), 7.3, z);
-          scene.add(pCap);
-        }
-      }
-
-      for (let rowIdx = 0; rowIdx < rows; rowIdx++) {
-        const rowZ = -2.0 - rowIdx * rowSpacing;
-        const ch = buildChandelier(1.1);
-        ch.position.set(0, 10.78, rowZ);
-        scene.add(ch);
-      }
-
-      // Grand Far-End Focal Arch Wall
-      const farWall = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(halfWidth * 2 + 1, 11.2, 0.4)),
-        upperWallMat
-      );
-      farWall.position.set(0, 5.6, endZ);
-      scene.add(farWall);
-
-      const farArchRing = new THREE.Mesh(
-        registerDisposable(new THREE.TorusGeometry(3.2, 0.18, 12, 36, Math.PI)),
-        goldMat
-      );
-      farArchRing.position.set(0, 4.1, endZ + 0.24);
-      scene.add(farArchRing);
-
-      const farSignTex = registerDisposable(
-        createDoorSignTexture(
-          settings.rightHallTitle,
-          settings.lobbyPlaqueTitle,
-          canvasRedrawTasks,
-          settings.textStyles?.rightHallTitle
-        )
-      );
-      farSignTex.anisotropy = maxAniso;
-      const farSignFrame = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(5.2, 1.45, 0.16)),
-        goldMat
-      );
-      farSignFrame.position.set(0, 3.8, endZ + 0.22);
-      scene.add(farSignFrame);
-
-      const farPlaque = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(4.95, 1.25)),
-        registerDisposable(new THREE.MeshStandardMaterial({ map: farSignTex, roughness: 0.3 }))
-      );
-      farPlaque.position.set(0, 3.8, endZ + 0.31);
-      scene.add(farPlaque);
-
-      // Rear Wall behind visitor with ornate Double Doors back to Lobby
-      const rearWall = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(halfWidth * 2 + 1, 11.2, 0.4)),
-        upperWallMat
-      );
-      rearWall.position.set(0, 5.6, startZ);
-      scene.add(rearWall);
-
-      const backDoorPanel = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(2.8, 4.1, 0.16)),
-        walnutMat
-      );
-      backDoorPanel.position.set(0, 2.05, startZ - 0.22);
-      scene.add(backDoorPanel);
-
-      const backDoorTrim = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(3.1, 4.35, 0.12)),
-        goldMat
-      );
-      backDoorTrim.position.set(0, 2.15, startZ - 0.18);
-      scene.add(backDoorTrim);
-
-      const backDoorSignTex = registerDisposable(
-        createDoorSignTexture(
-          'Quay lại Đại sảnh',
-          'CỬA RA ĐẠI SẢNH CHÍNH',
-          canvasRedrawTasks
-        )
-      );
-      const backDoorSign = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(2.6, 0.76)),
-        registerDisposable(new THREE.MeshStandardMaterial({ map: backDoorSignTex, roughness: 0.32 }))
-      );
-      backDoorSign.rotation.y = Math.PI;
-      backDoorSign.position.set(0, 4.95, startZ - 0.26);
-      scene.add(backDoorSign);
-
-      const backHitbox = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(3.0, 4.8, 0.4)),
-        registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
-      );
-      backHitbox.position.set(0, 2.4, startZ - 0.22);
-      backHitbox.layers.set(1);
-      scene.add(backHitbox);
-      clickTargets.set(backHitbox, {
-        portal: 'back-lobby',
-        label: 'Quay lại Đại sảnh',
-        sublabel: 'Trở về sảnh trung tâm BẢO TÀNG SỐ HTV',
-      });
-
-      // === ROUND MUSEUM PEDESTALS ("BỤC TRÒN") SPACED GENEROUSLY ACROSS THE WIDE GALLERY ===
-      const medallionGeo = registerDisposable(new THREE.CylinderGeometry(1.92, 2.02, 0.024, 48));
-      const medallionRingGeo = registerDisposable(new THREE.TorusGeometry(1.96, 0.032, 8, 48));
-      const pedBaseGeo = registerDisposable(new THREE.CylinderGeometry(1.18, 1.28, 0.12, 48));
-      const pedColGeo = registerDisposable(new THREE.CylinderGeometry(0.98, 1.06, 0.78, 48));
-      const pedCollarGeo = registerDisposable(new THREE.TorusGeometry(1.01, 0.028, 10, 48));
-      const pedTopRimGeo = registerDisposable(new THREE.CylinderGeometry(1.12, 1.04, 0.08, 48));
-      const pedVelvetTopGeo = registerDisposable(new THREE.CylinderGeometry(1.04, 1.04, 0.024, 48));
-      const pedVelvetMat = registerDisposable(
-        new THREE.MeshStandardMaterial({ color: 0x261212, roughness: 0.9, metalness: 0.04 })
-      );
-      const pendantRodGeo = registerDisposable(new THREE.CylinderGeometry(0.02, 0.02, 1, 8));
-      const pendantCapGeo = registerDisposable(new THREE.CylinderGeometry(0.14, 0.14, 0.06, 16));
-      const pendantCanGeo = registerDisposable(new THREE.CylinderGeometry(0.11, 0.15, 0.26, 16));
-      const pendantLensGeo = registerDisposable(new THREE.CircleGeometry(0.11, 16));
-
-      const domeGlassMat = registerDisposable(
-        new THREE.MeshPhysicalMaterial({
-          color: 0xeaf6ff,
-          roughness: 0.04,
-          metalness: 0.02,
-          transmission: isSoftwareGl ? 0 : 0.9,
-          ior: 1.5,
-          thickness: 0.04,
-          clearcoat: 1.0,
-          transparent: true,
-          opacity: isSoftwareGl ? 0.16 : 1,
-          depthWrite: false,
-          side: THREE.DoubleSide,
-        })
-      );
-
-      const fallbackKeys: ProceduralModelKey[] = ['camera', 'microphone', 'recorder'];
-
-      exhibits.forEach((ex, idx) => {
-        const row = Math.floor(idx / 2);
-        const isOddLastCenter = exhibits.length % 2 === 1 && idx === exhibits.length - 1;
-        const isLeft = idx % 2 === 0;
-        const px = isOddLastCenter ? 0 : isLeft ? -4.95 : 4.95;
-        const pz = -2.0 - row * rowSpacing;
-
-        const pedGroup = new THREE.Group();
-        pedGroup.position.set(px, 0, pz);
-
-        // Floor marble medallion + brass ring grounding the round pedestal
-        const medallion = new THREE.Mesh(medallionGeo, creamMarbleMat);
-        medallion.position.y = 0.022;
-        medallion.receiveShadow = true;
-        pedGroup.add(medallion);
-
-        const medallionRing = new THREE.Mesh(medallionRingGeo, goldMat);
-        medallionRing.rotation.x = Math.PI / 2;
-        medallionRing.position.y = 0.036;
-        pedGroup.add(medallionRing);
-
-        // Tiered round marble & brushed brass museum pedestal
-        const pBase = new THREE.Mesh(pedBaseGeo, goldMat);
-        pBase.position.y = 0.09;
-        pBase.receiveShadow = true;
-        pedGroup.add(pBase);
-
-        const pCol = new THREE.Mesh(pedColGeo, darkMarbleMat);
-        pCol.position.y = 0.54;
-        pCol.castShadow = !isSoftwareGl;
-        pCol.receiveShadow = true;
-        pedGroup.add(pCol);
-
-        const pCollar = new THREE.Mesh(pedCollarGeo, goldMat);
-        pCollar.rotation.x = Math.PI / 2;
-        pCollar.position.y = 0.92;
-        pedGroup.add(pCollar);
-
-        const pTopRim = new THREE.Mesh(pedTopRimGeo, goldMat);
-        pTopRim.position.y = 0.96;
-        pTopRim.receiveShadow = true;
-        pedGroup.add(pTopRim);
-
-        const pVelvetTop = new THREE.Mesh(pedVelvetTopGeo, pedVelvetMat);
-        pVelvetTop.position.y = 1.008;
-        pVelvetTop.receiveShadow = true;
-        pedGroup.add(pVelvetTop);
-
-        // Warm overhead spotlight pool on top of pedestal
-        const topGlow = new THREE.Mesh(
-          registerDisposable(new THREE.PlaneGeometry(2.35, 2.35)),
-          warmGlowMat
-        );
-        topGlow.rotation.x = -Math.PI / 2;
-        topGlow.position.y = 1.024;
-        pedGroup.add(topGlow);
-
-        const contactShadow = createPedestalContactShadow(1.48, 0.52);
-        contactShadow.position.y = 1.028;
-        pedGroup.add(contactShadow);
-
-        // Overhead suspended track pendant lamp anchored cleanly into the elliptical vault ceiling
-        const ceilY = 7.4 + 0.42 * Math.sqrt(Math.max(1, (halfWidth + 0.25) ** 2 - px * px));
-        const pRodHeight = Math.max(2.0, ceilY - 5.84);
-        const pRod = new THREE.Mesh(pendantRodGeo, goldMat);
-        pRod.scale.y = pRodHeight;
-        pRod.position.set(0, 5.84 + pRodHeight * 0.5, 0);
-        pedGroup.add(pRod);
-
-        const pCapDisc = new THREE.Mesh(pendantCapGeo, goldMat);
-        pCapDisc.position.set(0, ceilY - 0.03, 0);
-        pedGroup.add(pCapDisc);
-
-        const pCan = new THREE.Mesh(pendantCanGeo, darkMarbleMat);
-        pCan.position.set(0, 5.75, 0);
-        pedGroup.add(pCan);
-
-        const pLens = new THREE.Mesh(pendantLensGeo, sconceBulbMat);
-        pLens.rotation.x = Math.PI / 2;
-        pLens.position.set(0, 5.61, 0);
-        pedGroup.add(pLens);
-
-        // Optional circular protective glass vitrine if configured on exhibit
-        if (ex.hasGlassCase) {
-          const glassCyl = new THREE.Mesh(
-            registerDisposable(new THREE.CylinderGeometry(0.95, 0.95, 1.72, 36, 1, true)),
-            domeGlassMat
-          );
-          glassCyl.position.y = 1.88;
-          glassCyl.renderOrder = 4;
-          pedGroup.add(glassCyl);
-
-          const domeTopRing = new THREE.Mesh(
-            registerDisposable(new THREE.TorusGeometry(0.95, 0.025, 10, 36)),
-            goldMat
-          );
-          domeTopRing.rotation.x = Math.PI / 2;
-          domeTopRing.position.y = 2.74;
-          pedGroup.add(domeTopRing);
-
-          const domeCap = new THREE.Mesh(
-            registerDisposable(new THREE.CircleGeometry(0.95, 36)),
-            domeGlassMat
-          );
-          domeCap.rotation.x = -Math.PI / 2;
-          domeCap.position.y = 2.745;
-          domeCap.renderOrder = 4;
-          pedGroup.add(domeCap);
-        }
-
-        // Angled brass plaque oriented cleanly toward the central promenade visitor
-        const plaqueTex = registerDisposable(
-          createItemPlaqueTexture(
-            ex.title,
-            `${ex.accessionCode} · ${ex.era}`,
-            canvasRedrawTasks,
-            ex.textStyles?.title,
-            ex.textStyles?.meta
-          )
-        );
-        plaqueTex.anisotropy = maxAniso;
-        const plaquePivot = new THREE.Group();
-        const plaqueAngle = isOddLastCenter ? 0 : isLeft ? 0.56 : -0.56;
-        plaquePivot.rotation.y = plaqueAngle;
-
-        const plaquePost = new THREE.Mesh(
-          registerDisposable(new THREE.CylinderGeometry(0.02, 0.024, 0.45, 10)),
-          goldMat
-        );
-        plaquePost.position.set(0, 0.25, 1.24);
-        plaquePivot.add(plaquePost);
-
-        const plaqueHead = new THREE.Group();
-        plaqueHead.position.set(0, 0.54, 1.28);
-        plaqueHead.rotation.x = -0.35;
-
-        const plaqueStandBacking = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(1.16, 0.34, 0.04)),
-          goldMat
-        );
-        plaqueHead.add(plaqueStandBacking);
-
-        const plaqueMesh = new THREE.Mesh(
-          registerDisposable(new THREE.PlaneGeometry(1.08, 0.28)),
-          registerDisposable(
-            new THREE.MeshStandardMaterial({
-              map: plaqueTex,
-              metalness: 0.65,
-              roughness: 0.24,
-            })
-          )
-        );
-        plaqueMesh.position.set(0, 0, 0.024);
-        plaqueHead.add(plaqueMesh);
-        plaquePivot.add(plaqueHead);
-
-        pedGroup.add(plaquePivot);
-
-        // 3D Exhibit Model mounted on top of the round pedestal (y = 1.028)
-        const modelHolder = new THREE.Group();
-        modelHolder.position.y = 1.03;
-        modelHolder.rotation.y = plaqueAngle;
-        pedGroup.add(modelHolder);
-
-        mountExhibitModelOnHolder(
-          ex,
-          modelHolder,
-          ex.hasGlassCase ? 1.22 : 1.56,
-          fallbackKeys[idx % fallbackKeys.length]
-        );
-        if (ex.autoRotateOnOpen !== false) {
-          pedestalSpinners.push(modelHolder);
-        }
-
-        // Layer 1 Hitbox covering round pedestal + 3D model
-        const hitbox = new THREE.Mesh(
-          registerDisposable(new THREE.CylinderGeometry(1.42, 1.42, 2.95, 16)),
-          registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
-        );
-        hitbox.position.y = 1.48;
-        hitbox.layers.set(1);
-        pedGroup.add(hitbox);
-
-        scene.add(pedGroup);
-
-        const approachZ = pz + 3.8;
-        const approachX = isOddLastCenter ? 0 : isLeft ? -1.4 : 1.4;
-        const camPose = new THREE.Vector3(approachX, 2.35, approachZ);
-        const lookPose = new THREE.Vector3(px, 1.7, pz);
-        corridorItemPoses[idx] = { camPos: camPose, lookAt: lookPose };
-
-        clickTargets.set(hitbox, {
-          itemIndex: idx,
-          exhibitItem: ex,
-          label: ex.title,
-          sublabel: 'Nhấn để mở mô hình 3D xoay 360° & chi tiết hiện vật',
-          focusCamPos: camPose,
-          focusLookAt: lookPose,
-        });
-      });
-
-      camera.position.set(0, 2.38, corridorCurrentZ);
-      camera.lookAt(0, 2.1, corridorCurrentZ - 6);
     }
 
     if (!isSoftwareGl) {
@@ -3128,13 +2838,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         if (isTvPlaying && tvVideoTex && tvVideoEl && tvVideoEl.readyState >= 2) {
           tvVideoTex.needsUpdate = true;
-        }
-
-        if (room === 'exhibits' && !isSoftwareGl && pedestalSpinners.length > 0) {
-          for (let i = 0; i < pedestalSpinners.length; i++) {
-            pedestalSpinners[i].rotation.y += dt * 0.28;
-          }
-          needsMoreFrames = true;
         }
 
         if (doorAnim) {
@@ -3190,8 +2893,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             if (changed) needsMoreFrames = true;
           }
         } else {
-          const camEyeY = room === 'exhibits' ? 2.38 : 2.15;
-          const camLookY = room === 'exhibits' ? 2.1 : 2.4;
+          const camEyeY = 2.15;
+          const camLookY = 2.4;
           if (corridorFocusCam && corridorFocusLook) {
             camera.position.x = THREE.MathUtils.damp(camera.position.x, corridorFocusCam.x, 6.5, dt);
             camera.position.y = THREE.MathUtils.damp(camera.position.y, corridorFocusCam.y, 6.5, dt);
@@ -3221,7 +2924,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             );
             camera.lookAt(_camGoal);
 
-            accentPoint.position.set(0, room === 'exhibits' ? 7.4 : 5.8, corridorCurrentZ - 3.0);
+            accentPoint.position.set(0, 5.8, corridorCurrentZ - 3.0);
 
             if (
               Math.abs(corridorCurrentZ - corridorTargetZ) > 0.015 ||
@@ -3292,9 +2995,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       lookStep: (deltaYaw: number) => {
         corridorFocusCam = null;
         corridorFocusLook = null;
-        const nextYaw = corridorTargetYaw + deltaYaw;
-        corridorTargetYaw =
-          room === 'exhibits' ? nextYaw : Math.max(-1.45, Math.min(1.45, nextYaw));
+        corridorTargetYaw = Math.max(-1.45, Math.min(1.45, corridorTargetYaw + deltaYaw));
         requestRender();
       },
       focusItem: (index: number) => {
@@ -3349,9 +3050,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         lastDragPos = { x: e.clientX, y: e.clientY };
         corridorFocusCam = null;
         corridorFocusLook = null;
-        const nextYaw = corridorTargetYaw - dx * 0.0045;
-        corridorTargetYaw =
-          room === 'exhibits' ? nextYaw : Math.max(-1.48, Math.min(1.48, nextYaw));
+        corridorTargetYaw = Math.max(-1.48, Math.min(1.48, corridorTargetYaw - dx * 0.0045));
         corridorTargetPitch = Math.max(-0.34, Math.min(0.38, corridorTargetPitch + dy * 0.0025));
         if (Math.abs(dy) > 1.5 && e.pointerType === 'touch') {
           corridorTargetZ = Math.max(
@@ -3790,7 +3489,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 <span className="hidden md:inline text-xs text-stone-400">
                   {room === 'paintings'
                     ? 'Lăn chuột / vuốt để đi trên thảm đỏ · Bấm vào tranh để xem chi tiết'
-                    : 'Đi dọc đại sảnh · Kéo để xoay nhìn 360° · Bấm vào thiết bị trên bục tròn để xem 360°'}
+                    : 'Lăn chuột / vuốt để đi trên thảm đỏ · Bấm vào khung hiện vật để xem thiết bị 3D xoay 360°'}
                 </span>
               </div>
 
