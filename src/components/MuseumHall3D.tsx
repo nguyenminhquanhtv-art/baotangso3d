@@ -1787,6 +1787,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         imageUrl: ex.thumbnailUrl || '',
       }));
 
+      const sideWingGroups: THREE.Group[] = [];
+
       for (let i = 0; i < wallPanels; i++) {
         const a = (i / wallPanels) * Math.PI * 2;
         const wg = new THREE.Group();
@@ -1798,6 +1800,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         const isCenterPortalBay = i === 8;
 
         if (isLeftWingBay) {
+          sideWingGroups.push(wg);
           buildOpenGalleryWing(wg, {
             title: settings.leftHallTitle,
             kicker: 'CÁNH TRÁI · TRIỂN LÃM MỸ THUẬT',
@@ -1805,6 +1808,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             items: leftWingItems,
           });
         } else if (isRightWingBay) {
+          sideWingGroups.push(wg);
           buildOpenGalleryWing(wg, {
             title: settings.rightHallTitle,
             kicker: 'CÁNH PHẢI · DI SẢN TRUYỀN HÌNH',
@@ -2728,6 +2732,105 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         angle: Math.PI / 7.5,
         distance: 17,
       });
+
+      // Small Standing Museum Pathway Spotlights illuminating the walkways leading into both side rooms
+      const pathwaySpotBaseGeo = registerDisposable(new THREE.CylinderGeometry(0.105, 0.14, 0.045, 16));
+      const pathwaySpotCollarGeo = registerDisposable(new THREE.CylinderGeometry(0.068, 0.095, 0.032, 14));
+      const pathwaySpotStemGeo = registerDisposable(new THREE.CylinderGeometry(0.022, 0.026, 0.72, 12));
+      const pathwaySpotYokeGeo = registerDisposable(new THREE.BoxGeometry(0.145, 0.024, 0.024));
+      const pathwaySpotCanGeo = registerDisposable(new THREE.CylinderGeometry(0.064, 0.046, 0.165, 14));
+      const pathwaySpotBezelGeo = registerDisposable(new THREE.TorusGeometry(0.062, 0.009, 8, 16));
+      const pathwaySpotLensGeo = registerDisposable(new THREE.CircleGeometry(0.056, 14));
+      const pathwayBeamGeo = registerDisposable(new THREE.CylinderGeometry(0.055, 0.56, 1, 18, 1, true));
+      const pathwayPoolGeo = registerDisposable(new THREE.PlaneGeometry(1.55, 1.35));
+
+      for (const wingBay of sideWingGroups) {
+        wingBay.updateMatrixWorld(true);
+
+        for (const zStand of [2.1, 4.7]) {
+          for (const side of [-1, 1]) {
+            const standGroup = new THREE.Group();
+            standGroup.position.set(side * 2.45, 0, zStand);
+
+            const base = new THREE.Mesh(pathwaySpotBaseGeo, darkMarbleMat);
+            base.position.y = 0.0225;
+            base.castShadow = !isSoftwareGl;
+            base.receiveShadow = true;
+            standGroup.add(base);
+
+            const collar = new THREE.Mesh(pathwaySpotCollarGeo, goldMat);
+            collar.position.y = 0.06;
+            collar.receiveShadow = true;
+            standGroup.add(collar);
+
+            const stem = new THREE.Mesh(pathwaySpotStemGeo, goldMat);
+            stem.position.y = 0.42;
+            stem.castShadow = !isSoftwareGl;
+            standGroup.add(stem);
+
+            const headGroup = new THREE.Group();
+            headGroup.position.set(0, 0.82, 0);
+
+            const yoke = new THREE.Mesh(pathwaySpotYokeGeo, goldMat);
+            yoke.position.set(0, 0.072, 0);
+            headGroup.add(yoke);
+
+            const can = new THREE.Mesh(pathwaySpotCanGeo, darkMarbleMat);
+            can.rotation.x = Math.PI / 2;
+            can.castShadow = !isSoftwareGl;
+            headGroup.add(can);
+
+            const bezel = new THREE.Mesh(pathwaySpotBezelGeo, goldMat);
+            bezel.position.set(0, 0, 0.082);
+            headGroup.add(bezel);
+
+            const lens = new THREE.Mesh(pathwaySpotLensGeo, sconceBulbMat);
+            lens.position.set(0, 0, 0.085);
+            headGroup.add(lens);
+
+            standGroup.add(headGroup);
+            wingBay.add(standGroup);
+
+            const worldHeadPos = new THREE.Vector3(side * 2.45, 0.82, zStand).applyMatrix4(
+              wingBay.matrixWorld
+            );
+            const worldBeamEnd = new THREE.Vector3(
+              side * 0.52,
+              0.024,
+              zStand - 0.85
+            ).applyMatrix4(wingBay.matrixWorld);
+
+            headGroup.lookAt(worldBeamEnd);
+
+            const dist = worldHeadPos.distanceTo(worldBeamEnd);
+            const beamLen = Math.max(0.8, dist - 0.08);
+            const beam = new THREE.Mesh(pathwayBeamGeo, beamShaderMat);
+            beam.scale.set(1, beamLen, 1);
+            const dir = worldBeamEnd.clone().sub(worldHeadPos).normalize();
+            beam.position.copy(worldHeadPos).addScaledVector(dir, beamLen * 0.5 + 0.08);
+            beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
+            beam.renderOrder = 3;
+            scene.add(beam);
+
+            const pool = new THREE.Mesh(pathwayPoolGeo, warmGlowMat);
+            pool.rotation.x = -Math.PI / 2;
+            pool.position.set(worldBeamEnd.x, 0.023, worldBeamEnd.z);
+            scene.add(pool);
+          }
+
+          // Real warm spotlight wash onto each section of the side-room walkway
+          const walkLight = new THREE.SpotLight(0xffe4ad, 2.0, 12, Math.PI / 4.2, 0.82, 1.55);
+          walkLight.position
+            .set(0, 3.85, zStand + 0.2)
+            .applyMatrix4(wingBay.matrixWorld);
+          walkLight.target.position
+            .set(0, 0.02, zStand - 1.6)
+            .applyMatrix4(wingBay.matrixWorld);
+          scene.add(walkLight);
+          scene.add(walkLight.target);
+          lobbySpotEntries.push({ light: walkLight, weight: 2.0 });
+        }
+      }
 
       applyHallLighting(settings);
 
