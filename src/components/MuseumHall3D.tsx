@@ -18,6 +18,7 @@ import {
   Square,
   Tv,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import { DEFAULT_LOBBY_HISTORY_PAINTINGS } from '../data/defaultMuseumData';
 import { resolveDriveMediaUrl } from '../lib/driveService';
@@ -64,10 +65,25 @@ interface DoorAnimState {
   lookP2: THREE.Vector3;
 }
 
+interface LobbyWalkAnimState {
+  elapsed: number;
+  duration: number;
+  camP0: THREE.Vector3;
+  camP1: THREE.Vector3;
+  camP2: THREE.Vector3;
+  camP3: THREE.Vector3;
+  lookP0: THREE.Vector3;
+  lookP1: THREE.Vector3;
+  lookP2: THREE.Vector3;
+  onArriveIndex: number | null;
+}
+
 const _raycaster = new THREE.Raycaster();
 const _pointer = new THREE.Vector2();
 const _camGoal = new THREE.Vector3();
 const _lookGoal = new THREE.Vector3();
+const _lobbyBgColor = new THREE.Color(0x110b0a);
+const _corridorBgColor = new THREE.Color(0x1b140f);
 
 function detectSoftwareWebGL(): boolean {
   try {
@@ -1204,9 +1220,19 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     source: 'wing' | 'lobby';
     index: number;
   } | null>(null);
+  const [focusedLobbyPaintingIdx, setFocusedLobbyPaintingIdx] = useState<number | null>(null);
   const [webglLost, setWebglLost] = useState(false);
   const [tvPlaying, setTvPlaying] = useState(false);
   const [tvNotice, setTvNotice] = useState<string | null>(null);
+
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const focusedLobbyPaintingIdxRef = useRef<number | null>(null);
+  focusedLobbyPaintingIdxRef.current = focusedLobbyPaintingIdx;
+
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const envTargetRef = useRef<THREE.WebGLRenderTarget | null>(null);
+  const loadedImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
 
   const onRoomChangeRef = useRef(onRoomChange);
   const onSelectExhibitRef = useRef(onSelectExhibit);
@@ -1219,6 +1245,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     moveStep: (deltaZ: number) => void;
     lookStep: (deltaYaw: number) => void;
     focusItem: (index: number) => void;
+    focusLobbyPainting: (index: number) => void;
+    resetLobbyView: () => void;
     triggerDoor: (target: 'paintings' | 'exhibits') => void;
     toggleLobbyTv: () => void;
     getCurrentZ: () => number;
@@ -1257,9 +1285,38 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
   useEffect(() => {
     setActivePaintingModal(null);
+    setFocusedLobbyPaintingIdx(null);
     setTvPlaying(false);
     setTvNotice(null);
   }, [room]);
+
+  useEffect(() => {
+    const mount = containerRef.current;
+    const imageCache = loadedImageCacheRef.current;
+    return () => {
+      imageCache.clear();
+      if (envTargetRef.current) {
+        try {
+          envTargetRef.current.dispose();
+        } catch {
+          // ignore
+        }
+        envTargetRef.current = null;
+      }
+      if (rendererRef.current) {
+        const r = rendererRef.current;
+        rendererRef.current = null;
+        try {
+          r.dispose();
+        } catch {
+          // ignore
+        }
+        if (mount && r.domElement.parentNode === mount) {
+          mount.removeChild(r.domElement);
+        }
+      }
+    };
+  }, []);
 
   useEffect(() => {
     if (!tvNotice) return;
@@ -1283,27 +1340,41 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const width = mount.clientWidth || window.innerWidth;
     const height = mount.clientHeight || window.innerHeight;
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
+    if (!rendererRef.current) {
+      const created = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
+      created.outputColorSpace = THREE.SRGBColorSpace;
+      created.toneMapping = THREE.ACESFilmicToneMapping;
+      created.toneMappingExposure = 0.92;
+      created.shadowMap.enabled = !isSoftwareGl;
+      created.shadowMap.type = THREE.PCFSoftShadowMap;
+      created.domElement.style.display = 'block';
+      created.domElement.style.width = '100%';
+      created.domElement.style.height = '100%';
+      created.domElement.style.touchAction = 'none';
+      rendererRef.current = created;
+    }
+    const renderer = rendererRef.current;
     renderer.setSize(width, height);
     renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
-    renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.92;
-    renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    renderer.domElement.style.display = 'block';
-    renderer.domElement.style.width = '100%';
-    renderer.domElement.style.height = '100%';
-    renderer.domElement.style.touchAction = 'none';
-    mount.appendChild(renderer.domElement);
+    if (renderer.domElement.parentNode !== mount) {
+      mount.appendChild(renderer.domElement);
+    }
 
     const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
 
     const onContextLost = (ev: Event) => {
       ev.preventDefault();
+      if (envTargetRef.current) {
+        try {
+          envTargetRef.current.dispose();
+        } catch {
+          // ignore
+        }
+        envTargetRef.current = null;
+      }
       setWebglLost(true);
     };
     const onContextRestored = () => {
@@ -1319,13 +1390,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       room === 'lobby' ? 0.0115 : 0.013
     );
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
-    disposables.push(envTarget);
+    if (!envTargetRef.current) {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      envTargetRef.current = pmremGenerator.fromScene(roomEnv, 0.04);
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+    }
+    scene.environment = envTargetRef.current.texture;
 
     const camera = new THREE.PerspectiveCamera(room === 'lobby' ? 52 : 48, width / height, 0.1, 160);
 
@@ -1380,7 +1452,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let lobbyBeamShaderMat: THREE.ShaderMaterial | null = null;
     let carpetBeamShaderMat: THREE.ShaderMaterial | null = null;
 
-    const applyHallLighting = (s: MuseumSettings) => {
+    const applyHallLighting = (s: MuseumSettings, corridorBlend = room === 'lobby' ? 0 : 1) => {
       const exp = clampLightingNumber(s.lightingExposure, 0.45, 1.35, 0.78);
       const keyVal = clampLightingNumber(s.lightingKeyIntensity, 0.2, 2.2, 0.95);
       const ambVal = clampLightingNumber(s.lightingAmbientIntensity, 0.05, 1.1, 0.24);
@@ -1394,11 +1466,19 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           ? 1.15
           : 1.0;
 
-      const lobbyAmbientScale = room === 'lobby' ? 0.74 : 1.0;
+      const lobbyAmbientScale = THREE.MathUtils.lerp(0.74, 1.0, corridorBlend);
+
+      if (scene.background instanceof THREE.Color) {
+        scene.background.copy(_lobbyBgColor).lerp(_corridorBgColor, corridorBlend);
+      }
+      if (scene.fog instanceof THREE.FogExp2) {
+        scene.fog.color.copy(_lobbyBgColor).lerp(_corridorBgColor, corridorBlend);
+        scene.fog.density = THREE.MathUtils.lerp(0.0115, 0.013, corridorBlend);
+      }
 
       renderer.toneMappingExposure = THREE.MathUtils.clamp(exp * 1.16, 0.62, 1.35);
       scene.environmentIntensity = THREE.MathUtils.clamp(
-        (0.14 + ambVal * 0.72) * presetEnvBoost * (room === 'lobby' ? 0.82 : 1.0),
+        (0.14 + ambVal * 0.72) * presetEnvBoost * THREE.MathUtils.lerp(0.82, 1.0, corridorBlend),
         0.1,
         0.92
       );
@@ -1411,14 +1491,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       hemiLight.groundColor.setHex(palette.hemiGround);
 
       keyLight.intensity = THREE.MathUtils.clamp(
-        room === 'lobby' ? (0.72 + keyVal * 0.92) : (0.62 + keyVal * 0.85),
+        THREE.MathUtils.lerp(0.72 + keyVal * 0.92, 0.62 + keyVal * 0.85, corridorBlend),
         0.45,
         2.35
       );
       keyLight.color.setHex(palette.keyColor);
 
       accentPoint.intensity = THREE.MathUtils.clamp(
-        (0.9 + keyVal * 1.45) * (room === 'lobby' ? 0.68 : 1.0),
+        (0.9 + keyVal * 1.45) * THREE.MathUtils.lerp(0.68, 1.0, corridorBlend),
         0.65,
         3.6
       );
@@ -1786,8 +1866,44 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const smallSpotBeamGeo = registerDisposable(new THREE.CylinderGeometry(0.085, 1.32, 1, 24, 1, true));
     const smallSpotPoolGeo = registerDisposable(new THREE.PlaneGeometry(2.8, 2.8));
 
-    const textureLoader = new THREE.TextureLoader();
-    textureLoader.setCrossOrigin('anonymous');
+    const applyCachedTexture = (
+      rawImageUrl: string | undefined,
+      onTexture: (tex: THREE.Texture) => void
+    ) => {
+      if (!rawImageUrl || !rawImageUrl.trim()) return;
+      const resolved = resolveDriveMediaUrl(rawImageUrl, 'image');
+      if (!resolved) return;
+
+      const makeTexFromImage = (img: HTMLImageElement) => {
+        const tex = new THREE.Texture(img);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        tex.anisotropy = maxAniso;
+        tex.needsUpdate = true;
+        disposables.push(tex);
+        return tex;
+      };
+
+      const cachedImg = loadedImageCacheRef.current.get(resolved);
+      if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
+        onTexture(makeTexFromImage(cachedImg));
+        return;
+      }
+
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => {
+        if (img.naturalWidth > 0) {
+          loadedImageCacheRef.current.set(resolved, img);
+        }
+        if (disposed) return;
+        onTexture(makeTexFromImage(img));
+        requestRender();
+      };
+      img.onerror = () => {
+        // Keep graceful placeholder texture
+      };
+      img.src = resolved;
+    };
 
     // Helper: Build Grand Crystal & Gold Chandelier (reused in Lobby & Corridors)
     const buildChandelier = (scaleVal = 1.0): THREE.Group => {
@@ -2108,6 +2224,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const clickTargets = new Map<THREE.Object3D, ClickTarget>();
 
     let doorAnim: DoorAnimState | null = null;
+    let lobbyWalkAnim: LobbyWalkAnimState | null = null;
     let controls: OrbitControls | null = null;
     let tvVideoEl: HTMLVideoElement | null = null;
     let tvVideoTex: THREE.VideoTexture | null = null;
@@ -2115,6 +2232,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let tvToggleFn: () => void = () => {};
     let tvStopFn: (notifyParent?: boolean) => void = () => {};
     let lobbyGlideGoal: { camPos: THREE.Vector3; targetPos: THREE.Vector3 } | null = null;
+    const lobbyPaintingPoses: Array<{ camPos: THREE.Vector3; lookAt: THREE.Vector3 }> = [];
 
     const isSameCorridorRoom =
       prevEffectRoomRef.current === room && liveCorridorPoseRef.current.room === room;
@@ -2188,26 +2306,36 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         })
       );
 
-      // Shared wing-preview geometries for tall, monumental 3D corridor perspective visible from the Lobby
-      const wingHalfW = 4.25;
-      const wingDepth = 20.5;
-      const wingFloorGeo = registerDisposable(new THREE.PlaneGeometry(wingHalfW * 2 + 0.3, wingDepth));
-      const wingWallGeo = registerDisposable(new THREE.BoxGeometry(0.34, 8.05, wingDepth));
-      const wingWainscotGeo = registerDisposable(new THREE.BoxGeometry(0.42, 1.44, wingDepth));
-      const wingRailGeo = registerDisposable(new THREE.BoxGeometry(0.48, 0.12, wingDepth));
-      const wingCrownGeo = registerDisposable(new THREE.BoxGeometry(0.56, 0.28, wingDepth));
-      const wingReturnWallGeo = registerDisposable(new THREE.BoxGeometry(1.35, 8.05, 0.28));
-      const wingCeilingGeo = registerDisposable(new THREE.PlaneGeometry(wingHalfW * 2 + 0.5, wingDepth));
-      const wingEndWallGeo = registerDisposable(new THREE.BoxGeometry(wingHalfW * 2 + 0.6, 8.3, 0.35));
-      const wingPilasterGeo = registerDisposable(new THREE.BoxGeometry(0.2, 6.3, 0.34));
-      const wingPilasterCapGeo = registerDisposable(new THREE.BoxGeometry(0.28, 0.24, 0.42));
-      const wingFrameWoodGeo = registerDisposable(new THREE.BoxGeometry(2.84, 2.16, 0.1));
-      const wingFrameGoldGeo = registerDisposable(new THREE.BoxGeometry(2.66, 1.98, 0.125));
-      const wingFrameMatGeo = registerDisposable(new THREE.BoxGeometry(2.42, 1.74, 0.14));
-      const wingArtPlaneGeo = registerDisposable(new THREE.PlaneGeometry(2.22, 1.54));
-      const wingLightBarGeo = registerDisposable(new THREE.BoxGeometry(1.08, 0.075, 0.26));
-      const wingLightStripGeo = registerDisposable(new THREE.BoxGeometry(0.94, 0.032, 0.055));
-      const wingHaloGeo = registerDisposable(new THREE.PlaneGeometry(3.9, 3.2));
+      // Shared wing-preview geometries aligned 1:1 with the side room corridors so room entry has zero geometry jump
+      const wingHalfW = 4.4;
+      const wingFrameWoodGeo = registerDisposable(new THREE.BoxGeometry(2.96, 2.22, 0.11));
+      const wingFrameGoldGeo = registerDisposable(new THREE.BoxGeometry(2.78, 2.04, 0.135));
+      const wingFrameMatGeo = registerDisposable(new THREE.BoxGeometry(2.52, 1.78, 0.15));
+      const wingArtPlaneGeo = registerDisposable(new THREE.PlaneGeometry(2.32, 1.58));
+      const wingLightBarGeo = registerDisposable(new THREE.BoxGeometry(1.15, 0.08, 0.28));
+      const wingLightStripGeo = registerDisposable(new THREE.BoxGeometry(1.02, 0.035, 0.06));
+      const wingHaloGeo = registerDisposable(new THREE.PlaneGeometry(4.2, 3.4));
+      const wingPlaqueGeo = registerDisposable(new THREE.PlaneGeometry(1.52, 0.38));
+      const wingPilasterGeo = registerDisposable(new THREE.BoxGeometry(0.16, 5.2, 0.34));
+      const wingPilasterCapGeo = registerDisposable(new THREE.BoxGeometry(0.24, 0.22, 0.42));
+      const wingArchRibGeo = registerDisposable(
+        new THREE.TorusGeometry(wingHalfW + 0.02, 0.11, 10, 28, Math.PI)
+      );
+      const wingVaultMat = registerDisposable(
+        new THREE.MeshStandardMaterial({
+          color: 0x2a1f17,
+          roughness: 0.84,
+          side: THREE.BackSide,
+        })
+      );
+      const wingSkylightMat = registerDisposable(
+        new THREE.MeshBasicMaterial({
+          color: 0xfff0cc,
+          transparent: true,
+          opacity: 0.24,
+          side: THREE.DoubleSide,
+        })
+      );
 
       const buildOpenGalleryWing = (
         bayGroup: THREE.Group,
@@ -2215,10 +2343,17 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           title: string;
           kicker: string;
           target: 'paintings' | 'exhibits';
-          items: Array<{ title: string; imageUrl: string }>;
+          items: Array<{ title: string; subtitle: string; imageUrl: string }>;
         }
       ) => {
-        // 1. Grand Open Archway Masonry Piers & Tall Curved Spandrel (zero blocking wall or closed doors)
+        const wingBays = Math.max(3, Math.ceil(opts.items.length / 2));
+        const baySpacing = 4.4;
+        const wingStartZ = -0.22;
+        const wingEndZ = 2.4 - (wingBays * baySpacing + 7.2);
+        const wingLength = wingStartZ - wingEndZ;
+        const wingCenterZ = (wingStartZ + wingEndZ) / 2;
+
+        // 1. Grand Open Archway Masonry Piers & Tall Curved Spandrel
         for (const side of [-1, 1]) {
           const upperPier = new THREE.Mesh(openPierUpperGeo, upperWallMat);
           upperPier.position.set(side * openPierCenterX, 5.82, 0);
@@ -2273,7 +2408,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           pCap.receiveShadow = true;
           bayGroup.add(pCap);
 
-          // Classic brass torchiere sconce mounted cleanly on the framing pillar
           const arm = new THREE.Mesh(
             registerDisposable(new THREE.BoxGeometry(0.14, 0.34, 0.2)),
             goldMat
@@ -2305,7 +2439,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         threshold.receiveShadow = true;
         bayGroup.add(threshold);
 
-        // Ornate gilded signboard positioned cleanly above the tall open arch
         const signTex = registerDisposable(
           createDoorSignTexture(
             opts.title,
@@ -2338,27 +2471,31 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         signFace.position.set(0, 8.92, 0.38);
         bayGroup.add(signFace);
 
-        // 2. Real Connected 3D Gallery Wing Extending Deep Behind the Open Archway (z_local -0.22 -> -20.72)
+        // 2. Real Connected 3D Gallery Wing Matching Corridor Coordinates (z_wing = z_corr - 1.8)
         const wing = new THREE.Group();
-        const wingStartZ = -0.22;
-        const wingCenterZ = wingStartZ - wingDepth / 2;
-
-        const wingFloor = new THREE.Mesh(wingFloorGeo, wingCarpetMat);
+        const wingFloorCarpetMat = makeFullCarpetMat(
+          3.6,
+          Math.max(4, Math.round((wingLength + 2) / 3))
+        );
+        const wingFloor = new THREE.Mesh(
+          registerDisposable(new THREE.PlaneGeometry(wingHalfW * 2 + 1, wingLength + 1.2)),
+          wingFloorCarpetMat
+        );
         wingFloor.rotation.x = -Math.PI / 2;
-        wingFloor.position.set(0, 0.008, wingCenterZ + 0.18);
+        wingFloor.position.set(0, 0.008, wingCenterZ + 0.25);
         wingFloor.receiveShadow = true;
         wing.add(wingFloor);
 
-        // Continuous gold-trimmed carpet edges along left, right, return, and far walls of the wing
-        addGoldCarpetEdge(wing, -(wingHalfW - 0.34), 0.016, wingCenterZ + 0.1, wingDepth - 0.2, 0, 0.68);
-        addGoldCarpetEdge(wing, wingHalfW - 0.34, 0.016, wingCenterZ + 0.1, wingDepth - 0.2, Math.PI, 0.68);
-        addGoldCarpetEdge(wing, 0, 0.017, -wingDepth + 0.36, wingHalfW * 2, -Math.PI / 2, 0.68);
+        addGoldCarpetEdge(wing, -(wingHalfW - 0.34), 0.016, wingCenterZ + 0.1, wingLength - 0.2, 0, 0.68);
+        addGoldCarpetEdge(wing, wingHalfW - 0.34, 0.016, wingCenterZ + 0.1, wingLength - 0.2, Math.PI, 0.68);
+        addGoldCarpetEdge(wing, 0, 0.017, wingEndZ + 0.52, wingHalfW * 2 + 0.2, -Math.PI / 2, 0.68);
+
         for (const side of [-1, 1]) {
           const trimRail = new THREE.Mesh(
-            registerDisposable(new THREE.BoxGeometry(0.055, 0.026, wingDepth - 0.15)),
+            registerDisposable(new THREE.BoxGeometry(0.06, 0.028, wingLength - 0.1)),
             goldMat
           );
-          trimRail.position.set(side * (wingHalfW - 0.03), 0.02, wingCenterZ + 0.1);
+          trimRail.position.set(side * (wingHalfW - 0.04), 0.02, wingCenterZ + 0.1);
           wing.add(trimRail);
 
           addGoldCarpetEdge(
@@ -2366,7 +2503,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             side * 3.55,
             0.017,
             wingStartZ - 0.38,
-            1.4,
+            1.65,
             -Math.PI / 2,
             0.58
           );
@@ -2376,109 +2513,166 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           );
           pierTrim.position.set(side * openPierCenterX, 0.017, 0.29);
           bayGroup.add(pierTrim);
-        }
 
-        for (const side of [-1, 1]) {
-          const wWall = new THREE.Mesh(wingWallGeo, upperWallMat);
-          wWall.position.set(side * (wingHalfW + 0.16), 4.02, wingCenterZ);
+          const wWall = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(0.35, 6.8, wingLength + 0.8)),
+            upperWallMat
+          );
+          wWall.position.set(side * (wingHalfW + 0.16), 3.4, wingCenterZ);
           wing.add(wWall);
 
-          const wReturn = new THREE.Mesh(wingReturnWallGeo, upperWallMat);
-          wReturn.position.set(side * (wingHalfW - 0.45), 4.02, wingStartZ - 0.06);
+          const wReturn = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(1.75, 6.8, 0.28)),
+            upperWallMat
+          );
+          wReturn.position.set(side * (wingHalfW - 0.65), 3.4, wingStartZ - 0.06);
           wing.add(wReturn);
 
-          const wWain = new THREE.Mesh(wingWainscotGeo, walnutMat);
-          wWain.position.set(side * (wingHalfW + 0.14), 0.72, wingCenterZ);
+          const wWain = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(0.44, 1.35, wingLength + 0.8)),
+            walnutMat
+          );
+          wWain.position.set(side * (wingHalfW + 0.14), 0.675, wingCenterZ);
           wing.add(wWain);
 
-          const wRail = new THREE.Mesh(wingRailGeo, goldMat);
-          wRail.position.set(side * (wingHalfW + 0.14), 1.46, wingCenterZ);
+          const wRail = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(0.5, 0.11, wingLength + 0.8)),
+            goldMat
+          );
+          wRail.position.set(side * (wingHalfW + 0.14), 1.38, wingCenterZ);
           wing.add(wRail);
 
-          const wCrown = new THREE.Mesh(wingCrownGeo, goldMat);
-          wCrown.position.set(side * (wingHalfW + 0.12), 7.92, wingCenterZ);
+          const wCrown = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(0.58, 0.28, wingLength + 0.8)),
+            goldMat
+          );
+          wCrown.position.set(side * (wingHalfW + 0.12), 6.65, wingCenterZ);
           wing.add(wCrown);
         }
 
-        const wingCeiling = new THREE.Mesh(
-          wingCeilingGeo,
-          registerDisposable(new THREE.MeshStandardMaterial({ color: 0x261c15, roughness: 0.85 }))
+        // Exact matching Vaulted Barrel Ceiling + Luminous Skylight Runner
+        const wingVault = new THREE.Mesh(
+          registerDisposable(
+            new THREE.CylinderGeometry(
+              wingHalfW + 0.25,
+              wingHalfW + 0.25,
+              wingLength + 0.8,
+              24,
+              1,
+              true,
+              0,
+              Math.PI
+            )
+          ),
+          wingVaultMat
         );
-        wingCeiling.rotation.x = Math.PI / 2;
-        wingCeiling.position.set(0, 8.04, wingCenterZ);
-        wing.add(wingCeiling);
+        wingVault.rotation.z = Math.PI / 2;
+        wingVault.rotation.y = Math.PI / 2;
+        wingVault.position.set(0, 6.6, wingCenterZ);
+        wing.add(wingVault);
 
-        const wingEndWall = new THREE.Mesh(wingEndWallGeo, upperWallMat);
-        wingEndWall.position.set(0, 4.15, -wingDepth);
+        const wingSkylight = new THREE.Mesh(
+          registerDisposable(new THREE.PlaneGeometry(1.75, Math.max(4, wingLength - 1.2))),
+          wingSkylightMat
+        );
+        wingSkylight.rotation.x = Math.PI / 2;
+        wingSkylight.position.set(0, 6.6 + wingHalfW - 0.15, wingCenterZ);
+        wing.add(wingSkylight);
+
+        // Matching Far-End Focal Arch Wall & Engraved Sign Plaque
+        const wingEndWall = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(wingHalfW * 2 + 1, 7.6, 0.35)),
+          upperWallMat
+        );
+        wingEndWall.position.set(0, 3.8, wingEndZ);
         wing.add(wingEndWall);
 
         const endArchCrest = new THREE.Mesh(
-          registerDisposable(new THREE.TorusGeometry(2.75, 0.17, 10, 32, Math.PI)),
+          registerDisposable(new THREE.TorusGeometry(2.6, 0.16, 12, 32, Math.PI)),
           goldMat
         );
-        endArchCrest.position.set(0, 4.15, -wingDepth + 0.22);
+        endArchCrest.position.set(0, 3.6, wingEndZ + 0.2);
         wing.add(endArchCrest);
 
-        // Tall pilasters, velvet stanchions & grand chandeliers creating deep, monumental perspective
-        for (const pz of [-5.6, -10.0, -14.4, -18.8]) {
+        const wingEndSignTex = registerDisposable(
+          createDoorSignTexture(
+            opts.title,
+            settings.lobbyPlaqueTitle,
+            canvasRedrawTasks,
+            opts.target === 'paintings'
+              ? settings.textStyles?.leftHallTitle
+              : settings.textStyles?.rightHallTitle
+          )
+        );
+        wingEndSignTex.anisotropy = maxAniso;
+        const wingEndSignFrame = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(4.5, 1.35, 0.15)),
+          goldMat
+        );
+        wingEndSignFrame.position.set(0, 3.3, wingEndZ + 0.18);
+        wing.add(wingEndSignFrame);
+
+        const wingEndSignFace = new THREE.Mesh(
+          registerDisposable(new THREE.PlaneGeometry(4.3, 1.18)),
+          registerDisposable(new THREE.MeshStandardMaterial({ map: wingEndSignTex, roughness: 0.3 }))
+        );
+        wingEndSignFace.position.set(0, 3.3, wingEndZ + 0.27);
+        wing.add(wingEndSignFace);
+
+        // Exact matching Pilasters & Vault Ribs midway between bays (z_corr - 1.8 => -1.2, -5.6, -10.0, ...)
+        const firstWingSepZ = -3.4 + baySpacing / 2;
+        for (let z = firstWingSepZ; z > wingEndZ + 1.0; z -= baySpacing) {
+          const rib = new THREE.Mesh(wingArchRibGeo, goldMat);
+          rib.position.set(0, 6.6, z);
+          wing.add(rib);
+
           for (const side of [-1, 1]) {
             const pil = new THREE.Mesh(wingPilasterGeo, creamMarbleMat);
-            pil.position.set(side * (wingHalfW - 0.02), 4.62, pz);
+            pil.position.set(side * (wingHalfW - 0.02), 4.02, z);
             wing.add(pil);
 
             const pCap = new THREE.Mesh(wingPilasterCapGeo, goldMat);
-            pCap.position.set(side * (wingHalfW - 0.03), 7.72, pz);
+            pCap.position.set(side * (wingHalfW - 0.03), 6.55, z);
             wing.add(pCap);
           }
         }
 
-        addVelvetRopeLine(
-          wing,
-          [
-            [-1.72, -2.0],
-            [-1.72, -6.4],
-            [-1.72, -10.8],
-            [-1.72, -15.2],
-          ],
-          0.88
-        );
-        addVelvetRopeLine(
-          wing,
-          [
-            [1.72, -2.0],
-            [1.72, -6.4],
-            [1.72, -10.8],
-            [1.72, -15.2],
-          ],
-          0.88
-        );
+        // Exact matching Brass Stanchions & Velvet Ropes aligned at x=±1.75, z=-3.4 - row*4.4
+        const wingLeftRopePts: Array<[number, number]> = [[-1.75, -0.6]];
+        const wingRightRopePts: Array<[number, number]> = [[1.75, -0.6]];
+        for (let z = -3.4; z >= wingEndZ + 2.4; z -= baySpacing) {
+          wingLeftRopePts.push([-1.75, z]);
+          wingRightRopePts.push([1.75, z]);
+        }
+        addVelvetRopeLine(wing, wingLeftRopePts, 0.86);
+        addVelvetRopeLine(wing, wingRightRopePts, 0.86);
 
-        for (const chZ of [-4.6, -11.4, -17.0]) {
-          const ch = buildChandelier(0.84);
-          ch.position.set(0, 7.36, chZ);
+        // Exact matching Chandeliers (y=6.8, scale=0.76, z=-3.4 - row*4.4)
+        for (let rowIdx = 0; rowIdx < wingBays; rowIdx++) {
+          const chZ = -3.4 - rowIdx * baySpacing;
+          const ch = buildChandelier(0.76);
+          ch.position.set(0, 6.8, chZ);
           wing.add(ch);
         }
 
-        // Balanced interior gallery lighting so the two yellow carpet spotlight zones pop with clear separation
-        const wingNearLight = new THREE.PointLight(0xffdfb0, 1.75, 24, 1.35);
-        wingNearLight.position.set(0, 6.1, -5.8);
+        // Balanced interior fill lights inside the wing
+        const wingNearLight = new THREE.PointLight(0xffdfb0, 1.45, 24, 1.35);
+        wingNearLight.position.set(0, 5.8, -5.4);
         wing.add(wingNearLight);
 
-        const wingDeepLight = new THREE.PointLight(0xffcf87, 1.65, 20, 1.35);
-        wingDeepLight.position.set(0, 5.6, -14.2);
+        const wingDeepLight = new THREE.PointLight(0xffcf87, 1.15, 22, 1.35);
+        wingDeepLight.position.set(0, 5.8, -13.8);
         wing.add(wingDeepLight);
 
-        // Hang real preview frames from each room's collection on left & right walls inside the wing
-        const previewSlots = Math.min(8, Math.max(4, opts.items.length));
-        for (let idx = 0; idx < previewSlots; idx++) {
+        // Hang matching Wall Frames & Plaques for all collection items (preloading textures into shared cache!)
+        opts.items.forEach((item, idx) => {
           const isLeftWall = idx % 2 === 0;
           const row = Math.floor(idx / 2);
-          const fz = -3.4 - row * 4.4;
+          const fz = -3.4 - row * baySpacing;
           const fx = isLeftWall ? -(wingHalfW - 0.06) : wingHalfW - 0.06;
-          const item = opts.items[idx % Math.max(1, opts.items.length)];
 
           const fGroup = new THREE.Group();
-          fGroup.position.set(fx, 3.05, fz);
+          fGroup.position.set(fx, 2.85, fz);
           fGroup.rotation.y = isLeftWall ? Math.PI / 2 : -Math.PI / 2;
 
           const halo = new THREE.Mesh(wingHaloGeo, warmGlowMat);
@@ -2490,7 +2684,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           fGroup.add(new THREE.Mesh(wingFrameMatGeo, creamMarbleMat));
 
           const pTex = registerDisposable(
-            createArtworkPlaceholderTexture(item?.title || opts.title, canvasRedrawTasks)
+            createArtworkPlaceholderTexture(item.title || opts.title, canvasRedrawTasks)
           );
           const fArtMat = registerDisposable(
             new THREE.MeshStandardMaterial({
@@ -2500,44 +2694,41 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             })
           );
           const fArtPlane = new THREE.Mesh(wingArtPlaneGeo, fArtMat);
-          fArtPlane.position.z = 0.082;
+          fArtPlane.position.z = 0.085;
           fGroup.add(fArtPlane);
 
-          if (item?.imageUrl && item.imageUrl.trim()) {
-            const resolvedImg = resolveDriveMediaUrl(item.imageUrl, 'image');
-            const texLoader = new THREE.TextureLoader();
-            texLoader.setCrossOrigin('anonymous');
-            texLoader.load(
-              resolvedImg,
-              (loadedTex) => {
-                if (disposed) {
-                  loadedTex.dispose();
-                  return;
-                }
-                loadedTex.colorSpace = THREE.SRGBColorSpace;
-                loadedTex.anisotropy = maxAniso;
-                fArtMat.map = loadedTex;
-                fArtMat.needsUpdate = true;
-                disposables.push(loadedTex);
-                requestRender();
-              },
-              undefined,
-              () => {
-                // Keep graceful placeholder
-              }
-            );
-          }
+          applyCachedTexture(item.imageUrl, (loadedTex) => {
+            fArtMat.map = loadedTex;
+            fArtMat.needsUpdate = true;
+          });
 
           const lBar = new THREE.Mesh(wingLightBarGeo, goldMat);
-          lBar.position.set(0, 1.24, 0.18);
+          lBar.position.set(0, 1.28, 0.2);
           fGroup.add(lBar);
 
           const lStrip = new THREE.Mesh(wingLightStripGeo, sconceBulbMat);
-          lStrip.position.set(0, 1.19, 0.25);
+          lStrip.position.set(0, 1.23, 0.28);
           fGroup.add(lStrip);
 
+          const plaqueTex = registerDisposable(
+            createItemPlaqueTexture(item.title, item.subtitle, canvasRedrawTasks)
+          );
+          plaqueTex.anisotropy = maxAniso;
+          const plaqueMesh = new THREE.Mesh(
+            wingPlaqueGeo,
+            registerDisposable(
+              new THREE.MeshStandardMaterial({
+                map: plaqueTex,
+                metalness: 0.62,
+                roughness: 0.26,
+              })
+            )
+          );
+          plaqueMesh.position.set(0, -1.36, 0.04);
+          fGroup.add(plaqueMesh);
+
           wing.add(fGroup);
-        }
+        });
 
         bayGroup.add(wing);
 
@@ -2565,14 +2756,16 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       const leftWingItems = paintingsList.map((p) => ({
         title: p.title,
+        subtitle: [p.artist, p.year].filter(Boolean).join(' · ') || 'Tranh tư liệu lịch sử',
         imageUrl: p.imageUrl,
       }));
       const rightWingItems = exhibits.map((ex) => ({
         title: ex.title,
+        subtitle: [ex.accessionCode, ex.era].filter(Boolean).join(' · ') || ex.manufacturer || 'Hiện vật HTV',
         imageUrl: ex.thumbnailUrl || '',
       }));
 
-      const sideWingGroups: THREE.Group[] = [];
+      const sideWingGroups: Array<{ group: THREE.Group; bays: number }> = [];
 
       // Shared geometries & spotlight cone shader for illuminated Lobby TV History Paintings
       const lobbyPaintOuterGeo = registerDisposable(new THREE.BoxGeometry(3.48, 2.48, 0.1));
@@ -2645,7 +2838,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         const isCenterPortalBay = i === 8;
 
         if (isLeftWingBay) {
-          sideWingGroups.push(wg);
+          sideWingGroups.push({
+            group: wg,
+            bays: Math.max(3, Math.ceil(leftWingItems.length / 2)),
+          });
           buildOpenGalleryWing(wg, {
             title: settings.leftHallTitle,
             kicker: 'CÁNH TRÁI · TRIỂN LÃM MỸ THUẬT',
@@ -2653,7 +2849,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             items: leftWingItems,
           });
         } else if (isRightWingBay) {
-          sideWingGroups.push(wg);
+          sideWingGroups.push({
+            group: wg,
+            bays: Math.max(3, Math.ceil(rightWingItems.length / 2)),
+          });
           buildOpenGalleryWing(wg, {
             title: settings.rightHallTitle,
             kicker: 'CÁNH PHẢI · DI SẢN TRUYỀN HÌNH',
@@ -2751,31 +2950,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               pArtPlane.position.z = 0.082;
               pFrameGroup.add(pArtPlane);
 
-              const resolvedHistImg = resolveDriveMediaUrl(histPainting.imageUrl, 'image');
-              if (resolvedHistImg) {
-                textureLoader.load(
-                  resolvedHistImg,
-                  (loadedTex) => {
-                    if (disposed) {
-                      loadedTex.dispose();
-                      return;
-                    }
-                    loadedTex.colorSpace = THREE.SRGBColorSpace;
-                    loadedTex.anisotropy = maxAniso;
-                    pArtMat.map = loadedTex;
-                    pArtMat.emissiveMap = loadedTex;
-                    pArtMat.emissive.setHex(0xffe6b8);
-                    pArtMat.emissiveIntensity = 0.24;
-                    pArtMat.needsUpdate = true;
-                    disposables.push(loadedTex);
-                    requestRender();
-                  },
-                  undefined,
-                  () => {
-                    // Keep graceful placeholder texture
-                  }
-                );
-              }
+              applyCachedTexture(histPainting.imageUrl, (loadedTex) => {
+                pArtMat.map = loadedTex;
+                pArtMat.emissiveMap = loadedTex;
+                pArtMat.emissive.setHex(0xffe6b8);
+                pArtMat.emissiveIntensity = 0.24;
+                pArtMat.needsUpdate = true;
+              });
 
               // Brass picture-light sconce hood right above the frame
               const lightBar = new THREE.Mesh(lobbyPaintLightBarGeo, goldMat);
@@ -2834,7 +3015,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               sBeam.renderOrder = 3;
               wg.add(sBeam);
 
-              // Clickable Layer 1 hitbox for viewing historical details
+              // Clickable Layer 1 hitbox for walking up to inspect the painting
               const pHitbox = new THREE.Mesh(
                 lobbyPaintHitGeo,
                 registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
@@ -2843,13 +3024,25 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               pHitbox.layers.set(1);
               pFrameGroup.add(pHitbox);
 
+              wg.add(pFrameGroup);
+              wg.updateMatrixWorld(true);
+              const paintCamPos = new THREE.Vector3(0, 2.35, 5.2).applyMatrix4(wg.matrixWorld);
+              const paintLookAt = new THREE.Vector3(0, 4.15, 0.28).applyMatrix4(wg.matrixWorld);
+
+              if (seqIdx < lobbyHistoryList.length || !lobbyPaintingPoses[paintIdx]) {
+                lobbyPaintingPoses[paintIdx] = {
+                  camPos: paintCamPos.clone(),
+                  lookAt: paintLookAt.clone(),
+                };
+              }
+
               clickTargets.set(pHitbox, {
                 lobbyHistoryIndex: paintIdx,
                 label: histPainting.title,
-                sublabel: 'Lịch sử Truyền hình · Nhấn để xem thông tin chi tiết',
+                sublabel: 'Lịch sử Truyền hình · Nhấn để đi lại xem tranh',
+                focusCamPos: paintCamPos,
+                focusLookAt: paintLookAt,
               });
-
-              wg.add(pFrameGroup);
             }
           } else {
             // === MONUMENTAL GALA STAGE BACKDROP, TRUSS LIGHTING BRIDGE & RED-DRAPED HONOR PODIUM ===
@@ -3966,32 +4159,30 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         distance: 17,
       });
 
-      // Two Spaced Small Pale-Yellow Spotlights per Side Room casting wider, softer warm pools onto the red carpet
-      sideWingGroups.forEach((wingBay, bayIdx) => {
+      // Matching spaced pale-yellow spotlights down the wing red carpets (1:1 aligned with Corridor positions)
+      sideWingGroups.forEach(({ group: wingBay, bays: wingBays }) => {
         wingBay.updateMatrixWorld(true);
-        const sideOffsetX = bayIdx === 0 ? 0.82 : -0.82;
+        const wingEndLimit = 2.4 - (wingBays * 4.4 + 7.2) + 3.2;
 
-        for (const carpetZ of [-1.7, -6.55]) {
-          const spotLocalPos = new THREE.Vector3(sideOffsetX, 7.02, carpetZ + 0.55);
-          const carpetTargetLocal = new THREE.Vector3(0, 0.025, carpetZ);
+        for (let zPool = -3.4, idx = 0; zPool > wingEndLimit; zPool -= 6.0, idx++) {
+          const spotLocalPos = new THREE.Vector3(idx % 2 === 0 ? -0.95 : 0.95, 6.75, zPool + 0.5);
+          const carpetTargetLocal = new THREE.Vector3(0, 0.025, zPool);
 
+          const rodLen = 6.6 + Math.sqrt(Math.max(0.1, (wingHalfW + 0.25) ** 2 - spotLocalPos.x ** 2)) - spotLocalPos.y;
           const mountRod = new THREE.Mesh(smallSpotRodGeo, goldMat);
-          mountRod.position.set(spotLocalPos.x, 7.55, spotLocalPos.z);
+          mountRod.scale.y = rodLen / 1.05;
+          mountRod.position.set(spotLocalPos.x, spotLocalPos.y + rodLen / 2, spotLocalPos.z);
           wingBay.add(mountRod);
-
-          const canopy = new THREE.Mesh(smallSpotCanopyGeo, goldMat);
-          canopy.position.set(spotLocalPos.x, 8.02, spotLocalPos.z);
-          wingBay.add(canopy);
 
           const worldFrom = spotLocalPos.clone().applyMatrix4(wingBay.matrixWorld);
           const worldTo = carpetTargetLocal.clone().applyMatrix4(wingBay.matrixWorld);
 
-          const spot = new THREE.SpotLight(0xfff1c4, 1.45, 14, Math.PI / 7.2, 0.78, 1.45);
+          const spot = new THREE.SpotLight(0xfff1c4, 1.35, 13, Math.PI / 7.2, 0.78, 1.45);
           spot.position.copy(worldFrom);
           spot.target.position.copy(worldTo);
           scene.add(spot);
           scene.add(spot.target);
-          lobbySpotEntries.push({ light: spot, weight: 1.45, tintHex: 0xfff1c4 });
+          lobbySpotEntries.push({ light: spot, weight: 1.35, tintHex: 0xfff1c4 });
 
           const fixture = new THREE.Group();
           fixture.position.copy(worldFrom);
@@ -4022,7 +4213,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
           const pool = new THREE.Mesh(smallSpotPoolGeo, carpetSpotPoolMat);
           pool.rotation.x = -Math.PI / 2;
-          pool.position.set(worldTo.x, 0.027, worldTo.z);
+          pool.position.set(worldTo.x, 0.026, worldTo.z);
           scene.add(pool);
         }
       });
@@ -4335,21 +4526,32 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         });
       };
 
-      // Setup Grand Lobby Camera & OrbitControls framed nicely like the Gala Arena Stage perspective
+      // Setup Grand Lobby Camera & Full-360° OrbitControls (allowing walking right up to any rotunda wall painting)
       camera.position.set(0, 3.65, 13.5);
       controls = new OrbitControls(camera, renderer.domElement);
       controls.target.set(0, 2.1, -2.5);
       controls.enablePan = false;
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.06;
-      controls.minDistance = 5.0;
-      controls.maxDistance = 17.8;
-      controls.minPolarAngle = 0.85;
-      controls.maxPolarAngle = 1.48;
-      controls.minAzimuthAngle = -1.04;
-      controls.maxAzimuthAngle = 1.04;
+      controls.minDistance = 2.2;
+      controls.maxDistance = 19.5;
+      controls.minPolarAngle = 0.72;
+      controls.maxPolarAngle = 2.15;
+      controls.minAzimuthAngle = -Infinity;
+      controls.maxAzimuthAngle = Infinity;
       controls.addEventListener('start', () => {
         lobbyGlideGoal = null;
+        lobbyWalkAnim = null;
+      });
+      controls.addEventListener('change', () => {
+        if (camera.position.y < 1.3) camera.position.y = 1.3;
+        if (camera.position.y > 9.4) camera.position.y = 9.4;
+        const r = Math.hypot(camera.position.x, camera.position.z);
+        if (r > 17.6) {
+          const s = 17.6 / r;
+          camera.position.x *= s;
+          camera.position.z *= s;
+        }
       });
       controls.update();
     } else {
@@ -4359,7 +4561,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const bays = Math.max(3, Math.ceil(itemsCount / 2));
       const baySpacing = 4.4;
       const corridorLength = bays * baySpacing + 7.2;
-      const halfWidth = 4.9;
+      const halfWidth = 4.4;
       const startZ = 4.2;
       const endZ = startZ - corridorLength;
       minCorridorZ = endZ + 3.8;
@@ -4552,6 +4754,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         pool.position.set(spotTo.x, 0.026, spotTo.z);
         scene.add(pool);
       }
+
+      const corridorDeepLight = new THREE.PointLight(0xffcf87, 1.15, 22, 1.35);
+      corridorDeepLight.position.set(0, 5.8, -12.0);
+      scene.add(corridorDeepLight);
+
       applyHallLighting(settings);
 
       // Grand Far-End Focal Arch Wall with Sculpted Gold Crest
@@ -4708,28 +4915,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         artPlane.position.z = 0.085;
         frameGroup.add(artPlane);
 
-        const resolvedImg = resolveDriveMediaUrl(opts.imageUrl, 'image');
-        if (resolvedImg) {
-          textureLoader.load(
-            resolvedImg,
-            (loadedTex) => {
-              if (disposed) {
-                loadedTex.dispose();
-                return;
-              }
-              loadedTex.colorSpace = THREE.SRGBColorSpace;
-              loadedTex.anisotropy = maxAniso;
-              artMat.map = loadedTex;
-              artMat.needsUpdate = true;
-              disposables.push(loadedTex);
-              requestRender();
-            },
-            undefined,
-            () => {
-              // Keep graceful placeholder texture
-            }
-          );
-        }
+        applyCachedTexture(opts.imageUrl, (loadedTex) => {
+          artMat.map = loadedTex;
+          artMat.needsUpdate = true;
+        });
 
         // Brass picture-light sconce hood above frame
         const lightBar = new THREE.Mesh(
@@ -4905,12 +5094,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           // Smoothstep pacing for an unhurried, steady museum stroll into the room
           const easeT = rawT * rawT * (3 - 2 * rawT);
 
-          // Smoothly match Lobby FOV (52) to Corridor FOV (48) so there is zero visual jump on handoff
+          // Smoothly match Lobby FOV (52 -> 48), background, fog, & ambient lighting so handoff is 100% seamless
           const nextFov = THREE.MathUtils.lerp(52, 48, easeT);
           if (Math.abs(camera.fov - nextFov) > 0.02) {
             camera.fov = nextFov;
             camera.updateProjectionMatrix();
           }
+          applyHallLighting(settingsRef.current, easeT);
 
           const u = 1 - easeT;
           const w0 = u * u * u;
@@ -4937,6 +5127,46 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             const nextRoom = doorAnim.target;
             doorAnim = null;
             onRoomChangeRef.current(nextRoom, -0.6);
+          } else {
+            needsMoreFrames = true;
+          }
+        } else if (lobbyWalkAnim) {
+          lobbyWalkAnim.elapsed += Math.min(0.1, rawDt);
+          const rawT = Math.min(1, lobbyWalkAnim.elapsed / lobbyWalkAnim.duration);
+          const easeT = rawT * rawT * (3 - 2 * rawT);
+
+          const u = 1 - easeT;
+          const w0 = u * u * u;
+          const w1 = 3 * u * u * easeT;
+          const w2 = 3 * u * easeT * easeT;
+          const w3 = easeT * easeT * easeT;
+          camera.position.set(
+            w0 * lobbyWalkAnim.camP0.x + w1 * lobbyWalkAnim.camP1.x + w2 * lobbyWalkAnim.camP2.x + w3 * lobbyWalkAnim.camP3.x,
+            w0 * lobbyWalkAnim.camP0.y + w1 * lobbyWalkAnim.camP1.y + w2 * lobbyWalkAnim.camP2.y + w3 * lobbyWalkAnim.camP3.y,
+            w0 * lobbyWalkAnim.camP0.z + w1 * lobbyWalkAnim.camP1.z + w2 * lobbyWalkAnim.camP2.z + w3 * lobbyWalkAnim.camP3.z
+          );
+
+          const lw0 = u * u;
+          const lw1 = 2 * u * easeT;
+          const lw2 = easeT * easeT;
+          _lookGoal.set(
+            lw0 * lobbyWalkAnim.lookP0.x + lw1 * lobbyWalkAnim.lookP1.x + lw2 * lobbyWalkAnim.lookP2.x,
+            lw0 * lobbyWalkAnim.lookP0.y + lw1 * lobbyWalkAnim.lookP1.y + lw2 * lobbyWalkAnim.lookP2.y,
+            lw0 * lobbyWalkAnim.lookP0.z + lw1 * lobbyWalkAnim.lookP1.z + lw2 * lobbyWalkAnim.lookP2.z
+          );
+          if (controls) {
+            controls.target.copy(_lookGoal);
+          }
+          camera.lookAt(_lookGoal);
+
+          if (rawT >= 1) {
+            const arrivedIdx = lobbyWalkAnim.onArriveIndex;
+            lobbyWalkAnim = null;
+            if (controls) {
+              controls.enabled = true;
+              controls.update();
+            }
+            setFocusedLobbyPaintingIdx(arrivedIdx);
           } else {
             needsMoreFrames = true;
           }
@@ -5028,12 +5258,86 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       controls.addEventListener('change', requestRender);
     }
 
+    const avoidLobbyObstacles = (pt: THREE.Vector3, sideHint: number) => {
+      // Keep curved walk clear of the central vitrine & velvet perimeter (centered at 0, -1.4)
+      const dxVit = pt.x;
+      const dzVit = pt.z + 1.4;
+      const vitDist = Math.hypot(dxVit, dzVit);
+      if (vitDist < 6.0) {
+        const scale = vitDist > 0.05 ? 6.0 / vitDist : 1;
+        pt.x = vitDist > 0.05 ? dxVit * scale : (sideHint >= 0 ? 6.0 : -6.0);
+        pt.z = -1.4 + (vitDist > 0.05 ? dzVit * scale : 0);
+      }
+      // Keep curved walk clear of the grand 16:9 Lobby TV console
+      const dxTv = pt.x - 9.6;
+      const dzTv = pt.z + 1.8;
+      const tvDist = Math.hypot(dxTv, dzTv);
+      if (tvDist < 3.4) {
+        const scale = tvDist > 0.05 ? 3.4 / tvDist : 1;
+        pt.x = 9.6 + (tvDist > 0.05 ? dxTv * scale : -3.4);
+        pt.z = -1.8 + (tvDist > 0.05 ? dzTv * scale : 0);
+      }
+      // Keep inside rotunda perimeter
+      const rad = Math.hypot(pt.x, pt.z);
+      if (rad > 17.2) {
+        const s = 17.2 / rad;
+        pt.x *= s;
+        pt.z *= s;
+      }
+    };
+
+    const startLobbyWalk = (
+      targetCamPos: THREE.Vector3,
+      targetLookAt: THREE.Vector3,
+      onArriveIndex: number | null
+    ) => {
+      if (room !== 'lobby' || doorAnim) return;
+      lobbyGlideGoal = null;
+      if (controls) controls.enabled = false;
+      if (onArriveIndex === null) {
+        setFocusedLobbyPaintingIdx(null);
+      }
+
+      const camP0 = camera.position.clone();
+      const camP3 = targetCamPos.clone();
+      const sideHint = camP0.x + camP3.x >= 0 ? 1 : -1;
+      const camP1 = camP0.clone().lerp(camP3, 0.35);
+      const camP2 = camP0.clone().lerp(camP3, 0.68);
+      camP1.y = THREE.MathUtils.lerp(camP0.y, camP3.y, 0.45);
+      camP2.y = THREE.MathUtils.lerp(camP0.y, camP3.y, 0.8);
+      avoidLobbyObstacles(camP1, sideHint);
+      avoidLobbyObstacles(camP2, sideHint);
+
+      const lookP0 = controls ? controls.target.clone() : new THREE.Vector3(0, 2.1, -2.5);
+      const lookP2 = targetLookAt.clone();
+      const lookP1 = lookP0.clone().lerp(lookP2, 0.55);
+
+      const dist = camP0.distanceTo(camP1) + camP1.distanceTo(camP2) + camP2.distanceTo(camP3);
+      const walkDuration = THREE.MathUtils.clamp(dist / 8.5, 1.15, 2.45);
+
+      lobbyWalkAnim = {
+        elapsed: 0,
+        duration: walkDuration,
+        camP0,
+        camP1,
+        camP2,
+        camP3,
+        lookP0,
+        lookP1,
+        lookP2,
+        onArriveIndex,
+      };
+      requestRender();
+    };
+
     const startDoorTransition = (target: 'paintings' | 'exhibits') => {
       if (room !== 'lobby' || doorAnim) return;
       if (isTvPlaying) {
         tvStopFn(true);
       }
       lobbyGlideGoal = null;
+      lobbyWalkAnim = null;
+      setFocusedLobbyPaintingIdx(null);
       if (controls) controls.enabled = false;
       const targetHit = Array.from(clickTargets.values()).find((t) => t.portal === target);
       if (!targetHit || !targetHit.focusCamPos || !targetHit.focusLookAt) {
@@ -5045,23 +5349,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const camP3 = targetHit.focusLookAt.clone();
       const camP1 = camP0.clone().lerp(camP2, 0.55);
 
-      // Keep curved walk-in path clear of the central vitrine and lobby TV
-      const dxVit = camP1.x;
-      const dzVit = camP1.z + 1.4;
-      const vitDist = Math.hypot(dxVit, dzVit);
-      if (vitDist < 5.6) {
-        const pushScale = vitDist > 0.01 ? 5.6 / vitDist : 1;
-        camP1.x = vitDist > 0.01 ? dxVit * pushScale : (target === 'paintings' ? -5.6 : 5.6);
-        camP1.z = -1.4 + (vitDist > 0.01 ? dzVit * pushScale : 0);
-      }
-      const dxTv = camP1.x - 9.6;
-      const dzTv = camP1.z + 1.8;
-      const tvDist = Math.hypot(dxTv, dzTv);
-      if (tvDist < 3.4) {
-        const pushScale = tvDist > 0.01 ? 3.4 / tvDist : 1;
-        camP1.x = 9.6 + (tvDist > 0.01 ? dxTv * pushScale : -3.4);
-        camP1.z = -1.8 + (tvDist > 0.01 ? dzTv * pushScale : 0);
-      }
+      avoidLobbyObstacles(camP1, target === 'paintings' ? -1 : 1);
 
       const forwardDir = camP3.clone().sub(camP2).normalize();
       const lookP0 = controls ? controls.target.clone() : new THREE.Vector3(0, 2.2, -2.5);
@@ -5120,6 +5408,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         corridorFocusLook = pose.lookAt;
         liveCorridorPoseRef.current.z = pose.camPos.z;
         requestRender();
+      },
+      focusLobbyPainting: (index: number) => {
+        const pose = lobbyPaintingPoses[index];
+        if (!pose) return;
+        startLobbyWalk(pose.camPos, pose.lookAt, index);
+      },
+      resetLobbyView: () => {
+        startLobbyWalk(new THREE.Vector3(0, 3.65, 13.5), new THREE.Vector3(0, 2.1, -2.5), null);
       },
       triggerDoor: startDoorTransition,
       toggleLobbyTv: () => tvToggleFn(),
@@ -5215,13 +5511,23 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         setHoveredTarget(null);
         startDoorTransition(hit.portal);
       } else if (hit.portal === 'tv-toggle') {
+        setFocusedLobbyPaintingIdx(null);
         tvToggleFn();
       } else if (hit.portal === 'back-lobby') {
         setHoveredTarget(null);
         onRoomChangeRef.current('lobby', 1.8);
       } else if (typeof hit.lobbyHistoryIndex === 'number') {
         setHoveredTarget(null);
-        setActivePaintingModal({ source: 'lobby', index: hit.lobbyHistoryIndex });
+        const idx = hit.lobbyHistoryIndex;
+        if (
+          focusedLobbyPaintingIdxRef.current === idx ||
+          !hit.focusCamPos ||
+          !hit.focusLookAt
+        ) {
+          setActivePaintingModal({ source: 'lobby', index: idx });
+        } else {
+          startLobbyWalk(hit.focusCamPos, hit.focusLookAt, idx);
+        }
       } else if (hit.exhibitItem) {
         onSelectExhibitRef.current(
           hit.exhibitItem,
@@ -5283,6 +5589,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('resize', onResize);
 
+    // Render the first frame synchronously so room switches paint over the persistent canvas with zero blank frame
+    renderer.render(scene, camera);
     requestRender();
 
     if (typeof document !== 'undefined' && document.fonts?.ready) {
@@ -5358,10 +5666,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         } catch {
           // ignore
         }
-      }
-      renderer.dispose();
-      if (renderer.domElement.parentNode === mount) {
-        mount.removeChild(renderer.domElement);
       }
     };
   }, [
@@ -5523,6 +5827,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                       modalCollection.length;
                     if (activePaintingModal.source === 'wing') {
                       corridorControlRef.current?.focusItem(prev);
+                    } else if (activePaintingModal.source === 'lobby') {
+                      corridorControlRef.current?.focusLobbyPainting(prev);
                     }
                     setActivePaintingModal({ source: activePaintingModal.source, index: prev });
                   }}
@@ -5537,6 +5843,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                     const next = (activePaintingModal.index + 1) % modalCollection.length;
                     if (activePaintingModal.source === 'wing') {
                       corridorControlRef.current?.focusItem(next);
+                    } else if (activePaintingModal.source === 'lobby') {
+                      corridorControlRef.current?.focusLobbyPainting(next);
                     }
                     setActivePaintingModal({ source: activePaintingModal.source, index: next });
                   }}
@@ -5550,6 +5858,87 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           </div>
         </div>
       )}
+
+      {room === 'lobby' &&
+        focusedLobbyPaintingIdx !== null &&
+        activePaintingModal === null &&
+        lobbyHistoryList[focusedLobbyPaintingIdx] && (
+          <div className="pointer-events-none fixed bottom-24 left-1/2 z-20 w-full max-w-2xl -translate-x-1/2 px-3 sm:bottom-20">
+            <div className="pointer-events-auto rounded-2xl border border-amber-500/40 bg-[#14100d]/95 p-3.5 shadow-2xl sm:p-4">
+              <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
+                  <p className="font-tabular text-[10px] uppercase tracking-widest text-amber-400">
+                    Lịch sử Truyền hình · Bức {focusedLobbyPaintingIdx + 1}/{lobbyHistoryList.length}
+                  </p>
+                  <h4 className="font-editorial mt-0.5 truncate text-base font-semibold text-amber-100 sm:text-lg">
+                    {lobbyHistoryList[focusedLobbyPaintingIdx].title}
+                  </h4>
+                  {(lobbyHistoryList[focusedLobbyPaintingIdx].artist ||
+                    lobbyHistoryList[focusedLobbyPaintingIdx].year) && (
+                    <p className="text-[11px] text-amber-300/80">
+                      {[
+                        lobbyHistoryList[focusedLobbyPaintingIdx].artist,
+                        lobbyHistoryList[focusedLobbyPaintingIdx].year,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => corridorControlRef.current?.resetLobbyView()}
+                  className="shrink-0 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-200 hover:bg-stone-800"
+                >
+                  Về giữa sảnh
+                </button>
+              </div>
+              {lobbyHistoryList[focusedLobbyPaintingIdx].caption && (
+                <p className="mt-2 line-clamp-2 text-xs leading-relaxed text-stone-300">
+                  {lobbyHistoryList[focusedLobbyPaintingIdx].caption}
+                </p>
+              )}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-stone-800 pt-2.5">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prev =
+                        (focusedLobbyPaintingIdx - 1 + lobbyHistoryList.length) %
+                        lobbyHistoryList.length;
+                      corridorControlRef.current?.focusLobbyPainting(prev);
+                    }}
+                    className="flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-800"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    <span>Tranh trước</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = (focusedLobbyPaintingIdx + 1) % lobbyHistoryList.length;
+                      corridorControlRef.current?.focusLobbyPainting(next);
+                    }}
+                    className="flex items-center gap-1 rounded-lg border border-amber-500/35 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-amber-100 hover:bg-stone-800"
+                  >
+                    <span>Tranh tiếp</span>
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setActivePaintingModal({ source: 'lobby', index: focusedLobbyPaintingIdx })
+                  }
+                  className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-stone-950"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                  <span>Phóng to &amp; Đọc thêm</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
       {tvNotice && (
         <div className="pointer-events-auto fixed left-1/2 top-20 z-30 w-full max-w-md -translate-x-1/2 px-4">
@@ -5574,7 +5963,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               <div className="flex items-center gap-2 text-xs text-stone-300">
                 <Compass className="h-4 w-4 shrink-0 text-amber-400" />
                 <span className="truncate">
-                  Kéo chuột để ngắm đại sảnh · Nhấn vào 3 thiết bị trong lồng kính, Tivi 16:9 hoặc 2 cửa phòng
+                  Kéo chuột để ngắm đại sảnh · Nhấn tranh tường để đi lại xem, 3 thiết bị trong lồng kính, Tivi 16:9 hoặc 2 cửa phòng
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-2 shrink-0">
