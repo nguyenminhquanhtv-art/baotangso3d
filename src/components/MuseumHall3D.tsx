@@ -74,6 +74,13 @@ interface LobbyWalkAnimState {
   onArriveIndex: number | null;
 }
 
+const persistedLobbyTvState = {
+  url: '',
+  currentTime: 0,
+  pausedForSideRoom: false,
+  userStopped: false,
+};
+
 const _raycaster = new THREE.Raycaster();
 const _pointer = new THREE.Vector2();
 const _camGoal = new THREE.Vector3();
@@ -1229,6 +1236,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const envTargetRef = useRef<THREE.WebGLRenderTarget | null>(null);
   const loadedImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const tvVideoCacheRef = useRef<{ url: string; videoEl: HTMLVideoElement } | null>(null);
 
   const onRoomChangeRef = useRef(onRoomChange);
   const onSelectExhibitRef = useRef(onSelectExhibit);
@@ -1292,6 +1300,24 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const imageCache = loadedImageCacheRef.current;
     return () => {
       imageCache.clear();
+      if (tvVideoCacheRef.current) {
+        const cached = tvVideoCacheRef.current;
+        tvVideoCacheRef.current = null;
+        if (
+          persistedLobbyTvState.url === cached.url &&
+          Number.isFinite(cached.videoEl.currentTime)
+        ) {
+          persistedLobbyTvState.currentTime = cached.videoEl.currentTime;
+        }
+        try {
+          cached.videoEl.pause();
+          cached.videoEl.onerror = null;
+          cached.videoEl.removeAttribute('src');
+          cached.videoEl.load();
+        } catch {
+          // ignore
+        }
+      }
       if (envTargetRef.current) {
         try {
           envTargetRef.current.dispose();
@@ -2223,6 +2249,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let isTvPlaying = false;
     let tvToggleFn: () => void = () => {};
     let tvStopFn: (notifyParent?: boolean) => void = () => {};
+    let tvPauseForSideRoomFn: (notifyParent?: boolean) => void = () => {};
+    let lobbyResolvedTvUrlForCleanup = '';
     let cleanupTvAutoUnmute: () => void = () => {};
     let lobbyGlideGoal: { camPos: THREE.Vector3; targetPos: THREE.Vector3 } | null = null;
     const lobbyPaintingPoses: Array<{ camPos: THREE.Vector3; lookAt: THREE.Vector3 }> = [];
@@ -4208,6 +4236,26 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const resolvedLobbyTvUrl = hasLobbyTvVideo
         ? resolveDriveMediaUrl(settings.lobbyTvVideoUrl, 'video')
         : '';
+      lobbyResolvedTvUrlForCleanup = resolvedLobbyTvUrl;
+
+      if (persistedLobbyTvState.url !== resolvedLobbyTvUrl) {
+        if (tvVideoCacheRef.current) {
+          const stale = tvVideoCacheRef.current;
+          tvVideoCacheRef.current = null;
+          try {
+            stale.videoEl.pause();
+            stale.videoEl.onerror = null;
+            stale.videoEl.removeAttribute('src');
+            stale.videoEl.load();
+          } catch {
+            // ignore
+          }
+        }
+        persistedLobbyTvState.url = resolvedLobbyTvUrl;
+        persistedLobbyTvState.currentTime = 0;
+        persistedLobbyTvState.pausedForSideRoom = false;
+        persistedLobbyTvState.userStopped = false;
+      }
 
       const tvGroup = new THREE.Group();
       tvGroup.position.set(9.6, 0, -1.8);
@@ -4432,6 +4480,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             // ignore
           }
         }
+        persistedLobbyTvState.currentTime = 0;
+        persistedLobbyTvState.pausedForSideRoom = false;
+        persistedLobbyTvState.userStopped = true;
         tvScreenMat.map = tvIdleTex;
         tvScreenMat.needsUpdate = true;
         tvPowerLedMat.color.setHex(hasLobbyTvVideo ? 0x34d399 : 0xfbbf24);
@@ -4445,7 +4496,35 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         requestRender();
       };
 
-      const startTvPlayback = (glideCamera: boolean) => {
+      tvPauseForSideRoomFn = (notifyParent = true) => {
+        isTvAutoMutedPending = false;
+        cleanupTvAutoUnmute();
+        cleanupTvAutoUnmute = () => {};
+        if (tvVideoEl) {
+          try {
+            if (Number.isFinite(tvVideoEl.currentTime)) {
+              persistedLobbyTvState.currentTime = tvVideoEl.currentTime;
+            }
+            tvVideoEl.pause();
+          } catch {
+            // ignore
+          }
+        }
+        persistedLobbyTvState.url = resolvedLobbyTvUrl;
+        persistedLobbyTvState.pausedForSideRoom = true;
+        persistedLobbyTvState.userStopped = false;
+        isTvPlaying = false;
+        tvPowerLedMat.color.setHex(0xfbbf24);
+        tvTargetInfo.sublabel = hasLobbyTvVideo
+          ? 'Đã tạm dừng · Nhấn để phát tiếp'
+          : 'Chưa có file MP4 · Hãy tải lên trong Quản trị';
+        if (notifyParent) {
+          onLobbyTvPlaybackChangeRef.current?.(false);
+        }
+        requestRender();
+      };
+
+      const startTvPlayback = (glideCamera: boolean, resumeFromSaved = false) => {
         if (!resolvedLobbyTvUrl) {
           if (glideCamera) {
             setTvNotice(
@@ -4455,7 +4534,46 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           return;
         }
 
+        persistedLobbyTvState.url = resolvedLobbyTvUrl;
+        persistedLobbyTvState.userStopped = false;
+        persistedLobbyTvState.pausedForSideRoom = false;
+
         onLobbyTvPlaybackChangeRef.current?.(true);
+
+        const cachedTv = tvVideoCacheRef.current;
+        if (!tvVideoEl && cachedTv && cachedTv.url === resolvedLobbyTvUrl) {
+          tvVideoEl = cachedTv.videoEl;
+          tvVideoTex = new THREE.VideoTexture(tvVideoEl);
+          tvVideoTex.colorSpace = THREE.SRGBColorSpace;
+          tvVideoTex.minFilter = THREE.LinearFilter;
+          tvVideoTex.magFilter = THREE.LinearFilter;
+          tvVideoTex.generateMipmaps = false;
+        }
+
+        const seekToTimeSafely = (videoEl: HTMLVideoElement, targetTime: number) => {
+          const applySeek = () => {
+            try {
+              const clamped =
+                Number.isFinite(videoEl.duration) && videoEl.duration > 0
+                  ? Math.min(targetTime, Math.max(0, videoEl.duration - 0.15))
+                  : targetTime;
+              videoEl.currentTime = clamped;
+            } catch {
+              // ignore
+            }
+          };
+          if (videoEl.readyState >= 1) {
+            applySeek();
+          } else {
+            const onMeta = () => {
+              videoEl.removeEventListener('loadedmetadata', onMeta);
+              if (!disposed && tvVideoEl === videoEl) {
+                applySeek();
+              }
+            };
+            videoEl.addEventListener('loadedmetadata', onMeta);
+          }
+        };
 
         if (!tvVideoEl) {
           tvVideoEl = document.createElement('video');
@@ -4465,29 +4583,40 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           tvVideoEl.loop = true;
           tvVideoEl.muted = false;
           tvVideoEl.src = resolvedLobbyTvUrl;
-
-          tvVideoEl.addEventListener('error', () => {
-            if (disposed) return;
-            tvStopFn(true);
-            if (glideCamera) {
-              setTvNotice(
-                'Không thể phát video MP4 này. Hãy kiểm tra file MP4 chuẩn H.264/AAC và quyền chia sẻ công khai.'
-              );
-            }
-          });
+          tvVideoCacheRef.current = { url: resolvedLobbyTvUrl, videoEl: tvVideoEl };
 
           tvVideoTex = new THREE.VideoTexture(tvVideoEl);
           tvVideoTex.colorSpace = THREE.SRGBColorSpace;
           tvVideoTex.minFilter = THREE.LinearFilter;
           tvVideoTex.magFilter = THREE.LinearFilter;
           tvVideoTex.generateMipmaps = false;
-        } else {
+
+          if (resumeFromSaved && persistedLobbyTvState.currentTime > 0) {
+            seekToTimeSafely(tvVideoEl, persistedLobbyTvState.currentTime);
+          }
+        } else if (!resumeFromSaved) {
+          persistedLobbyTvState.currentTime = 0;
           try {
             tvVideoEl.currentTime = 0;
           } catch {
             // ignore
           }
+        } else if (
+          persistedLobbyTvState.currentTime > 0 &&
+          Math.abs(tvVideoEl.currentTime - persistedLobbyTvState.currentTime) > 0.4
+        ) {
+          seekToTimeSafely(tvVideoEl, persistedLobbyTvState.currentTime);
         }
+
+        tvVideoEl.onerror = () => {
+          if (disposed) return;
+          tvStopFn(true);
+          if (glideCamera) {
+            setTvNotice(
+              'Không thể phát video MP4 này. Hãy kiểm tra file MP4 chuẩn H.264/AAC và quyền chia sẻ công khai.'
+            );
+          }
+        };
 
         tvVideoEl.muted = false;
         isTvAutoMutedPending = false;
@@ -4569,12 +4698,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           tvStopFn(true);
           return;
         }
-        startTvPlayback(true);
+        startTvPlayback(true, false);
       };
 
-      // Auto-start the 16:9 Lobby TV once scene, controls, and render loop are initialized
-      if (resolvedLobbyTvUrl) {
-        autoStartLobbyTv = () => startTvPlayback(false);
+      // Auto-start or resume the 16:9 Lobby TV once scene, controls, and render loop are initialized
+      if (resolvedLobbyTvUrl && !persistedLobbyTvState.userStopped) {
+        const shouldResume = persistedLobbyTvState.pausedForSideRoom;
+        autoStartLobbyTv = () => startTvPlayback(false, shouldResume);
       }
 
       // Setup Grand Lobby Camera & Full-360° OrbitControls (allowing walking right up to any rotunda wall painting)
@@ -5364,7 +5494,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const startDoorTransition = (target: 'paintings' | 'exhibits') => {
       if (room !== 'lobby' || doorAnim) return;
       if (isTvPlaying) {
-        tvStopFn(true);
+        tvPauseForSideRoomFn(true);
       }
       onSideRoomEnterStartRef.current?.(target);
       lobbyGlideGoal = null;
@@ -5655,19 +5785,27 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         hallActionsRef.current = null;
       }
       cleanupTvAutoUnmute();
-      if (isTvPlaying) {
-        isTvPlaying = false;
-        onLobbyTvPlaybackChangeRef.current?.(false);
-      }
       if (tvVideoEl) {
-        try {
-          tvVideoEl.pause();
-          tvVideoEl.removeAttribute('src');
-          tvVideoEl.load();
-        } catch {
-          // ignore
+        tvVideoEl.onerror = null;
+        if (isTvPlaying) {
+          persistedLobbyTvState.url = lobbyResolvedTvUrlForCleanup;
+          persistedLobbyTvState.currentTime = Number.isFinite(tvVideoEl.currentTime)
+            ? tvVideoEl.currentTime
+            : persistedLobbyTvState.currentTime;
+          persistedLobbyTvState.pausedForSideRoom = true;
+          persistedLobbyTvState.userStopped = false;
+          try {
+            tvVideoEl.pause();
+          } catch {
+            // ignore
+          }
+          isTvPlaying = false;
+          onLobbyTvPlaybackChangeRef.current?.(false);
         }
         tvVideoEl = null;
+      } else if (isTvPlaying) {
+        isTvPlaying = false;
+        onLobbyTvPlaybackChangeRef.current?.(false);
       }
       if (tvVideoTex) {
         tvVideoTex.dispose();
