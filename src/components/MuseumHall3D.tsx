@@ -404,6 +404,26 @@ function createWarmGlowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/**
+ * Crisp warm-yellow spotlight floor pool texture matching the vitrine pin-spots
+ */
+function createCarpetSpotPoolTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(128, 128, 6, 128, 128, 124);
+  grad.addColorStop(0, 'rgba(255, 236, 174, 0.96)');
+  grad.addColorStop(0.38, 'rgba(255, 214, 126, 0.68)');
+  grad.addColorStop(0.68, 'rgba(255, 192, 92, 0.24)');
+  grad.addColorStop(1, 'rgba(255, 178, 70, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 const MUSEUM_SERIF_FONT = '"Cormorant Garamond", "Times New Roman", "Noto Serif", serif';
 const MUSEUM_SANS_FONT = '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
 
@@ -1011,6 +1031,63 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         blending: THREE.AdditiveBlending,
       })
     );
+
+    const carpetSpotPoolTex = registerDisposable(createCarpetSpotPoolTexture());
+    const carpetSpotPoolMat = registerDisposable(
+      new THREE.MeshBasicMaterial({
+        map: carpetSpotPoolTex,
+        transparent: true,
+        opacity: 0.5,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+
+    lobbyBeamShaderMat = registerDisposable(
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: new THREE.Color(0xffe4ad) },
+          uOpacity: { value: 0.12 },
+        },
+        vertexShader: `
+          varying float vHeightT;
+          varying vec3 vViewNorm;
+          varying vec3 vViewDir;
+          void main() {
+            vHeightT = clamp(position.y + 0.5, 0.0, 1.0);
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vViewNorm = normalize(normalMatrix * normal);
+            vViewDir = normalize(-mvPos.xyz);
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          varying float vHeightT;
+          varying vec3 vViewNorm;
+          varying vec3 vViewDir;
+          void main() {
+            float edgeFade = pow(abs(dot(normalize(vViewNorm), normalize(vViewDir))), 2.1);
+            float verticalFade = smoothstep(0.0, 0.78, vHeightT) * smoothstep(1.0, 0.86, vHeightT);
+            gl_FragColor = vec4(uColor, uOpacity * edgeFade * verticalFade);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      })
+    );
+    const beamShaderMat = lobbyBeamShaderMat;
+
+    const smallSpotCanGeo = registerDisposable(new THREE.CylinderGeometry(0.095, 0.072, 0.2, 16));
+    const smallSpotLensGeo = registerDisposable(new THREE.CircleGeometry(0.08, 16));
+    const smallSpotYokeGeo = registerDisposable(new THREE.BoxGeometry(0.18, 0.025, 0.025));
+    const smallSpotRodGeo = registerDisposable(new THREE.CylinderGeometry(0.016, 0.016, 1.05, 8));
+    const smallSpotCanopyGeo = registerDisposable(new THREE.CylinderGeometry(0.06, 0.072, 0.04, 12));
+    const smallSpotBeamGeo = registerDisposable(new THREE.CylinderGeometry(0.085, 0.92, 1, 24, 1, true));
+    const smallSpotPoolGeo = registerDisposable(new THREE.PlaneGeometry(2.1, 2.1));
 
     const textureLoader = new THREE.TextureLoader();
     textureLoader.setCrossOrigin('anonymous');
@@ -1674,12 +1751,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           wing.add(ch);
         }
 
-        // Warm interior gallery lighting so the inside of each room is clearly visible from the Lobby
-        const wingNearLight = new THREE.PointLight(0xffdfb0, 2.55, 24, 1.3);
+        // Balanced interior gallery lighting so the two yellow carpet spotlight zones pop with clear separation
+        const wingNearLight = new THREE.PointLight(0xffdfb0, 1.75, 24, 1.35);
         wingNearLight.position.set(0, 6.1, -5.8);
         wing.add(wingNearLight);
 
-        const wingDeepLight = new THREE.PointLight(0xffcf87, 1.85, 20, 1.35);
+        const wingDeepLight = new THREE.PointLight(0xffcf87, 1.65, 20, 1.35);
         wingDeepLight.position.set(0, 5.6, -14.2);
         wing.add(wingDeepLight);
 
@@ -2579,43 +2656,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const spotCanLensGeo = registerDisposable(new THREE.CircleGeometry(0.105, 16));
       const spotYokeGeo = registerDisposable(new THREE.BoxGeometry(0.24, 0.032, 0.032));
       const beamConeGeo = registerDisposable(new THREE.CylinderGeometry(0.12, 0.98, 1, 24, 1, true));
-      lobbyBeamShaderMat = registerDisposable(
-        new THREE.ShaderMaterial({
-          uniforms: {
-            uColor: { value: new THREE.Color(0xffe4ad) },
-            uOpacity: { value: 0.11 },
-          },
-          vertexShader: `
-            varying float vHeightT;
-            varying vec3 vViewNorm;
-            varying vec3 vViewDir;
-            void main() {
-              vHeightT = clamp(position.y + 0.5, 0.0, 1.0);
-              vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-              vViewNorm = normalize(normalMatrix * normal);
-              vViewDir = normalize(-mvPos.xyz);
-              gl_Position = projectionMatrix * mvPos;
-            }
-          `,
-          fragmentShader: `
-            uniform vec3 uColor;
-            uniform float uOpacity;
-            varying float vHeightT;
-            varying vec3 vViewNorm;
-            varying vec3 vViewDir;
-            void main() {
-              float edgeFade = pow(abs(dot(normalize(vViewNorm), normalize(vViewDir))), 2.1);
-              float verticalFade = smoothstep(0.0, 0.78, vHeightT) * smoothstep(1.0, 0.86, vHeightT);
-              gl_FragColor = vec4(uColor, uOpacity * edgeFade * verticalFade);
-            }
-          `,
-          transparent: true,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-          side: THREE.DoubleSide,
-        })
-      );
-      const beamShaderMat = lobbyBeamShaderMat;
 
       const addMuseumArtSpot = (opts: {
         from: THREE.Vector3;
@@ -2733,104 +2773,66 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         distance: 17,
       });
 
-      // Small Standing Museum Pathway Spotlights illuminating the walkways leading into both side rooms
-      const pathwaySpotBaseGeo = registerDisposable(new THREE.CylinderGeometry(0.105, 0.14, 0.045, 16));
-      const pathwaySpotCollarGeo = registerDisposable(new THREE.CylinderGeometry(0.068, 0.095, 0.032, 14));
-      const pathwaySpotStemGeo = registerDisposable(new THREE.CylinderGeometry(0.022, 0.026, 0.72, 12));
-      const pathwaySpotYokeGeo = registerDisposable(new THREE.BoxGeometry(0.145, 0.024, 0.024));
-      const pathwaySpotCanGeo = registerDisposable(new THREE.CylinderGeometry(0.064, 0.046, 0.165, 14));
-      const pathwaySpotBezelGeo = registerDisposable(new THREE.TorusGeometry(0.062, 0.009, 8, 16));
-      const pathwaySpotLensGeo = registerDisposable(new THREE.CircleGeometry(0.056, 14));
-      const pathwayBeamGeo = registerDisposable(new THREE.CylinderGeometry(0.055, 0.56, 1, 18, 1, true));
-      const pathwayPoolGeo = registerDisposable(new THREE.PlaneGeometry(1.55, 1.35));
-
-      for (const wingBay of sideWingGroups) {
+      // Two Spaced Small Yellow Spotlights per Side Room (matching the lobby vitrine spotlights) casting 2 separate warm pools on the red carpet
+      sideWingGroups.forEach((wingBay, bayIdx) => {
         wingBay.updateMatrixWorld(true);
+        const sideOffsetX = bayIdx === 0 ? 0.82 : -0.82;
 
-        for (const zStand of [2.1, 4.7]) {
-          for (const side of [-1, 1]) {
-            const standGroup = new THREE.Group();
-            standGroup.position.set(side * 2.45, 0, zStand);
+        for (const carpetZ of [-1.95, -6.35]) {
+          const spotLocalPos = new THREE.Vector3(sideOffsetX, 7.02, carpetZ + 0.55);
+          const carpetTargetLocal = new THREE.Vector3(0, 0.025, carpetZ);
 
-            const base = new THREE.Mesh(pathwaySpotBaseGeo, darkMarbleMat);
-            base.position.y = 0.0225;
-            base.castShadow = !isSoftwareGl;
-            base.receiveShadow = true;
-            standGroup.add(base);
+          const mountRod = new THREE.Mesh(smallSpotRodGeo, goldMat);
+          mountRod.position.set(spotLocalPos.x, 7.55, spotLocalPos.z);
+          wingBay.add(mountRod);
 
-            const collar = new THREE.Mesh(pathwaySpotCollarGeo, goldMat);
-            collar.position.y = 0.06;
-            collar.receiveShadow = true;
-            standGroup.add(collar);
+          const canopy = new THREE.Mesh(smallSpotCanopyGeo, goldMat);
+          canopy.position.set(spotLocalPos.x, 8.02, spotLocalPos.z);
+          wingBay.add(canopy);
 
-            const stem = new THREE.Mesh(pathwaySpotStemGeo, goldMat);
-            stem.position.y = 0.42;
-            stem.castShadow = !isSoftwareGl;
-            standGroup.add(stem);
+          const worldFrom = spotLocalPos.clone().applyMatrix4(wingBay.matrixWorld);
+          const worldTo = carpetTargetLocal.clone().applyMatrix4(wingBay.matrixWorld);
 
-            const headGroup = new THREE.Group();
-            headGroup.position.set(0, 0.82, 0);
+          const spot = new THREE.SpotLight(0xffe4ad, 3.25, 14, Math.PI / 11, 0.6, 1.4);
+          spot.position.copy(worldFrom);
+          spot.target.position.copy(worldTo);
+          scene.add(spot);
+          scene.add(spot.target);
+          lobbySpotEntries.push({ light: spot, weight: 3.25 });
 
-            const yoke = new THREE.Mesh(pathwaySpotYokeGeo, goldMat);
-            yoke.position.set(0, 0.072, 0);
-            headGroup.add(yoke);
+          const fixture = new THREE.Group();
+          fixture.position.copy(worldFrom);
+          fixture.lookAt(worldTo);
 
-            const can = new THREE.Mesh(pathwaySpotCanGeo, darkMarbleMat);
-            can.rotation.x = Math.PI / 2;
-            can.castShadow = !isSoftwareGl;
-            headGroup.add(can);
+          const yoke = new THREE.Mesh(smallSpotYokeGeo, goldMat);
+          yoke.position.set(0, 0.08, 0);
+          fixture.add(yoke);
 
-            const bezel = new THREE.Mesh(pathwaySpotBezelGeo, goldMat);
-            bezel.position.set(0, 0, 0.082);
-            headGroup.add(bezel);
+          const can = new THREE.Mesh(smallSpotCanGeo, darkMarbleMat);
+          can.rotation.x = Math.PI / 2;
+          fixture.add(can);
 
-            const lens = new THREE.Mesh(pathwaySpotLensGeo, sconceBulbMat);
-            lens.position.set(0, 0, 0.085);
-            headGroup.add(lens);
+          const lens = new THREE.Mesh(smallSpotLensGeo, sconceBulbMat);
+          lens.position.set(0, 0, 0.104);
+          fixture.add(lens);
+          scene.add(fixture);
 
-            standGroup.add(headGroup);
-            wingBay.add(standGroup);
+          const dist = worldFrom.distanceTo(worldTo);
+          const beamLen = Math.max(1.5, dist - 0.12);
+          const beam = new THREE.Mesh(smallSpotBeamGeo, beamShaderMat);
+          beam.scale.set(1, beamLen, 1);
+          const dir = worldTo.clone().sub(worldFrom).normalize();
+          beam.position.copy(worldFrom).addScaledVector(dir, beamLen * 0.5 + 0.1);
+          beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
+          beam.renderOrder = 3;
+          scene.add(beam);
 
-            const worldHeadPos = new THREE.Vector3(side * 2.45, 0.82, zStand).applyMatrix4(
-              wingBay.matrixWorld
-            );
-            const worldBeamEnd = new THREE.Vector3(
-              side * 0.52,
-              0.024,
-              zStand - 0.85
-            ).applyMatrix4(wingBay.matrixWorld);
-
-            headGroup.lookAt(worldBeamEnd);
-
-            const dist = worldHeadPos.distanceTo(worldBeamEnd);
-            const beamLen = Math.max(0.8, dist - 0.08);
-            const beam = new THREE.Mesh(pathwayBeamGeo, beamShaderMat);
-            beam.scale.set(1, beamLen, 1);
-            const dir = worldBeamEnd.clone().sub(worldHeadPos).normalize();
-            beam.position.copy(worldHeadPos).addScaledVector(dir, beamLen * 0.5 + 0.08);
-            beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
-            beam.renderOrder = 3;
-            scene.add(beam);
-
-            const pool = new THREE.Mesh(pathwayPoolGeo, warmGlowMat);
-            pool.rotation.x = -Math.PI / 2;
-            pool.position.set(worldBeamEnd.x, 0.023, worldBeamEnd.z);
-            scene.add(pool);
-          }
-
-          // Real warm spotlight wash onto each section of the side-room walkway
-          const walkLight = new THREE.SpotLight(0xffe4ad, 2.0, 12, Math.PI / 4.2, 0.82, 1.55);
-          walkLight.position
-            .set(0, 3.85, zStand + 0.2)
-            .applyMatrix4(wingBay.matrixWorld);
-          walkLight.target.position
-            .set(0, 0.02, zStand - 1.6)
-            .applyMatrix4(wingBay.matrixWorld);
-          scene.add(walkLight);
-          scene.add(walkLight.target);
-          lobbySpotEntries.push({ light: walkLight, weight: 2.0 });
+          const pool = new THREE.Mesh(smallSpotPoolGeo, carpetSpotPoolMat);
+          pool.rotation.x = -Math.PI / 2;
+          pool.position.set(worldTo.x, 0.027, worldTo.z);
+          scene.add(pool);
         }
-      }
+      });
 
       applyHallLighting(settings);
 
@@ -3309,6 +3311,55 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         ch.position.set(0, 6.8, bayCenterZ);
         scene.add(ch);
       }
+
+      // Matching spaced yellow spotlights down the corridor red carpet (two clearly separated warm pools every ~5.6m)
+      for (let zPool = -1.6, idx = 0; zPool > endZ + 3.2; zPool -= 5.8, idx++) {
+        const spotFrom = new THREE.Vector3(idx % 2 === 0 ? -0.95 : 0.95, 6.75, zPool + 0.5);
+        const spotTo = new THREE.Vector3(0, 0.025, zPool);
+
+        const cSpot = new THREE.SpotLight(0xffe4ad, 2.8, 13, Math.PI / 11, 0.6, 1.4);
+        cSpot.position.copy(spotFrom);
+        cSpot.target.position.copy(spotTo);
+        scene.add(cSpot);
+        scene.add(cSpot.target);
+        lobbySpotEntries.push({ light: cSpot, weight: 2.8 });
+
+        const cFixture = new THREE.Group();
+        cFixture.position.copy(spotFrom);
+        cFixture.lookAt(spotTo);
+        const cYoke = new THREE.Mesh(smallSpotYokeGeo, goldMat);
+        cYoke.position.set(0, 0.08, 0);
+        cFixture.add(cYoke);
+        const cCan = new THREE.Mesh(smallSpotCanGeo, darkMarbleMat);
+        cCan.rotation.x = Math.PI / 2;
+        cFixture.add(cCan);
+        const cLens = new THREE.Mesh(smallSpotLensGeo, sconceBulbMat);
+        cLens.position.set(0, 0, 0.104);
+        cFixture.add(cLens);
+        scene.add(cFixture);
+
+        const rodLen = 6.6 + Math.sqrt(Math.max(0.1, (halfWidth + 0.25) ** 2 - spotFrom.x ** 2)) - spotFrom.y;
+        const cRod = new THREE.Mesh(smallSpotRodGeo, goldMat);
+        cRod.scale.y = rodLen / 1.05;
+        cRod.position.set(spotFrom.x, spotFrom.y + rodLen / 2, spotFrom.z);
+        scene.add(cRod);
+
+        const dist = spotFrom.distanceTo(spotTo);
+        const beamLen = Math.max(1.5, dist - 0.12);
+        const beam = new THREE.Mesh(smallSpotBeamGeo, beamShaderMat);
+        beam.scale.set(1, beamLen, 1);
+        const dir = spotTo.clone().sub(spotFrom).normalize();
+        beam.position.copy(spotFrom).addScaledVector(dir, beamLen * 0.5 + 0.1);
+        beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir);
+        beam.renderOrder = 3;
+        scene.add(beam);
+
+        const pool = new THREE.Mesh(smallSpotPoolGeo, carpetSpotPoolMat);
+        pool.rotation.x = -Math.PI / 2;
+        pool.position.set(spotTo.x, 0.026, spotTo.z);
+        scene.add(pool);
+      }
+      applyHallLighting(settings);
 
       // Grand Far-End Focal Arch Wall with Sculpted Gold Crest
       const farWall = new THREE.Mesh(
