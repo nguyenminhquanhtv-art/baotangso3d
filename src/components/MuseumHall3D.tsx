@@ -1326,6 +1326,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     if (!mount) return;
 
     let disposed = false;
+    let frameId = 0;
+    let renderBusy = false;
+    let renderDirty = false;
+    let lastTickTime = performance.now();
+    let autoStartLobbyTv: (() => void) | null = null;
     const isSoftwareGl = detectSoftwareWebGL();
     const disposables: Array<{ dispose: () => void }> = [];
     const canvasRedrawTasks: Array<() => void> = [];
@@ -4567,9 +4572,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         startTvPlayback(true);
       };
 
-      // Auto-start the 16:9 Lobby TV when entering the Lobby (background music stays off until entering a side room)
+      // Auto-start the 16:9 Lobby TV once scene, controls, and render loop are initialized
       if (resolvedLobbyTvUrl) {
-        startTvPlayback(false);
+        autoStartLobbyTv = () => startTvPlayback(false);
       }
 
       // Setup Grand Lobby Camera & Full-360° OrbitControls (allowing walking right up to any rotunda wall painting)
@@ -5071,10 +5076,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     }
 
     // ============ RENDER LOOP & INTERACTION ============
-    let frameId = 0;
-    let renderBusy = false;
-    let renderDirty = false;
-    let lastTickTime = performance.now();
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -5619,6 +5620,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('resize', onResize);
+
+    if (autoStartLobbyTv) {
+      autoStartLobbyTv();
+      autoStartLobbyTv = null;
+    }
 
     // Render the first frame synchronously so room switches paint over the persistent canvas with zero blank frame
     renderer.render(scene, camera);
