@@ -413,10 +413,10 @@ function createCarpetSpotPoolTexture(): THREE.CanvasTexture {
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createRadialGradient(128, 128, 6, 128, 128, 124);
-  grad.addColorStop(0, 'rgba(255, 236, 174, 0.96)');
-  grad.addColorStop(0.38, 'rgba(255, 214, 126, 0.68)');
-  grad.addColorStop(0.68, 'rgba(255, 192, 92, 0.24)');
-  grad.addColorStop(1, 'rgba(255, 178, 70, 0)');
+  grad.addColorStop(0, 'rgba(255, 248, 214, 0.72)');
+  grad.addColorStop(0.45, 'rgba(255, 241, 192, 0.42)');
+  grad.addColorStop(0.76, 'rgba(255, 232, 170, 0.14)');
+  grad.addColorStop(1, 'rgba(255, 226, 156, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
   const tex = new THREE.CanvasTexture(canvas);
@@ -853,9 +853,24 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     accentPoint.position.set(0, 7.2, 0.5);
     scene.add(accentPoint);
 
-    const lobbySpotEntries: Array<{ light: THREE.SpotLight; weight: number }> = [];
+    const lobbySpotEntries: Array<{
+      light: THREE.SpotLight;
+      weight: number;
+      tintHex?: number;
+    }> = [];
+    const vitrineTurntables: Array<{
+      holder: THREE.Group;
+      baseYaw: number;
+      cycleDuration: number;
+      phaseOffset: number;
+      activeRatio: number;
+      maxAngularSpeed: number;
+      accumulatedAngle: number;
+    }> = [];
+    let vitrineElapsed = 0;
     let lobbyVitrineInnerPoint: THREE.PointLight | null = null;
     let lobbyBeamShaderMat: THREE.ShaderMaterial | null = null;
+    let carpetBeamShaderMat: THREE.ShaderMaterial | null = null;
 
     const applyHallLighting = (s: MuseumSettings) => {
       const exp = clampLightingNumber(s.lightingExposure, 0.45, 1.35, 0.78);
@@ -904,7 +919,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const spotScale = THREE.MathUtils.clamp(0.75 + keyVal * 0.85, 0.55, 2.4);
       for (const entry of lobbySpotEntries) {
         entry.light.intensity = entry.weight * spotScale;
-        entry.light.color.setHex(palette.spotColor);
+        entry.light.color.setHex(entry.tintHex ?? palette.spotColor);
       }
       if (lobbyVitrineInnerPoint) {
         lobbyVitrineInnerPoint.intensity = THREE.MathUtils.clamp(1.35 * spotScale, 0.85, 3.2);
@@ -916,6 +931,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           0.09 + keyVal * 0.04,
           0.05,
           0.16
+        );
+      }
+      if (carpetBeamShaderMat) {
+        carpetBeamShaderMat.uniforms.uOpacity.value = THREE.MathUtils.clamp(
+          0.038 + keyVal * 0.02,
+          0.028,
+          0.075
         );
       }
     };
@@ -1037,7 +1059,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       new THREE.MeshBasicMaterial({
         map: carpetSpotPoolTex,
         transparent: true,
-        opacity: 0.5,
+        opacity: 0.28,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
       })
@@ -1081,13 +1103,51 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     );
     const beamShaderMat = lobbyBeamShaderMat;
 
+    carpetBeamShaderMat = registerDisposable(
+      new THREE.ShaderMaterial({
+        uniforms: {
+          uColor: { value: new THREE.Color(0xfff1c4) },
+          uOpacity: { value: 0.055 },
+        },
+        vertexShader: `
+          varying float vHeightT;
+          varying vec3 vViewNorm;
+          varying vec3 vViewDir;
+          void main() {
+            vHeightT = clamp(position.y + 0.5, 0.0, 1.0);
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vViewNorm = normalize(normalMatrix * normal);
+            vViewDir = normalize(-mvPos.xyz);
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform vec3 uColor;
+          uniform float uOpacity;
+          varying float vHeightT;
+          varying vec3 vViewNorm;
+          varying vec3 vViewDir;
+          void main() {
+            float edgeFade = pow(abs(dot(normalize(vViewNorm), normalize(vViewDir))), 2.2);
+            float verticalFade = smoothstep(0.0, 0.78, vHeightT) * smoothstep(1.0, 0.86, vHeightT);
+            gl_FragColor = vec4(uColor, uOpacity * edgeFade * verticalFade);
+          }
+        `,
+        transparent: true,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        side: THREE.DoubleSide,
+      })
+    );
+    const softCarpetBeamMat = carpetBeamShaderMat;
+
     const smallSpotCanGeo = registerDisposable(new THREE.CylinderGeometry(0.095, 0.072, 0.2, 16));
     const smallSpotLensGeo = registerDisposable(new THREE.CircleGeometry(0.08, 16));
     const smallSpotYokeGeo = registerDisposable(new THREE.BoxGeometry(0.18, 0.025, 0.025));
     const smallSpotRodGeo = registerDisposable(new THREE.CylinderGeometry(0.016, 0.016, 1.05, 8));
     const smallSpotCanopyGeo = registerDisposable(new THREE.CylinderGeometry(0.06, 0.072, 0.04, 12));
-    const smallSpotBeamGeo = registerDisposable(new THREE.CylinderGeometry(0.085, 0.92, 1, 24, 1, true));
-    const smallSpotPoolGeo = registerDisposable(new THREE.PlaneGeometry(2.1, 2.1));
+    const smallSpotBeamGeo = registerDisposable(new THREE.CylinderGeometry(0.085, 1.32, 1, 24, 1, true));
+    const smallSpotPoolGeo = registerDisposable(new THREE.PlaneGeometry(2.8, 2.8));
 
     const textureLoader = new THREE.TextureLoader();
     textureLoader.setCrossOrigin('anonymous');
@@ -2545,6 +2605,16 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           modelHolder.rotation.y = slotYaw[slotIdx];
           vitrineGroup.add(modelHolder);
 
+          vitrineTurntables.push({
+            holder: modelHolder,
+            baseYaw: slotYaw[slotIdx],
+            cycleDuration: 9.6,
+            phaseOffset: slotIdx * 3.2,
+            activeRatio: 0.52,
+            maxAngularSpeed: 0.36,
+            accumulatedAngle: 0,
+          });
+
           mountLobbyGlbExhibit(slotExhibit, modelHolder, 1.32);
 
           const miniPlaqueTex = registerDisposable(
@@ -2773,12 +2843,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         distance: 17,
       });
 
-      // Two Spaced Small Yellow Spotlights per Side Room (matching the lobby vitrine spotlights) casting 2 separate warm pools on the red carpet
+      // Two Spaced Small Pale-Yellow Spotlights per Side Room casting wider, softer warm pools onto the red carpet
       sideWingGroups.forEach((wingBay, bayIdx) => {
         wingBay.updateMatrixWorld(true);
         const sideOffsetX = bayIdx === 0 ? 0.82 : -0.82;
 
-        for (const carpetZ of [-1.95, -6.35]) {
+        for (const carpetZ of [-1.7, -6.55]) {
           const spotLocalPos = new THREE.Vector3(sideOffsetX, 7.02, carpetZ + 0.55);
           const carpetTargetLocal = new THREE.Vector3(0, 0.025, carpetZ);
 
@@ -2793,12 +2863,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           const worldFrom = spotLocalPos.clone().applyMatrix4(wingBay.matrixWorld);
           const worldTo = carpetTargetLocal.clone().applyMatrix4(wingBay.matrixWorld);
 
-          const spot = new THREE.SpotLight(0xffe4ad, 3.25, 14, Math.PI / 11, 0.6, 1.4);
+          const spot = new THREE.SpotLight(0xfff1c4, 1.45, 14, Math.PI / 7.2, 0.78, 1.45);
           spot.position.copy(worldFrom);
           spot.target.position.copy(worldTo);
           scene.add(spot);
           scene.add(spot.target);
-          lobbySpotEntries.push({ light: spot, weight: 3.25 });
+          lobbySpotEntries.push({ light: spot, weight: 1.45, tintHex: 0xfff1c4 });
 
           const fixture = new THREE.Group();
           fixture.position.copy(worldFrom);
@@ -2819,7 +2889,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
           const dist = worldFrom.distanceTo(worldTo);
           const beamLen = Math.max(1.5, dist - 0.12);
-          const beam = new THREE.Mesh(smallSpotBeamGeo, beamShaderMat);
+          const beam = new THREE.Mesh(smallSpotBeamGeo, softCarpetBeamMat);
           beam.scale.set(1, beamLen, 1);
           const dir = worldTo.clone().sub(worldFrom).normalize();
           beam.position.copy(worldFrom).addScaledVector(dir, beamLen * 0.5 + 0.1);
@@ -3312,17 +3382,17 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         scene.add(ch);
       }
 
-      // Matching spaced yellow spotlights down the corridor red carpet (two clearly separated warm pools every ~5.6m)
-      for (let zPool = -1.6, idx = 0; zPool > endZ + 3.2; zPool -= 5.8, idx++) {
+      // Matching spaced pale-yellow spotlights down the corridor red carpet (wider, softer warm pools spaced apart)
+      for (let zPool = -1.6, idx = 0; zPool > endZ + 3.2; zPool -= 6.0, idx++) {
         const spotFrom = new THREE.Vector3(idx % 2 === 0 ? -0.95 : 0.95, 6.75, zPool + 0.5);
         const spotTo = new THREE.Vector3(0, 0.025, zPool);
 
-        const cSpot = new THREE.SpotLight(0xffe4ad, 2.8, 13, Math.PI / 11, 0.6, 1.4);
+        const cSpot = new THREE.SpotLight(0xfff1c4, 1.35, 13, Math.PI / 7.2, 0.78, 1.45);
         cSpot.position.copy(spotFrom);
         cSpot.target.position.copy(spotTo);
         scene.add(cSpot);
         scene.add(cSpot.target);
-        lobbySpotEntries.push({ light: cSpot, weight: 2.8 });
+        lobbySpotEntries.push({ light: cSpot, weight: 1.35, tintHex: 0xfff1c4 });
 
         const cFixture = new THREE.Group();
         cFixture.position.copy(spotFrom);
@@ -3346,7 +3416,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         const dist = spotFrom.distanceTo(spotTo);
         const beamLen = Math.max(1.5, dist - 0.12);
-        const beam = new THREE.Mesh(smallSpotBeamGeo, beamShaderMat);
+        const beam = new THREE.Mesh(smallSpotBeamGeo, softCarpetBeamMat);
         beam.scale.set(1, beamLen, 1);
         const dir = spotTo.clone().sub(spotFrom).normalize();
         beam.position.copy(spotFrom).addScaledVector(dir, beamLen * 0.5 + 0.1);
@@ -3681,6 +3751,22 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         lastTickTime = now;
 
         let needsMoreFrames = isTvPlaying;
+
+        if (room === 'lobby' && vitrineTurntables.length > 0) {
+          const turnDt = Math.min(0.15, rawDt);
+          vitrineElapsed += turnDt;
+          for (const entry of vitrineTurntables) {
+            const localPhase =
+              ((vitrineElapsed + entry.phaseOffset) % entry.cycleDuration) / entry.cycleDuration;
+            if (localPhase < entry.activeRatio) {
+              const uTurn = localPhase / entry.activeRatio;
+              const speedCurve = Math.sin(Math.PI * uTurn);
+              entry.accumulatedAngle += entry.maxAngularSpeed * speedCurve * turnDt;
+              entry.holder.rotation.y = entry.baseYaw + entry.accumulatedAngle;
+            }
+          }
+          needsMoreFrames = true;
+        }
 
         if (isTvPlaying && tvVideoTex && tvVideoEl && tvVideoEl.readyState >= 2) {
           tvVideoTex.needsUpdate = true;
