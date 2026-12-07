@@ -11,12 +11,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Compass,
-  Frame,
-  Play,
   RotateCw,
-  Square,
-  Tv,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -1222,7 +1217,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   } | null>(null);
   const [focusedLobbyPaintingIdx, setFocusedLobbyPaintingIdx] = useState<number | null>(null);
   const [webglLost, setWebglLost] = useState(false);
-  const [tvPlaying, setTvPlaying] = useState(false);
   const [tvNotice, setTvNotice] = useState<string | null>(null);
 
   const settingsRef = useRef(settings);
@@ -1286,7 +1280,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   useEffect(() => {
     setActivePaintingModal(null);
     setFocusedLobbyPaintingIdx(null);
-    setTvPlaying(false);
     setTvNotice(null);
   }, [room]);
 
@@ -4448,7 +4441,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         tvScreenMat.needsUpdate = true;
         tvPowerLedMat.color.setHex(hasLobbyTvVideo ? 0x34d399 : 0xfbbf24);
         isTvPlaying = false;
-        setTvPlaying(false);
         tvTargetInfo.sublabel = hasLobbyTvVideo
           ? 'Nhấn để phát video MP4 (nhạc nền sẽ tự tạm dừng)'
           : 'Chưa có file MP4 · Hãy tải lên trong Quản trị';
@@ -4511,7 +4503,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         tvScreenMat.needsUpdate = true;
         tvPowerLedMat.color.setHex(0xf87171);
         isTvPlaying = true;
-        setTvPlaying(true);
         tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng và phát lại nhạc nền';
         lobbyGlideGoal = {
           camPos: tvViewCamPos.clone(),
@@ -5863,7 +5854,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         focusedLobbyPaintingIdx !== null &&
         activePaintingModal === null &&
         lobbyHistoryList[focusedLobbyPaintingIdx] && (
-          <div className="pointer-events-none fixed bottom-24 left-1/2 z-20 w-full max-w-2xl -translate-x-1/2 px-3 sm:bottom-20">
+          <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 w-full max-w-2xl -translate-x-1/2 px-3 sm:bottom-5">
             <div className="pointer-events-auto rounded-2xl border border-amber-500/40 bg-[#14100d]/95 p-3.5 shadow-2xl sm:p-4">
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0 flex-1">
@@ -5956,143 +5947,92 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         </div>
       )}
 
-      <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 w-full max-w-4xl -translate-x-1/2 px-3">
-        <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-[#14100d]/92 px-4 py-2.5 shadow-2xl">
-          {room === 'lobby' ? (
-            <>
-              <div className="flex items-center gap-2 text-xs text-stone-300">
-                <Compass className="h-4 w-4 shrink-0 text-amber-400" />
-                <span className="truncate">
-                  Kéo chuột để ngắm đại sảnh · Nhấn tranh tường để đi lại xem, 3 thiết bị trong lồng kính, Tivi 16:9 hoặc 2 cửa phòng
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  data-tv-toggle="true"
-                  onClick={() => corridorControlRef.current?.toggleLobbyTv()}
-                  className={`flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors ${
-                    tvPlaying
-                      ? 'border-red-400/50 bg-red-950/70 text-red-100 hover:bg-red-900/70'
-                      : 'border-amber-500/40 bg-stone-900 text-amber-100 hover:bg-stone-800'
-                  }`}
-                >
-                  {tvPlaying ? (
-                    <>
-                      <Square className="h-3 w-3 fill-current text-red-300" />
-                      <span>Dừng Tivi Đại sảnh</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="h-3.5 w-3.5 text-amber-400" />
-                      <span>Phát Tivi Đại sảnh</span>
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => corridorControlRef.current?.triggerDoor('paintings')}
-                  className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-stone-900 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-stone-800 whitespace-nowrap"
-                >
-                  <Frame className="h-3.5 w-3.5 text-amber-400" />
-                  <span>{settings.leftHallTitle}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => corridorControlRef.current?.triggerDoor('exhibits')}
-                  className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-stone-950 whitespace-nowrap"
-                >
-                  <Tv className="h-3.5 w-3.5" />
-                  <span>{settings.rightHallTitle}</span>
-                </button>
-              </div>
-            </>
-          ) : (
-            <>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onRoomChange('lobby', 1.8)}
-                  className="flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-stone-900 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-stone-800 whitespace-nowrap"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Quay lại Đại sảnh</span>
-                </button>
-                <span className="hidden md:inline text-xs text-stone-400">
-                  {room === 'paintings'
-                    ? 'Lăn chuột / vuốt để đi trên thảm đỏ · Bấm vào tranh để xem chi tiết'
-                    : 'Lăn chuột / vuốt để đi trên thảm đỏ · Bấm vào khung hiện vật để xem thiết bị 3D xoay 360°'}
-                </span>
-              </div>
+      {room !== 'lobby' && (
+        <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 w-full max-w-4xl -translate-x-1/2 px-3">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-[#14100d]/92 px-4 py-2.5 shadow-2xl">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => onRoomChange('lobby', 1.8)}
+                className="flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-stone-900 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-stone-800 whitespace-nowrap"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Quay lại Đại sảnh</span>
+              </button>
+              <span className="hidden md:inline text-xs text-stone-400">
+                {room === 'paintings'
+                  ? 'Lăn chuột / vuốt để đi trên thảm đỏ · Bấm vào tranh để xem chi tiết'
+                  : 'Lăn chuột / vuốt để đi trên thảm đỏ · Bấm vào khung hiện vật để xem thiết bị 3D xoay 360°'}
+              </span>
+            </div>
 
-              <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => corridorControlRef.current?.lookStep(-0.45)}
+                aria-label="Quay trái"
+                className="rounded-lg border border-stone-700 bg-stone-900 p-2 text-amber-100 hover:bg-stone-800"
+              >
+                <ChevronLeft className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => corridorControlRef.current?.moveStep(-2.2)}
+                aria-label="Đi tới"
+                className="museum-gold-sheen flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-stone-950"
+              >
+                <ChevronUp className="h-3.5 w-3.5" />
+                <span>Đi tới</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => corridorControlRef.current?.moveStep(2.2)}
+                aria-label="Lùi lại"
+                className="flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-800"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+                <span>Lùi</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => corridorControlRef.current?.lookStep(0.45)}
+                aria-label="Quay phải"
+                className="rounded-lg border border-stone-700 bg-stone-900 p-2 text-amber-100 hover:bg-stone-800"
+              >
+                <ChevronRight className="h-3.5 w-3.5" />
+              </button>
+              {room === 'exhibits' && exhibits.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => corridorControlRef.current?.lookStep(-0.45)}
-                  aria-label="Quay trái"
-                  className="rounded-lg border border-stone-700 bg-stone-900 p-2 text-amber-100 hover:bg-stone-800"
+                  onClick={() =>
+                    onSelectExhibit(
+                      exhibits[0],
+                      corridorControlRef.current?.getCurrentZ() ?? 1.8
+                    )
+                  }
+                  className="hidden sm:flex items-center gap-1 rounded-lg border border-amber-500/40 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-amber-200 hover:bg-stone-800 whitespace-nowrap"
                 >
-                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <RotateCw className="h-3.5 w-3.5" />
+                  <span>Xem 360° nhanh</span>
                 </button>
-                <button
-                  type="button"
-                  onClick={() => corridorControlRef.current?.moveStep(-2.2)}
-                  aria-label="Đi tới"
-                  className="museum-gold-sheen flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-stone-950"
-                >
-                  <ChevronUp className="h-3.5 w-3.5" />
-                  <span>Đi tới</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => corridorControlRef.current?.moveStep(2.2)}
-                  aria-label="Lùi lại"
-                  className="flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-800"
-                >
-                  <ChevronDown className="h-3.5 w-3.5" />
-                  <span>Lùi</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => corridorControlRef.current?.lookStep(0.45)}
-                  aria-label="Quay phải"
-                  className="rounded-lg border border-stone-700 bg-stone-900 p-2 text-amber-100 hover:bg-stone-800"
-                >
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-                {room === 'exhibits' && exhibits.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onSelectExhibit(
-                        exhibits[0],
-                        corridorControlRef.current?.getCurrentZ() ?? 1.8
-                      )
-                    }
-                    className="hidden sm:flex items-center gap-1 rounded-lg border border-amber-500/40 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-amber-200 hover:bg-stone-800 whitespace-nowrap"
-                  >
-                    <RotateCw className="h-3.5 w-3.5" />
-                    <span>Xem 360° nhanh</span>
-                  </button>
-                )}
-              </div>
-            </>
+              )}
+            </div>
+          </div>
+          {settings.footerText && (
+            <p
+              className="mt-1.5 hidden text-center text-[11px] text-stone-400/80 sm:block"
+              style={{
+                fontSize: settings.textStyles?.footerText?.fontSize
+                  ? `${Math.max(10, Math.min(24, settings.textStyles.footerText.fontSize))}px`
+                  : undefined,
+                color: settings.textStyles?.footerText?.color || undefined,
+              }}
+            >
+              {settings.footerText}
+            </p>
           )}
         </div>
-        {settings.footerText && (
-          <p
-            className="mt-1.5 hidden text-center text-[11px] text-stone-400/80 sm:block"
-            style={{
-              fontSize: settings.textStyles?.footerText?.fontSize
-                ? `${Math.max(10, Math.min(24, settings.textStyles.footerText.fontSize))}px`
-                : undefined,
-              color: settings.textStyles?.footerText?.color || undefined,
-            }}
-          >
-            {settings.footerText}
-          </p>
-        )}
-      </div>
+      )}
     </div>
   );
 };
