@@ -108,128 +108,118 @@ function wrapCanvasText(
 }
 
 /**
- * Calacatta Gold & Nero Marquina inlaid luxury museum marble floor
+ * Seamless wall-to-wall royal crimson damask velvet carpet canvas
  */
-function createLuxuryMarbleFloorTexture(): THREE.CanvasTexture {
+function createFullCrimsonCarpetCanvas(): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#251d17';
+  ctx.fillStyle = '#751313';
   ctx.fillRect(0, 0, 512, 512);
 
-  // Warm cream-beige & deep espresso marble diamond tiles
-  for (let gx = 0; gx < 2; gx++) {
-    for (let gy = 0; gy < 2; gy++) {
-      const light = (gx + gy) % 2 === 0;
-      const grad = ctx.createLinearGradient(gx * 256, gy * 256, (gx + 1) * 256, (gy + 1) * 256);
-      if (light) {
-        grad.addColorStop(0, '#cfc2ae');
-        grad.addColorStop(0.5, '#dfd4c1');
-        grad.addColorStop(1, '#bfb09a');
-      } else {
-        grad.addColorStop(0, '#2a211b');
-        grad.addColorStop(0.5, '#372b23');
-        grad.addColorStop(1, '#211914');
-      }
-      ctx.fillStyle = grad;
-      ctx.fillRect(gx * 256 + 3, gy * 256 + 3, 250, 250);
-    }
+  // Subtle velvet woven cross-grain
+  for (let y = 0; y < 512; y += 4) {
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(165, 36, 36, 0.14)' : 'rgba(54, 6, 6, 0.16)';
+    ctx.fillRect(0, y, 512, 2);
+  }
+  for (let x = 0; x < 512; x += 4) {
+    ctx.fillStyle = x % 8 === 0 ? 'rgba(150, 28, 28, 0.08)' : 'rgba(48, 5, 5, 0.09)';
+    ctx.fillRect(x, 0, 2, 512);
   }
 
-  // Organic marble veining across tiles
-  for (let i = 0; i < 28; i++) {
-    ctx.strokeStyle = i % 2 === 0 ? 'rgba(205, 165, 92, 0.22)' : 'rgba(60, 42, 28, 0.22)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    const y0 = (i * 37) % 512;
-    ctx.moveTo(0, y0);
-    ctx.bezierCurveTo(
-      170,
-      y0 + Math.sin(i) * 42,
-      340,
-      y0 + Math.cos(i) * 42,
-      512,
-      y0 + Math.sin(i * 1.7) * 28
-    );
-    ctx.stroke();
-  }
-
-  // Brass inlay borders
-  ctx.strokeStyle = 'rgba(218, 175, 92, 0.55)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(2, 2, 508, 508);
-  ctx.beginPath();
-  ctx.moveTo(256, 0);
-  ctx.lineTo(256, 512);
-  ctx.moveTo(0, 256);
-  ctx.lineTo(512, 256);
-  ctx.stroke();
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(7, 7);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-/**
- * Rich royal crimson damask wall & carpet texture
- */
-function createRedCarpetTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-
-  const grad = ctx.createLinearGradient(0, 0, 512, 0);
-  grad.addColorStop(0, '#4f0c0c');
-  grad.addColorStop(0.1, '#9d1e1e');
-  grad.addColorStop(0.5, '#821515');
-  grad.addColorStop(0.9, '#9d1e1e');
-  grad.addColorStop(1, '#4f0c0c');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 512);
-
-  // Damask floral diamond motifs
-  ctx.strokeStyle = 'rgba(225, 178, 92, 0.14)';
-  ctx.lineWidth = 1.5;
+  // Seamless repeating royal damask diamond & gold-thread lattice motifs
   for (let y = 0; y < 512; y += 64) {
-    for (let x = 64; x < 448; x += 64) {
+    for (let x = 0; x < 512; x += 64) {
       const cx = x + ((y / 64) % 2) * 32;
       const cy = y + 32;
+
+      ctx.strokeStyle = 'rgba(66, 8, 8, 0.36)';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(cx, cy - 16);
-      ctx.lineTo(cx + 14, cy);
-      ctx.lineTo(cx, cy + 16);
-      ctx.lineTo(cx - 14, cy);
+      ctx.moveTo(cx, cy - 20);
+      ctx.lineTo(cx + 18, cy);
+      ctx.lineTo(cx, cy + 20);
+      ctx.lineTo(cx - 18, cy);
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.strokeStyle = 'rgba(225, 178, 92, 0.11)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 12);
+      ctx.lineTo(cx + 11, cy);
+      ctx.lineTo(cx, cy + 12);
+      ctx.lineTo(cx - 11, cy);
       ctx.closePath();
       ctx.stroke();
     }
   }
 
-  // Twin gilded runner borders
-  ctx.fillStyle = '#d9ac52';
-  ctx.fillRect(14, 0, 12, 512);
-  ctx.fillRect(486, 0, 12, 512);
-  ctx.fillStyle = '#f8df9b';
-  ctx.fillRect(32, 0, 5, 512);
-  ctx.fillRect(475, 0, 5, 512);
+  return canvas;
+}
 
-  ctx.fillStyle = '#5e0f0f';
-  for (let y = 0; y < 512; y += 24) {
-    ctx.fillRect(17, y + 7, 6, 10);
-    ctx.fillRect(489, y + 7, 6, 10);
+/**
+ * Ornate gilded-gold & deep-crimson perimeter carpet border strip (u: wall -> interior, v: repeating fret)
+ */
+function createGoldCarpetBorderCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  // Rich crimson base transitioning smoothly into the main carpet at u=1
+  ctx.fillStyle = '#751313';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Outer deep burgundy seam against the wall molding
+  ctx.fillStyle = '#420808';
+  ctx.fillRect(0, 0, 24, 256);
+
+  // Primary satin-gold border band
+  const outerGold = ctx.createLinearGradient(24, 0, 60, 0);
+  outerGold.addColorStop(0, '#b5802b');
+  outerGold.addColorStop(0.45, '#f6db92');
+  outerGold.addColorStop(1, '#cf993e');
+  ctx.fillStyle = outerGold;
+  ctx.fillRect(24, 0, 36, 256);
+
+  // Dark crimson decorative frieze band with repeating gold museum fret motifs
+  ctx.fillStyle = '#530c0c';
+  ctx.fillRect(60, 0, 92, 256);
+
+  ctx.strokeStyle = '#e5b95d';
+  ctx.lineWidth = 5;
+  for (let y = 0; y < 256; y += 32) {
+    ctx.strokeRect(72, y + 6, 68, 20);
+    ctx.fillStyle = '#f3d485';
+    ctx.fillRect(94, y + 12, 24, 8);
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(1, 6);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+  // Secondary gilded weave band
+  const innerGold = ctx.createLinearGradient(152, 0, 182, 0);
+  innerGold.addColorStop(0, '#c99338');
+  innerGold.addColorStop(0.5, '#fae4a5');
+  innerGold.addColorStop(1, '#bd882e');
+  ctx.fillStyle = innerGold;
+  ctx.fillRect(152, 0, 30, 256);
+
+  // Fine inner crimson gap + crisp inner gold pinstripe
+  ctx.fillStyle = '#5a0e0e';
+  ctx.fillRect(182, 0, 20, 256);
+
+  ctx.fillStyle = '#efd07c';
+  ctx.fillRect(202, 0, 12, 256);
+
+  // Soft transition onto wall-to-wall crimson carpet
+  const edgeFade = ctx.createLinearGradient(214, 0, 256, 0);
+  edgeFade.addColorStop(0, '#5a0e0e');
+  edgeFade.addColorStop(1, '#751313');
+  ctx.fillStyle = edgeFade;
+  ctx.fillRect(214, 0, 42, 256);
+
+  return canvas;
 }
 
 /**
@@ -944,27 +934,70 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     applyHallLighting(settings);
 
     // Shared Luxury Architectural Materials
-    const marbleFloorTex = registerDisposable(createLuxuryMarbleFloorTexture());
-    marbleFloorTex.anisotropy = maxAniso;
-    const marbleFloorMat = registerDisposable(
-      new THREE.MeshPhysicalMaterial({
-        map: marbleFloorTex,
-        roughness: 0.18,
-        metalness: 0.08,
-        clearcoat: 0.85,
-        clearcoatRoughness: 0.14,
-      })
-    );
+    const fullCarpetCanvas = createFullCrimsonCarpetCanvas();
+    const makeFullCarpetMat = (repeatX: number, repeatY: number) => {
+      const tex = registerDisposable(new THREE.CanvasTexture(fullCarpetCanvas));
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = maxAniso;
+      return registerDisposable(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.87,
+          metalness: 0.03,
+        })
+      );
+    };
+    const lobbyCarpetMat = makeFullCarpetMat(16, 16);
+    const wingCarpetMat = makeFullCarpetMat(3, 7);
 
-    const redCarpetTex = registerDisposable(createRedCarpetTexture());
-    redCarpetTex.anisotropy = maxAniso;
-    const redCarpetMat = registerDisposable(
-      new THREE.MeshStandardMaterial({
-        map: redCarpetTex,
-        roughness: 0.85,
-        metalness: 0.03,
-      })
-    );
+    const goldCarpetBorderCanvas = createGoldCarpetBorderCanvas();
+    const borderMatCache = new Map<number, THREE.MeshStandardMaterial>();
+    const getGoldBorderMat = (lengthVal: number) => {
+      const repeatV = Math.max(1, Math.round(lengthVal / 0.82));
+      const cached = borderMatCache.get(repeatV);
+      if (cached) return cached;
+      const bTex = registerDisposable(new THREE.CanvasTexture(goldCarpetBorderCanvas));
+      bTex.wrapS = THREE.ClampToEdgeWrapping;
+      bTex.wrapT = THREE.RepeatWrapping;
+      bTex.repeat.set(1, repeatV);
+      bTex.colorSpace = THREE.SRGBColorSpace;
+      bTex.anisotropy = maxAniso;
+      const mat = registerDisposable(
+        new THREE.MeshStandardMaterial({
+          map: bTex,
+          roughness: 0.62,
+          metalness: 0.24,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      );
+      borderMatCache.set(repeatV, mat);
+      return mat;
+    };
+
+    const addGoldCarpetEdge = (
+      parent: THREE.Object3D,
+      x: number,
+      y: number,
+      z: number,
+      lengthVal: number,
+      rotZ = 0,
+      borderWidth = 0.68
+    ) => {
+      const strip = new THREE.Mesh(
+        registerDisposable(new THREE.PlaneGeometry(borderWidth, lengthVal)),
+        getGoldBorderMat(lengthVal)
+      );
+      strip.rotation.x = -Math.PI / 2;
+      strip.rotation.z = rotZ;
+      strip.position.set(x, y, z);
+      strip.receiveShadow = true;
+      parent.add(strip);
+    };
 
     const goldMat = registerDisposable(
       new THREE.MeshPhysicalMaterial({
@@ -1491,39 +1524,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const corridorItemPoses: Array<{ camPos: THREE.Vector3; lookAt: THREE.Vector3 }> = [];
 
     if (room === 'lobby') {
-      // ================= GRAND ROYAL MUSEUM ROTUNDA LOBBY (OPEN-WING ARCHITECTURE) =================
+      // ================= GRAND ROYAL MUSEUM ROTUNDA LOBBY (WALL-TO-WALL RED CARPET & GOLD BORDERS) =================
       const floor = new THREE.Mesh(
         registerDisposable(new THREE.CircleGeometry(24, 64)),
-        marbleFloorMat
+        lobbyCarpetMat
       );
       floor.rotation.x = -Math.PI / 2;
       floor.receiveShadow = true;
       scene.add(floor);
-
-      // Royal Red Carpet Runners seamlessly joining entrance, center HTV portal, and both open wings
-      const addCarpetRunner = (
-        x1: number,
-        z1: number,
-        x2: number,
-        z2: number,
-        widthVal: number,
-        yOffset = 0.018
-      ) => {
-        const dx = x2 - x1;
-        const dz = z2 - z1;
-        const len = Math.hypot(dx, dz);
-        const mesh = new THREE.Mesh(
-          registerDisposable(new THREE.PlaneGeometry(widthVal, len)),
-          redCarpetMat
-        );
-        mesh.rotation.x = -Math.PI / 2;
-        mesh.rotation.z = -Math.atan2(dx, dz);
-        mesh.position.set((x1 + x2) / 2, yOffset, (z1 + z2) / 2);
-        mesh.receiveShadow = true;
-        scene.add(mesh);
-      };
-      // Main grand center aisle straight to Center HTV Door (clean rotunda floor without side arrow carpets)
-      addCarpetRunner(0, 13.4, 0, -18.4, 2.85, 0.021);
 
       // Full 360-degree 16-sided Classical Rotunda Walls so Left Wing (i=10) & Right Wing (i=6) sit visibly further from Center HTV Portal (i=8)
       const rotundaRadius = 18.8;
@@ -1566,7 +1574,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const wingHalfW = 4.25;
       const wingDepth = 20.5;
       const wingFloorGeo = registerDisposable(new THREE.PlaneGeometry(wingHalfW * 2 + 0.3, wingDepth));
-      const wingCarpetGeo = registerDisposable(new THREE.PlaneGeometry(2.9, wingDepth - 0.3));
       const wingWallGeo = registerDisposable(new THREE.BoxGeometry(0.34, 8.05, wingDepth));
       const wingWainscotGeo = registerDisposable(new THREE.BoxGeometry(0.42, 1.44, wingDepth));
       const wingRailGeo = registerDisposable(new THREE.BoxGeometry(0.48, 0.12, wingDepth));
@@ -1718,17 +1725,49 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         const wingStartZ = -0.22;
         const wingCenterZ = wingStartZ - wingDepth / 2;
 
-        const wingFloor = new THREE.Mesh(wingFloorGeo, marbleFloorMat);
+        const wingFloor = new THREE.Mesh(wingFloorGeo, wingCarpetMat);
         wingFloor.rotation.x = -Math.PI / 2;
         wingFloor.position.set(0, 0.008, wingCenterZ + 0.18);
         wingFloor.receiveShadow = true;
         wing.add(wingFloor);
 
-        const wingCarpet = new THREE.Mesh(wingCarpetGeo, redCarpetMat);
-        wingCarpet.rotation.x = -Math.PI / 2;
-        wingCarpet.position.set(0, 0.02, wingCenterZ - 0.08);
-        wingCarpet.receiveShadow = true;
-        wing.add(wingCarpet);
+        // Continuous gold-trimmed carpet edges along left, right, return, and far walls of the wing
+        addGoldCarpetEdge(wing, -(wingHalfW - 0.34), 0.016, wingCenterZ + 0.1, wingDepth - 0.2, 0, 0.68);
+        addGoldCarpetEdge(wing, wingHalfW - 0.34, 0.016, wingCenterZ + 0.1, wingDepth - 0.2, Math.PI, 0.68);
+        addGoldCarpetEdge(wing, 0, 0.017, -wingDepth + 0.36, wingHalfW * 2, -Math.PI / 2, 0.68);
+        for (const side of [-1, 1]) {
+          const trimRail = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(0.055, 0.026, wingDepth - 0.15)),
+            goldMat
+          );
+          trimRail.position.set(side * (wingHalfW - 0.03), 0.02, wingCenterZ + 0.1);
+          wing.add(trimRail);
+
+          addGoldCarpetEdge(
+            wing,
+            side * 3.55,
+            0.017,
+            wingStartZ - 0.38,
+            1.4,
+            -Math.PI / 2,
+            0.58
+          );
+          addGoldCarpetEdge(
+            bayGroup,
+            side * openPierCenterX,
+            0.016,
+            0.61,
+            openPierW + 0.2,
+            -Math.PI / 2,
+            0.68
+          );
+          const pierTrim = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(openPierW + 0.15, 0.026, 0.055)),
+            goldMat
+          );
+          pierTrim.position.set(side * openPierCenterX, 0.02, 0.29);
+          bayGroup.add(pierTrim);
+        }
 
         for (const side of [-1, 1]) {
           const wWall = new THREE.Mesh(wingWallGeo, upperWallMat);
@@ -1969,6 +2008,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           dadoRail.castShadow = !isSoftwareGl;
           dadoRail.receiveShadow = true;
           wg.add(dadoRail);
+
+          addGoldCarpetEdge(wg, 0, 0.015, 0.61, panelWidth + 0.36, -Math.PI / 2, 0.68);
+          const baseEdgeTrim = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(panelWidth + 0.2, 0.026, 0.055)),
+            goldMat
+          );
+          baseEdgeTrim.position.set(0, 0.02, 0.29);
+          wg.add(baseEdgeTrim);
 
           if (!isCenterPortalBay) {
             // Warm wall sconce between columns
@@ -3246,35 +3293,34 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       const midZ = (startZ + endZ) / 2;
 
-      // Luxury marble floor across corridor
+      // Wall-to-wall plush royal crimson damask carpet across entire gallery corridor
+      const corridorFullCarpetMat = makeFullCarpetMat(
+        3.6,
+        Math.max(4, Math.round((corridorLength + 2) / 3))
+      );
       const floor = new THREE.Mesh(
         registerDisposable(new THREE.PlaneGeometry(halfWidth * 2 + 1, corridorLength + 2)),
-        marbleFloorMat
+        corridorFullCarpetMat
       );
       floor.rotation.x = -Math.PI / 2;
       floor.position.set(0, 0, midZ);
       floor.receiveShadow = true;
       scene.add(floor);
 
-      // Plush Royal Red Carpet runner down center
-      const carpetTex = registerDisposable(createRedCarpetTexture());
-      carpetTex.anisotropy = maxAniso;
-      carpetTex.repeat.set(1, Math.max(4, Math.round(corridorLength / 3)));
-      const corridorCarpetMat = registerDisposable(
-        new THREE.MeshStandardMaterial({
-          map: carpetTex,
-          roughness: 0.85,
-          metalness: 0.03,
-        })
-      );
-      const carpet = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(3.2, corridorLength - 0.8)),
-        corridorCarpetMat
-      );
-      carpet.rotation.x = -Math.PI / 2;
-      carpet.position.set(0, 0.018, midZ);
-      carpet.receiveShadow = true;
-      scene.add(carpet);
+      // Gold-trimmed carpet borders framing all 4 perimeter edges of the gallery room
+      addGoldCarpetEdge(scene, -(halfWidth - 0.34), 0.015, midZ, corridorLength + 0.4, 0, 0.68);
+      addGoldCarpetEdge(scene, halfWidth - 0.34, 0.015, midZ, corridorLength + 0.4, Math.PI, 0.68);
+      addGoldCarpetEdge(scene, 0, 0.016, endZ + 0.52, halfWidth * 2 + 0.2, -Math.PI / 2, 0.68);
+      addGoldCarpetEdge(scene, 0, 0.016, startZ - 0.52, halfWidth * 2 + 0.2, Math.PI / 2, 0.68);
+
+      for (const side of [-1, 1]) {
+        const wallBaseTrim = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(0.06, 0.028, corridorLength + 0.5)),
+          goldMat
+        );
+        wallBaseTrim.position.set(side * (halfWidth - 0.04), 0.02, midZ);
+        scene.add(wallBaseTrim);
+      }
 
       // Continuous Brass Stanchions + Catenary Red Velvet Ropes lining BOTH sides of the red carpet!
       const leftRopePts: Array<[number, number]> = [];

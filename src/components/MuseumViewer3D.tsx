@@ -156,26 +156,111 @@ function createPlaqueCanvasTexture(
   };
 }
 
-function createFloorTileTexture(): THREE.CanvasTexture {
+function createFullCrimsonCarpetTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#191512';
+
+  ctx.fillStyle = '#731212';
   ctx.fillRect(0, 0, 512, 512);
 
-  ctx.strokeStyle = 'rgba(200, 157, 84, 0.14)';
-  ctx.lineWidth = 3;
-  ctx.strokeRect(2, 2, 508, 508);
-  ctx.strokeStyle = 'rgba(255, 245, 220, 0.05)';
-  ctx.lineWidth = 1;
-  ctx.strokeRect(24, 24, 464, 464);
+  for (let i = 0; i < 6500; i++) {
+    const x = (i * 79) % 512;
+    const y = (i * 193) % 512;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(138, 22, 22, 0.14)' : 'rgba(54, 7, 7, 0.16)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  const cell = 64;
+  ctx.strokeStyle = 'rgba(201, 154, 70, 0.16)';
+  ctx.lineWidth = 1.6;
+  for (let gx = -cell; gx <= 512 + cell; gx += cell) {
+    for (let gy = -cell; gy <= 512 + cell; gy += cell) {
+      ctx.beginPath();
+      ctx.moveTo(gx + cell / 2, gy + 5);
+      ctx.lineTo(gx + cell - 5, gy + cell / 2);
+      ctx.lineTo(gx + cell / 2, gy + cell - 5);
+      ctx.lineTo(gx + 5, gy + cell / 2);
+      ctx.closePath();
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(218, 173, 88, 0.18)';
+      ctx.beginPath();
+      ctx.arc(gx + cell / 2, gy + cell / 2, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(10, 10);
+  tex.repeat.set(14, 14);
+  return tex;
+}
+
+function createGoldCarpetBorderTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#731212';
+  ctx.fillRect(0, 0, 256, 256);
+
+  const outerGold = ctx.createLinearGradient(0, 0, 34, 0);
+  outerGold.addColorStop(0, '#a67626');
+  outerGold.addColorStop(0.5, '#f2cf7e');
+  outerGold.addColorStop(1, '#c89b42');
+  ctx.fillStyle = outerGold;
+  ctx.fillRect(0, 0, 34, 256);
+
+  ctx.fillStyle = '#4e0a0a';
+  ctx.fillRect(34, 0, 14, 256);
+
+  ctx.fillStyle = '#620e0e';
+  ctx.fillRect(48, 0, 102, 256);
+
+  ctx.strokeStyle = '#e7c16b';
+  ctx.lineWidth = 7;
+  const step = 64;
+  for (let y = 0; y < 256; y += step) {
+    ctx.beginPath();
+    ctx.moveTo(64, y + 6);
+    ctx.lineTo(132, y + 6);
+    ctx.lineTo(132, y + 44);
+    ctx.lineTo(94, y + 44);
+    ctx.lineTo(94, y + 24);
+    ctx.lineTo(114, y + 24);
+    ctx.moveTo(64, y + 58);
+    ctx.lineTo(132, y + 58);
+    ctx.stroke();
+  }
+
+  const innerGold = ctx.createLinearGradient(150, 0, 178, 0);
+  innerGold.addColorStop(0, '#c89b42');
+  innerGold.addColorStop(0.5, '#f6d586');
+  innerGold.addColorStop(1, '#9e7022');
+  ctx.fillStyle = innerGold;
+  ctx.fillRect(150, 0, 28, 256);
+
+  ctx.fillStyle = '#4a0909';
+  ctx.fillRect(178, 0, 14, 256);
+
+  ctx.fillStyle = '#e6c069';
+  ctx.fillRect(192, 0, 7, 256);
+
+  const fadeGrad = ctx.createLinearGradient(199, 0, 256, 0);
+  fadeGrad.addColorStop(0, '#620e0e');
+  fadeGrad.addColorStop(1, '#731212');
+  ctx.fillStyle = fadeGrad;
+  ctx.fillRect(199, 0, 57, 256);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
 
@@ -424,19 +509,28 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     const roomGroup = new THREE.Group();
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
 
-    const floorTex = createFloorTileTexture();
+    const floorTex = createFullCrimsonCarpetTexture();
     floorTex.anisotropy = maxAniso;
-    const floorMat = new THREE.MeshPhysicalMaterial({
+    const floorMat = new THREE.MeshStandardMaterial({
       map: floorTex,
-      roughness: 0.28,
-      metalness: 0.08,
-      clearcoat: 0.65,
-      clearcoatRoughness: 0.25,
+      roughness: 0.87,
+      metalness: 0.03,
     });
     const floor = new THREE.Mesh(new THREE.CircleGeometry(16, 48), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     roomGroup.add(floor);
+
+    const goldBorderTex = createGoldCarpetBorderTexture();
+    goldBorderTex.anisotropy = maxAniso;
+    const goldBorderMat = new THREE.MeshStandardMaterial({
+      map: goldBorderTex,
+      roughness: 0.56,
+      metalness: 0.28,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
 
     // Octagonal gallery walls with walnut wainscoting
     const wallRadius = 8.4;
@@ -460,6 +554,42 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       clearcoat: 0.6,
     });
 
+    const borderOuterZ = 0.15;
+    const borderWidth = 0.68;
+    const borderInnerZ = borderOuterZ + borderWidth;
+    const octHalfTan = Math.tan(Math.PI / wallCount);
+    const outerHalfSpan = (wallRadius - borderOuterZ) * octHalfTan + 0.01;
+    const innerHalfSpan = (wallRadius - borderInnerZ) * octHalfTan + 0.01;
+    const borderGeo = new THREE.BufferGeometry();
+    borderGeo.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [
+          -outerHalfSpan, 0.015, borderOuterZ,
+          -innerHalfSpan, 0.015, borderInnerZ,
+          innerHalfSpan, 0.015, borderInnerZ,
+          outerHalfSpan, 0.015, borderOuterZ,
+        ],
+        3
+      )
+    );
+    borderGeo.setAttribute(
+      'uv',
+      new THREE.Float32BufferAttribute(
+        [
+          0, -outerHalfSpan / 0.72,
+          1, -innerHalfSpan / 0.72,
+          1, innerHalfSpan / 0.72,
+          0, outerHalfSpan / 0.72,
+        ],
+        2
+      )
+    );
+    borderGeo.setIndex([0, 1, 2, 0, 2, 3]);
+    borderGeo.computeVertexNormals();
+
+    const baseEdgeGeo = new THREE.BoxGeometry(outerHalfSpan * 2, 0.028, 0.045);
+
     for (let i = 0; i < wallCount; i++) {
       const angle = (i / wallCount) * Math.PI * 2;
       const wallContainer = new THREE.Group();
@@ -477,6 +607,14 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       const rail = new THREE.Mesh(new THREE.BoxGeometry(wallWidth, 0.08, 0.34), goldTrimMat);
       rail.position.y = 1.22;
       wallContainer.add(rail);
+
+      const carpetGoldEdge = new THREE.Mesh(borderGeo, goldBorderMat);
+      carpetGoldEdge.receiveShadow = true;
+      wallContainer.add(carpetGoldEdge);
+
+      const baseGoldTrim = new THREE.Mesh(baseEdgeGeo, goldTrimMat);
+      baseGoldTrim.position.set(0, 0.014, borderOuterZ + 0.02);
+      wallContainer.add(baseGoldTrim);
 
       roomGroup.add(wallContainer);
     }
@@ -1188,6 +1326,10 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls.dispose();
       envTex.dispose();
+      floorTex.dispose();
+      goldBorderTex.dispose();
+      marbleTex.dispose();
+      plaqueData.texture.dispose();
       scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.geometry) mesh.geometry.dispose();
