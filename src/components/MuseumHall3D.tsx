@@ -420,7 +420,317 @@ function createMuseumWallTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Warm brushed plated-gold frieze texture for the upper Lobby center wall behind the HTV logo
+ * Gala Stage Center Red Carpet with Glowing Gold Corner Fretwork & Warm Spotlight Gobo Pools
+ */
+function createGalaStageCarpetCanvas(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 640;
+  const ctx = canvas.getContext('2d')!;
+  const w = 1024;
+  const h = 640;
+
+  // Deep royal crimson base with warm illuminated stage center glow
+  const bg = ctx.createRadialGradient(w / 2, h / 2, 40, w / 2, h / 2, 580);
+  bg.addColorStop(0, '#a81316');
+  bg.addColorStop(0.55, '#820b0d');
+  bg.addColorStop(1, '#580608');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, w, h);
+
+  // Fine plush velvet pile texture
+  for (let y = 0; y < h; y += 4) {
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(255, 190, 140, 0.04)' : 'rgba(28, 2, 2, 0.14)';
+    ctx.fillRect(0, y, w, 2);
+  }
+
+  // Warm golden floral gobo light pools patterned symmetrically along the carpet
+  const goboSpots = [
+    [250, 210],
+    [512, 180],
+    [774, 210],
+    [250, 430],
+    [512, 460],
+    [774, 430],
+  ];
+  for (const [gx, gy] of goboSpots) {
+    const g = ctx.createRadialGradient(gx, gy, 4, gx, gy, 92);
+    g.addColorStop(0, 'rgba(255, 224, 128, 0.42)');
+    g.addColorStop(0.45, 'rgba(255, 174, 58, 0.22)');
+    g.addColorStop(1, 'rgba(255, 140, 30, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(gx, gy, 92, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(255, 216, 112, 0.22)';
+    ctx.lineWidth = 2;
+    for (let p = 0; p < 8; p++) {
+      const a = (p * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(gx + Math.cos(a) * 16, gy + Math.sin(a) * 16);
+      ctx.lineTo(gx + Math.cos(a) * 58, gy + Math.sin(a) * 58);
+      ctx.stroke();
+    }
+  }
+
+  // Outer glowing amber-gold LED perimeter border
+  ctx.strokeStyle = '#ff9d24';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(10, 10, w - 20, h - 20);
+  ctx.strokeStyle = '#ffe58f';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(12, 12, w - 24, h - 24);
+
+  // Inner double gold line border
+  ctx.strokeStyle = '#eab854';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(32, 32, w - 64, h - 64);
+
+  // Ornate classical corner Greek-key fretwork ("hồi văn chữ Triện") at all 4 corners
+  const drawCornerFret = (cx: number, cy: number, sx: number, sy: number) => {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(sx, sy);
+    ctx.strokeStyle = '#f8d26a';
+    ctx.lineWidth = 5.5;
+    ctx.lineCap = 'square';
+    ctx.beginPath();
+    ctx.moveTo(0, 130);
+    ctx.lineTo(0, 0);
+    ctx.lineTo(185, 0);
+    ctx.moveTo(22, 110);
+    ctx.lineTo(22, 22);
+    ctx.lineTo(155, 22);
+    ctx.lineTo(155, 48);
+    ctx.lineTo(92, 48);
+    ctx.lineTo(92, 34);
+    ctx.lineTo(126, 34);
+    ctx.moveTo(46, 22);
+    ctx.lineTo(46, 86);
+    ctx.lineTo(74, 86);
+    ctx.lineTo(74, 58);
+    ctx.stroke();
+    ctx.restore();
+  };
+  drawCornerFret(42, 42, 1, 1);
+  drawCornerFret(w - 42, 42, -1, 1);
+  drawCornerFret(42, h - 42, 1, -1);
+  drawCornerFret(w - 42, h - 42, -1, -1);
+
+  return canvas;
+}
+
+/**
+ * Dramatic Crimson & Gilded-Gold Stage Backdrop Canvas matching the Gala Stage style
+ */
+function createStageBackdropTexture(
+  siteTitle = 'ĐÀI TRUYỀN HÌNH TP. HỒ CHÍ MINH',
+  plaqueTitle = 'BẢO TÀNG DI SẢN TRUYỀN HÌNH',
+  redrawTasks?: Array<() => void>
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1536;
+  canvas.height = 896;
+  const ctx = canvas.getContext('2d')!;
+
+  const draw = () => {
+    const w = 1536;
+    const h = 896;
+    const cx = w / 2;
+
+    // Rich theatrical crimson gradient with top stage floodlight glow
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#4f0407');
+    bg.addColorStop(0.32, '#8f0b10');
+    bg.addColorStop(0.75, '#72070a');
+    bg.addColorStop(1, '#3b0304');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    const topBloom = ctx.createRadialGradient(cx, 120, 40, cx, 260, 760);
+    topBloom.addColorStop(0, 'rgba(255, 198, 92, 0.28)');
+    topBloom.addColorStop(0.55, 'rgba(220, 52, 24, 0.14)');
+    topBloom.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = topBloom;
+    ctx.fillRect(0, 0, w, h);
+
+    // Sweeping gilded-gold heritage dragon/cloud arcs on left & right wings of backdrop
+    const drawFlankOrnament = (side: -1 | 1) => {
+      ctx.save();
+      ctx.translate(cx + side * 490, 440);
+      ctx.scale(side, 1);
+
+      for (let r = 0; r < 5; r++) {
+        ctx.strokeStyle = r % 2 === 0 ? 'rgba(246, 206, 108, 0.45)' : 'rgba(218, 152, 48, 0.28)';
+        ctx.lineWidth = 4 - r * 0.45;
+        ctx.beginPath();
+        ctx.arc(40, 20, 140 + r * 42, Math.PI * 0.65, Math.PI * 1.48);
+        ctx.stroke();
+      }
+
+      // Stylized golden clouds
+      const clouds = [
+        [-110, -210, 56],
+        [45, -135, 42],
+        [-80, 175, 64],
+        [70, 240, 46],
+      ];
+      for (const [clx, cly, clr] of clouds) {
+        ctx.fillStyle = 'rgba(244, 196, 92, 0.22)';
+        ctx.strokeStyle = 'rgba(255, 224, 134, 0.52)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.arc(clx, cly, clr * 0.52, 0, Math.PI * 2);
+        ctx.arc(clx + clr * 0.42, cly + 8, clr * 0.38, 0, Math.PI * 2);
+        ctx.arc(clx - clr * 0.4, cly + 10, clr * 0.34, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Golden ceremonial pillar silhouettes at lower flank
+      for (let k = 0; k < 5; k++) {
+        const px = -140 + k * 54;
+        const ph = 110 + (k % 3) * 44;
+        const py = 448 - ph;
+        const pGrad = ctx.createLinearGradient(px, py, px + 26, py);
+        pGrad.addColorStop(0, '#96651b');
+        pGrad.addColorStop(0.5, '#f6d67a');
+        pGrad.addColorStop(1, '#8c5c16');
+        ctx.fillStyle = pGrad;
+        ctx.fillRect(px, py, 24, ph);
+        ctx.fillStyle = '#ffe99d';
+        ctx.fillRect(px - 6, py - 8, 36, 9);
+      }
+      ctx.restore();
+    };
+    drawFlankOrnament(-1);
+    drawFlankOrnament(1);
+
+    // Ornate double gold frame around the backdrop
+    ctx.strokeStyle = '#e6b655';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(22, 22, w - 44, h - 44);
+    ctx.strokeStyle = 'rgba(255, 232, 162, 0.55)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(38, 38, w - 76, h - 76);
+
+    // Subtle golden sunburst medallion halo behind the upper-center HTV Logo mount zone
+    const crestHalo = ctx.createRadialGradient(cx, 255, 24, cx, 255, 240);
+    crestHalo.addColorStop(0, 'rgba(255, 224, 134, 0.34)');
+    crestHalo.addColorStop(0.55, 'rgba(235, 166, 56, 0.14)');
+    crestHalo.addColorStop(1, 'rgba(235, 166, 56, 0)');
+    ctx.fillStyle = crestHalo;
+    ctx.beginPath();
+    ctx.arc(cx, 255, 240, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Engraved divider & ceremonial typography in lower-middle backdrop
+    ctx.fillStyle = 'rgba(252, 214, 120, 0.72)';
+    ctx.fillRect(cx - 340, 442, 680, 3);
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const mainHeading = (plaqueTitle || 'BẢO TÀNG DI SẢN TRUYỀN HÌNH').normalize('NFC').toUpperCase();
+    ctx.font = `700 56px ${MUSEUM_SERIF_FONT}`;
+    ctx.fillStyle = 'rgba(20, 2, 2, 0.65)';
+    ctx.fillText(mainHeading.slice(0, 36), cx, 520 + 4);
+
+    const goldTextGrad = ctx.createLinearGradient(cx - 360, 480, cx + 360, 560);
+    goldTextGrad.addColorStop(0, '#f0c15a');
+    goldTextGrad.addColorStop(0.5, '#fff3bf');
+    goldTextGrad.addColorStop(1, '#e0aa42');
+    ctx.fillStyle = goldTextGrad;
+    ctx.fillText(mainHeading.slice(0, 36), cx, 520);
+
+    const subHeading = (siteTitle || 'ĐÀI TRUYỀN HÌNH TP. HỒ CHÍ MINH').normalize('NFC').toUpperCase();
+    ctx.font = `600 28px ${MUSEUM_SANS_FONT}`;
+    ctx.fillStyle = '#ffe5a3';
+    ctx.fillText(subHeading.slice(0, 52), cx, 592);
+
+    ctx.font = `600 20px ${MUSEUM_SANS_FONT}`;
+    ctx.fillStyle = 'rgba(255, 222, 152, 0.84)';
+    ctx.fillText('KHÔNG GIAN TRƯNG BÀY HIỆN VẬT & TƯ LIỆU LỊCH SỬ HTV'.normalize('NFC'), cx, 646);
+  };
+
+  draw();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  if (redrawTasks) {
+    redrawTasks.push(() => {
+      draw();
+      tex.needsUpdate = true;
+    });
+  }
+  return tex;
+}
+
+/**
+ * Vertical red / warm-amber architectural stage wall uplight cone wash
+ */
+function createWallUplightWashTexture(rgbInner: string, rgbMid: string): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  const vert = ctx.createLinearGradient(0, 512, 0, 0);
+  vert.addColorStop(0, `rgba(${rgbInner}, 0.92)`);
+  vert.addColorStop(0.32, `rgba(${rgbMid}, 0.56)`);
+  vert.addColorStop(0.72, `rgba(${rgbMid}, 0.16)`);
+  vert.addColorStop(1, `rgba(${rgbMid}, 0)`);
+  ctx.fillStyle = vert;
+  ctx.fillRect(0, 0, 256, 512);
+
+  // Taper horizontally so it forms a soft dramatic uplight cone
+  ctx.globalCompositeOperation = 'destination-in';
+  const horiz = ctx.createRadialGradient(128, 430, 14, 128, 300, 178);
+  horiz.addColorStop(0, 'rgba(255,255,255,1)');
+  horiz.addColorStop(0.55, 'rgba(255,255,255,0.62)');
+  horiz.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = horiz;
+  ctx.fillRect(0, 0, 256, 512);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Dark atmospheric arena wall paneling texture for the Gala Stage Lobby
+ */
+function createStageArenaWallTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#140c0b');
+  grad.addColorStop(0.6, '#211413');
+  grad.addColorStop(1, '#120b0a');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  ctx.fillStyle = 'rgba(255, 168, 92, 0.025)';
+  for (let x = 0; x < 512; x += 28) {
+    ctx.fillRect(x, 0, 6, 512);
+  }
+
+  ctx.strokeStyle = 'rgba(218, 166, 78, 0.16)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(28, 36, 456, 440);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Warm brushed plated-gold frieze texture for the upper Lobby crest plate
  */
 function createBrushedGoldFriezeTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -955,10 +1265,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x1b140f);
+    scene.background = new THREE.Color(room === 'lobby' ? 0x110b0a : 0x1b140f);
     scene.fog = new THREE.FogExp2(
-      0x1b140f,
-      room === 'lobby' ? 0.011 : 0.013
+      room === 'lobby' ? 0x110b0a : 0x1b140f,
+      room === 'lobby' ? 0.0115 : 0.013
     );
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -1219,6 +1529,57 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         map: wallTex,
         roughness: 0.72,
         metalness: 0.05,
+      })
+    );
+
+    const stageArenaWallTex = registerDisposable(createStageArenaWallTexture());
+    stageArenaWallTex.anisotropy = maxAniso;
+    const lobbyStageWallMat = registerDisposable(
+      new THREE.MeshStandardMaterial({
+        map: stageArenaWallTex,
+        roughness: 0.78,
+        metalness: 0.08,
+      })
+    );
+
+    const crimsonClothMat = registerDisposable(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x7e0e12,
+        roughness: 0.84,
+        metalness: 0.04,
+        sheen: 0.9,
+        sheenColor: new THREE.Color(0xd63638),
+        sheenRoughness: 0.5,
+      })
+    );
+
+    const darkSteelMat = registerDisposable(
+      new THREE.MeshStandardMaterial({
+        color: 0x262426,
+        roughness: 0.34,
+        metalness: 0.85,
+      })
+    );
+
+    const redUplightTex = registerDisposable(createWallUplightWashTexture('255, 52, 24', '224, 24, 16'));
+    const redUplightMat = registerDisposable(
+      new THREE.MeshBasicMaterial({
+        map: redUplightTex,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      })
+    );
+
+    const amberUplightTex = registerDisposable(createWallUplightWashTexture('255, 178, 56', '255, 118, 22'));
+    const amberUplightMat = registerDisposable(
+      new THREE.MeshBasicMaterial({
+        map: amberUplightTex,
+        transparent: true,
+        opacity: 0.78,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
       })
     );
 
@@ -1759,9 +2120,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       const spandrelMat = registerDisposable(
         new THREE.MeshStandardMaterial({
-          color: 0x3b2d23,
-          roughness: 0.74,
-          metalness: 0.05,
+          color: 0x1b1211,
+          roughness: 0.78,
+          metalness: 0.08,
         })
       );
 
@@ -2178,12 +2539,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             items: rightWingItems,
           });
         } else {
-          const upper = new THREE.Mesh(rotundaUpperGeo, upperWallMat);
+          const upper = new THREE.Mesh(rotundaUpperGeo, lobbyStageWallMat);
           upper.position.y = 5.82;
           upper.receiveShadow = true;
           wg.add(upper);
 
-          const lower = new THREE.Mesh(rotundaLowerGeo, walnutMat);
+          const lower = new THREE.Mesh(rotundaLowerGeo, darkMarbleMat);
           lower.position.y = 0.725;
           lower.receiveShadow = true;
           wg.add(lower);
@@ -2203,108 +2564,122 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           wg.add(baseEdgeTrim);
 
           if (!isCenterPortalBay) {
-            // Warm wall sconce between columns
-            const sconcePlate = new THREE.Mesh(
-              registerDisposable(new THREE.BoxGeometry(0.24, 0.46, 0.08)),
-              goldMat
+            // Dramatic alternating Crimson-Red & Warm-Amber floor stage uplights washing up the dark arena walls
+            const useRedWash = i % 2 === 0;
+            const washPlane = new THREE.Mesh(
+              registerDisposable(new THREE.PlaneGeometry(3.2, 8.2)),
+              useRedWash ? redUplightMat : amberUplightMat
             );
-            sconcePlate.position.set(0, 4.5, 0.27);
-            wg.add(sconcePlate);
+            washPlane.position.set(0, 4.18, 0.315);
+            washPlane.renderOrder = 2;
+            wg.add(washPlane);
 
-            const sconceBulb = new THREE.Mesh(
-              registerDisposable(new THREE.SphereGeometry(0.12, 10, 10)),
-              sconceBulbMat
+            const canBody = new THREE.Mesh(
+              registerDisposable(new THREE.CylinderGeometry(0.14, 0.17, 0.24, 14)),
+              darkSteelMat
             );
-            sconceBulb.position.set(0, 4.74, 0.39);
-            wg.add(sconceBulb);
+            canBody.position.set(0, 0.12, 0.48);
+            wg.add(canBody);
+
+            const canLens = new THREE.Mesh(
+              registerDisposable(new THREE.CircleGeometry(0.115, 14)),
+              registerDisposable(
+                new THREE.MeshBasicMaterial({
+                  color: useRedWash ? 0xff3b22 : 0xffaa38,
+                })
+              )
+            );
+            canLens.rotation.x = -Math.PI / 2 + 0.22;
+            canLens.position.set(0, 0.242, 0.47);
+            wg.add(canLens);
           } else {
-            // Grand Center Ceremonial Doorway + Compact Plated-Gold HTV Logo Plaque above
-            const rearFrame = new THREE.Mesh(
-              registerDisposable(new THREE.BoxGeometry(5.78, 6.65, 0.34)),
-              darkMarbleMat
-            );
-            rearFrame.position.set(0, 3.33, 0.36);
-            rearFrame.castShadow = !isSoftwareGl;
-            rearFrame.receiveShadow = true;
-            wg.add(rearFrame);
+            // === MONUMENTAL GALA STAGE BACKDROP, TRUSS LIGHTING BRIDGE & RED-DRAPED HONOR PODIUM ===
+            const stageZ = 0.88;
+            const backdropW = 9.0;
+            const backdropH = 5.55;
+            const backdropCenterY = 3.92;
 
-            const rearTrim = new THREE.Mesh(
-              registerDisposable(new THREE.BoxGeometry(6.1, 6.94, 0.18)),
-              goldMat
-            );
-            rearTrim.position.set(0, 3.39, 0.28);
-            rearTrim.castShadow = !isSoftwareGl;
-            wg.add(rearTrim);
-
-            // Tall ceremonial flanking marble columns & grand gilded arch around the Center Door
-            for (const sx of [-2.46, 2.46]) {
-              const cBase = new THREE.Mesh(
-                registerDisposable(new THREE.BoxGeometry(0.6, 0.4, 0.6)),
-                creamMarbleMat
-              );
-              cBase.position.set(sx, 0.2, 0.52);
-              cBase.castShadow = !isSoftwareGl;
-              cBase.receiveShadow = true;
-              wg.add(cBase);
-
-              const cCol = new THREE.Mesh(
-                registerDisposable(new THREE.CylinderGeometry(0.22, 0.26, 4.44, 16)),
-                creamMarbleMat
-              );
-              cCol.position.set(sx, 2.6, 0.52);
-              cCol.castShadow = !isSoftwareGl;
-              cCol.receiveShadow = true;
-              wg.add(cCol);
-
-              const cCap = new THREE.Mesh(
-                registerDisposable(new THREE.BoxGeometry(0.62, 0.28, 0.62)),
-                goldMat
-              );
-              cCap.position.set(sx, 4.92, 0.52);
-              cCap.castShadow = !isSoftwareGl;
-              wg.add(cCap);
-            }
-
-            const centerArchRing = new THREE.Mesh(
-              registerDisposable(new THREE.TorusGeometry(2.36, 0.17, 14, 40, Math.PI)),
-              goldMat
-            );
-            centerArchRing.position.set(0, 4.82, 0.52);
-            centerArchRing.castShadow = !isSoftwareGl;
-            wg.add(centerArchRing);
-
-            // Crimson velvet lunette + taller ceremonial walnut-gold center portal doors
-            const centerLunette = new THREE.Mesh(
-              registerDisposable(new THREE.CircleGeometry(2.2, 36, 0, Math.PI)),
-              registerDisposable(new THREE.MeshStandardMaterial({ color: 0x5c1111, roughness: 0.78 }))
-            );
-            centerLunette.position.set(0, 4.82, 0.55);
-            wg.add(centerLunette);
-
-            for (const side of [-1, 1]) {
-              const cLeaf = new THREE.Mesh(
-                registerDisposable(new THREE.BoxGeometry(2.08, 4.8, 0.12)),
-                walnutMat
-              );
-              cLeaf.position.set(side * 1.07, 2.4, 0.54);
-              cLeaf.receiveShadow = true;
-              wg.add(cLeaf);
-
-              for (const py of [1.26, 3.54]) {
-                const cInset = new THREE.Mesh(
-                  registerDisposable(new THREE.BoxGeometry(1.52, 1.72, 0.14)),
+            // 1. Metallic Lattice Truss Towers & Overhead Lighting Gantry
+            const trussPostGeo = registerDisposable(new THREE.CylinderGeometry(0.036, 0.036, 7.6, 8));
+            const trussBraceGeo = registerDisposable(new THREE.CylinderGeometry(0.018, 0.018, 0.72, 6));
+            for (const tx of [-4.72, 4.72]) {
+              for (const cx of [-0.22, 0.22]) {
+                for (const cz of [-0.22, 0.22]) {
+                  const chord = new THREE.Mesh(trussPostGeo, darkSteelMat);
+                  chord.position.set(tx + cx, 3.8, stageZ + 0.18 + cz);
+                  wg.add(chord);
+                }
+              }
+              for (let rungY = 0.65; rungY <= 7.0; rungY += 0.85) {
+                const rung = new THREE.Mesh(
+                  registerDisposable(new THREE.BoxGeometry(0.46, 0.036, 0.46)),
                   goldMat
                 );
-                cInset.position.set(side * 1.07, py, 0.55);
-                wg.add(cInset);
+                rung.position.set(tx, rungY, stageZ + 0.18);
+                wg.add(rung);
+
+                const diag = new THREE.Mesh(trussBraceGeo, darkSteelMat);
+                diag.position.set(tx, rungY + 0.4, stageZ + 0.4);
+                diag.rotation.z = rungY % 1.7 < 0.9 ? 0.62 : -0.62;
+                wg.add(diag);
               }
             }
 
-            // Compact, refined plated-gold backdrop plate (no heavy outer frame) sized neatly above the taller center arch
-            const htvCrestY = 8.62;
-            const htvCrestZ = 0.295;
+            // Overhead Horizontal Truss Bridge
+            const topTrussSpan = 10.2;
+            const topChordGeo = registerDisposable(new THREE.BoxGeometry(topTrussSpan, 0.075, 0.075));
+            for (const ty of [6.96, 7.46]) {
+              for (const tz of [stageZ - 0.04, stageZ + 0.42]) {
+                const bar = new THREE.Mesh(topChordGeo, darkSteelMat);
+                bar.position.set(0, ty, tz);
+                wg.add(bar);
+              }
+            }
+            for (let bx = -4.8; bx <= 4.8; bx += 0.8) {
+              const vStrut = new THREE.Mesh(
+                registerDisposable(new THREE.BoxGeometry(0.045, 0.54, 0.48)),
+                darkSteelMat
+              );
+              vStrut.position.set(bx, 7.21, stageZ + 0.19);
+              wg.add(vStrut);
+            }
+
+            // 2. Towering Crimson & Gilded-Gold Stage Backdrop Panel
+            const backdropFrame = new THREE.Mesh(
+              registerDisposable(new THREE.BoxGeometry(backdropW + 0.28, backdropH + 0.28, 0.16)),
+              goldMat
+            );
+            backdropFrame.position.set(0, backdropCenterY, stageZ - 0.08);
+            backdropFrame.castShadow = !isSoftwareGl;
+            backdropFrame.receiveShadow = true;
+            wg.add(backdropFrame);
+
+            const stageBackdropTex = registerDisposable(
+              createStageBackdropTexture(
+                settings.siteTitle || 'ĐÀI TRUYỀN HÌNH TP. HỒ CHÍ MINH',
+                settings.lobbyPlaqueTitle || 'BẢO TÀNG DI SẢN TRUYỀN HÌNH',
+                canvasRedrawTasks
+              )
+            );
+            stageBackdropTex.anisotropy = maxAniso;
+            const stageBackdropPanel = new THREE.Mesh(
+              registerDisposable(new THREE.PlaneGeometry(backdropW, backdropH)),
+              registerDisposable(
+                new THREE.MeshStandardMaterial({
+                  map: stageBackdropTex,
+                  roughness: 0.45,
+                  metalness: 0.14,
+                })
+              )
+            );
+            stageBackdropPanel.position.set(0, backdropCenterY, stageZ + 0.015);
+            wg.add(stageBackdropPanel);
+
+            // 3. Sculpted HTV Crest / Uploaded Logo Mounted High on the Crimson-Gold Backdrop
+            const htvCrestY = 5.26;
+            const htvCrestZ = stageZ + 0.11;
             const defaultLogoAspect = 1024 / 420;
-            const defaultLogoH = 1.04;
+            const defaultLogoH = 1.08;
             const defaultLogoW = defaultLogoH * defaultLogoAspect;
 
             const goldFriezeTex = registerDisposable(createBrushedGoldFriezeTexture());
@@ -2312,14 +2687,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             const goldFriezeMat = registerDisposable(
               new THREE.MeshPhysicalMaterial({
                 map: goldFriezeTex,
-                metalness: 0.76,
-                roughness: 0.26,
+                metalness: 0.78,
+                roughness: 0.24,
                 clearcoat: 0.55,
-                clearcoatRoughness: 0.18,
+                clearcoatRoughness: 0.16,
               })
             );
             const goldLogoPlate = new THREE.Mesh(
-              registerDisposable(new THREE.BoxGeometry(defaultLogoW + 0.42, defaultLogoH + 0.28, 0.05)),
+              registerDisposable(new THREE.BoxGeometry(defaultLogoW + 0.44, defaultLogoH + 0.26, 0.05)),
               goldFriezeMat
             );
             goldLogoPlate.position.set(0, htvCrestY, htvCrestZ - 0.045);
@@ -2339,7 +2714,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 toneMapped: false,
               })
             );
-
             const htvLogoBoard = new THREE.Mesh(
               registerDisposable(new THREE.PlaneGeometry(defaultLogoW, defaultLogoH)),
               htvLogoMat
@@ -2372,19 +2746,17 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                     const imgData = octx.getImageData(0, 0, cw, ch);
                     const px = imgData.data;
 
-                    // Check whether image already carries native alpha transparency
                     let hasNativeAlpha = false;
-                    for (let i = 3; i < px.length; i += 4) {
-                      if (px[i] < 245) {
+                    for (let idxA = 3; idxA < px.length; idxA += 4) {
+                      if (px[idxA] < 245) {
                         hasNativeAlpha = true;
                         break;
                       }
                     }
 
-                    // If opaque with a white backdrop, flood-fill remove ONLY exterior white connected to borders
                     if (!hasNativeAlpha) {
-                      const isWhiteLike = (idx: number) =>
-                        px[idx] >= 232 && px[idx + 1] >= 232 && px[idx + 2] >= 232;
+                      const isWhiteLike = (idxPx: number) =>
+                        px[idxPx] >= 232 && px[idxPx + 1] >= 232 && px[idxPx + 2] >= 232;
                       const visited = new Uint8Array(cw * ch);
                       const queue = new Int32Array(cw * ch);
                       let qHead = 0;
@@ -2420,15 +2792,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                       }
                     }
 
-                    // Trim excess transparent padding while keeping exact visible logo aspect ratio
                     let minX = cw;
                     let minY = ch;
                     let maxX = -1;
                     let maxY = -1;
                     for (let y = 0; y < ch; y++) {
                       for (let x = 0; x < cw; x++) {
-                        const a = px[(y * cw + x) * 4 + 3];
-                        if (a > 12) {
+                        const aVal = px[(y * cw + x) * 4 + 3];
+                        if (aVal > 12) {
                           if (x < minX) minX = x;
                           if (y < minY) minY = y;
                           if (x > maxX) maxX = x;
@@ -2456,7 +2827,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                     }
                   }
                 } catch {
-                  // Cross-origin without pixel access: fall back cleanly preserving natural dimensions
                   finalTex = new THREE.Texture(logoImg);
                 }
 
@@ -2466,9 +2836,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 finalTex.needsUpdate = true;
                 disposables.push(finalTex);
 
-                // Fit compact size cleanly with exact natural aspect ratio and resize the plated-gold backing proportionally
-                const maxLogoW = 2.65;
-                const maxLogoH = 1.12;
+                const maxLogoW = 2.7;
+                const maxLogoH = 1.15;
                 let fitH = maxLogoH;
                 let fitW = fitH * finalAspect;
                 if (fitW > maxLogoW) {
@@ -2478,13 +2847,167 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
                 htvLogoBoard.geometry = registerDisposable(new THREE.PlaneGeometry(fitW, fitH));
                 goldLogoPlate.geometry = registerDisposable(
-                  new THREE.BoxGeometry(fitW + 0.42, fitH + 0.28, 0.05)
+                  new THREE.BoxGeometry(fitW + 0.44, fitH + 0.26, 0.05)
                 );
                 htvLogoMat.map = finalTex;
                 htvLogoMat.needsUpdate = true;
                 requestRender();
               };
               logoImg.src = resolvedLogo;
+            }
+
+            // 4. Overhead Truss Stage Spotlights + Diagonal Volumetric Beams sweeping forward
+            const parBodyGeo = registerDisposable(new THREE.CylinderGeometry(0.11, 0.14, 0.28, 12));
+            const parLensGeo = registerDisposable(new THREE.CircleGeometry(0.105, 12));
+            const parAmberMat = registerDisposable(new THREE.MeshBasicMaterial({ color: 0xffaa38 }));
+            const parWarmMat = registerDisposable(new THREE.MeshBasicMaterial({ color: 0xfff0c4 }));
+            const stageBeamGeo = registerDisposable(new THREE.CylinderGeometry(0.14, 1.35, 1, 20, 1, true));
+
+            for (let sIdx = 0; sIdx < 9; sIdx++) {
+              const sx = -4.0 + sIdx * 1.0;
+              const isAmber = sIdx % 2 === 0;
+              const parGrp = new THREE.Group();
+              parGrp.position.set(sx, 6.86, stageZ + 0.42);
+              parGrp.rotation.x = 0.62;
+
+              const parCan = new THREE.Mesh(parBodyGeo, darkSteelMat);
+              parCan.rotation.x = Math.PI / 2;
+              parGrp.add(parCan);
+
+              const parLens = new THREE.Mesh(parLensGeo, isAmber ? parAmberMat : parWarmMat);
+              parLens.position.z = 0.145;
+              parGrp.add(parLens);
+              wg.add(parGrp);
+
+              if (sIdx === 1 || sIdx === 3 || sIdx === 5 || sIdx === 7) {
+                const beamFrom = new THREE.Vector3(sx, 6.76, stageZ + 0.54);
+                const beamTo = new THREE.Vector3(sx * 0.55, 0.4, stageZ + 7.2);
+                const bDist = beamFrom.distanceTo(beamTo);
+                const beam = new THREE.Mesh(stageBeamGeo, beamShaderMat);
+                beam.scale.set(1, bDist, 1);
+                const bDir = beamTo.clone().sub(beamFrom).normalize();
+                beam.position.copy(beamFrom).addScaledVector(bDir, bDist * 0.5);
+                beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), bDir);
+                beam.renderOrder = 3;
+                wg.add(beam);
+              }
+            }
+
+            // 5. Two-Step Crimson Velvet Stage Platform & Draped Honor Console
+            const stageStep1 = new THREE.Mesh(
+              registerDisposable(new THREE.BoxGeometry(8.8, 0.22, 2.55)),
+              crimsonClothMat
+            );
+            stageStep1.position.set(0, 0.11, stageZ + 0.95);
+            stageStep1.receiveShadow = true;
+            wg.add(stageStep1);
+
+            const stageStep1Trim = new THREE.Mesh(
+              registerDisposable(new THREE.BoxGeometry(8.84, 0.035, 2.59)),
+              goldMat
+            );
+            stageStep1Trim.position.set(0, 0.22, stageZ + 0.95);
+            wg.add(stageStep1Trim);
+
+            const stageStep2 = new THREE.Mesh(
+              registerDisposable(new THREE.BoxGeometry(7.9, 0.22, 1.95)),
+              crimsonClothMat
+            );
+            stageStep2.position.set(0, 0.33, stageZ + 0.72);
+            stageStep2.receiveShadow = true;
+            wg.add(stageStep2);
+
+            const stageStep2Trim = new THREE.Mesh(
+              registerDisposable(new THREE.BoxGeometry(7.94, 0.035, 1.99)),
+              goldMat
+            );
+            stageStep2Trim.position.set(0, 0.44, stageZ + 0.72);
+            wg.add(stageStep2Trim);
+
+            // Long Crimson Velvet Draped Honor Table in front of the Backdrop
+            const stageDesk = new THREE.Mesh(
+              registerDisposable(new THREE.BoxGeometry(5.9, 0.84, 0.82)),
+              crimsonClothMat
+            );
+            stageDesk.position.set(0, 0.86, stageZ + 0.86);
+            stageDesk.castShadow = !isSoftwareGl;
+            stageDesk.receiveShadow = true;
+            wg.add(stageDesk);
+
+            const stageDeskTop = new THREE.Mesh(
+              registerDisposable(new THREE.BoxGeometry(6.02, 0.045, 0.9)),
+              goldMat
+            );
+            stageDeskTop.position.set(0, 1.29, stageZ + 0.86);
+            wg.add(stageDeskTop);
+
+            // Engraved front brass honor plaque on the crimson-draped table
+            const stageTablePlaqueTex = registerDisposable(
+              createItemPlaqueTexture(
+                settings.lobbyPlaqueTitle || 'BẢO TÀNG DI SẢN HTV',
+                'SÂN KHẤU TRUNG TÂM · ĐÀI TRUYỀN HÌNH TP.HCM',
+                canvasRedrawTasks
+              )
+            );
+            stageTablePlaqueTex.anisotropy = maxAniso;
+            const stageTablePlaque = new THREE.Mesh(
+              registerDisposable(new THREE.PlaneGeometry(2.3, 0.44)),
+              registerDisposable(
+                new THREE.MeshStandardMaterial({
+                  map: stageTablePlaqueTex,
+                  metalness: 0.7,
+                  roughness: 0.25,
+                })
+              )
+            );
+            stageTablePlaque.position.set(0, 0.86, stageZ + 1.28);
+            wg.add(stageTablePlaque);
+
+            // Tabletop gold floral lamps along the honor table
+            for (const lx of [-2.2, -1.1, 0, 1.1, 2.2]) {
+              const cup = new THREE.Mesh(
+                registerDisposable(new THREE.CylinderGeometry(0.11, 0.07, 0.14, 12)),
+                goldMat
+              );
+              cup.position.set(lx, 1.38, stageZ + 0.86);
+              wg.add(cup);
+
+              const bloom = new THREE.Mesh(
+                registerDisposable(new THREE.SphereGeometry(0.14, 10, 10)),
+                registerDisposable(new THREE.MeshStandardMaterial({ color: 0xffe28a, emissive: 0xff9a28, emissiveIntensity: 0.65, roughness: 0.45 }))
+              );
+              bloom.scale.set(1.2, 0.75, 1.2);
+              bloom.position.set(lx, 1.48, stageZ + 0.86);
+              wg.add(bloom);
+            }
+
+            // Two Lush Potted Gold-Urn Plants flanking the Stage Platform corners
+            const leafMat = registerDisposable(
+              new THREE.MeshStandardMaterial({ color: 0x2f6a2e, roughness: 0.65, metalness: 0.05 })
+            );
+            for (const px of [-3.95, 3.95]) {
+              const pot = new THREE.Mesh(
+                registerDisposable(new THREE.CylinderGeometry(0.28, 0.2, 0.44, 14)),
+                goldMat
+              );
+              pot.position.set(px, 0.45, stageZ + 1.65);
+              wg.add(pot);
+
+              for (let frond = 0; frond < 5; frond++) {
+                const fAngle = (frond / 5) * Math.PI * 2;
+                const foliage = new THREE.Mesh(
+                  registerDisposable(new THREE.ConeGeometry(0.26, 0.72, 7)),
+                  leafMat
+                );
+                foliage.position.set(
+                  px + Math.cos(fAngle) * 0.16,
+                  0.88 + (frond % 2) * 0.14,
+                  stageZ + 1.65 + Math.sin(fAngle) * 0.16
+                );
+                foliage.rotation.z = -Math.cos(fAngle) * 0.35;
+                foliage.rotation.x = Math.sin(fAngle) * 0.35;
+                wg.add(foliage);
+              }
             }
           }
         }
@@ -2493,10 +3016,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         topCornice.position.y = 10.15;
         wg.add(topCornice);
 
-        // Fluted Corinthian column at each rotunda corner
+        // Sleek dark obsidian & gold column at each rotunda corner so red/amber uplights pop
         const colBase = new THREE.Mesh(
           registerDisposable(new THREE.BoxGeometry(0.98, 0.48, 0.98)),
-          creamMarbleMat
+          goldMat
         );
         colBase.position.set(panelWidth / 2, 0.24, 0.44);
         colBase.castShadow = !isSoftwareGl;
@@ -2505,7 +3028,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         const shaft = new THREE.Mesh(
           registerDisposable(new THREE.CylinderGeometry(0.32, 0.38, 8.95, 16)),
-          creamMarbleMat
+          darkMarbleMat
         );
         shaft.position.set(panelWidth / 2, 4.95, 0.44);
         shaft.castShadow = !isSoftwareGl;
@@ -2560,8 +3083,171 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       mainChandelier.position.set(0, 8.35, -1.4);
       scene.add(mainChandelier);
 
-      // === GRAND RECTANGULAR GLASS VITRINE WITH 3 HERITAGE DEVICES + 4 GOLDEN COLUMNS & RED ROPES ===
+      // === GRAND RECTANGULAR GLASS VITRINE WITH 3 HERITAGE DEVICES + GLOWING GALA CARPET & GOLD PILLARS ===
       const vitrineZ = -1.4;
+
+      // Glowing Amber-Gold Bordered Rectangular Red Gala Carpet centered under the Glass Vitrine
+      const galaCarpetCanvas = createGalaStageCarpetCanvas();
+      const galaCarpetTex = registerDisposable(new THREE.CanvasTexture(galaCarpetCanvas));
+      galaCarpetTex.colorSpace = THREE.SRGBColorSpace;
+      galaCarpetTex.anisotropy = maxAniso;
+      const galaCarpetMat = registerDisposable(
+        new THREE.MeshStandardMaterial({
+          map: galaCarpetTex,
+          roughness: 0.78,
+          metalness: 0.06,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+          polygonOffsetUnits: -1,
+        })
+      );
+      const galaCarpet = new THREE.Mesh(
+        registerDisposable(new THREE.PlaneGeometry(10.6, 6.4)),
+        galaCarpetMat
+      );
+      galaCarpet.rotation.x = -Math.PI / 2;
+      galaCarpet.position.set(0, 0.014, vitrineZ);
+      galaCarpet.receiveShadow = true;
+      scene.add(galaCarpet);
+
+      // Luminous LED Amber-Gold Perimeter Outline around the Central Red Gala Carpet
+      const ledStripMat = registerDisposable(
+        new THREE.MeshBasicMaterial({ color: 0xffb336 })
+      );
+      const ledGlowHaloMat = registerDisposable(
+        new THREE.MeshBasicMaterial({
+          color: 0xff8a18,
+          transparent: true,
+          opacity: 0.28,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      for (const sz of [-3.22, 3.22]) {
+        const edgeBar = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(10.68, 0.016, 0.055)),
+          ledStripMat
+        );
+        edgeBar.position.set(0, 0.018, vitrineZ + sz);
+        scene.add(edgeBar);
+
+        const glowStrip = new THREE.Mesh(
+          registerDisposable(new THREE.PlaneGeometry(11.1, 0.36)),
+          ledGlowHaloMat
+        );
+        glowStrip.rotation.x = -Math.PI / 2;
+        glowStrip.position.set(0, 0.012, vitrineZ + sz);
+        scene.add(glowStrip);
+      }
+      for (const sx of [-5.32, 5.32]) {
+        const edgeBar = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(0.055, 0.016, 6.48)),
+          ledStripMat
+        );
+        edgeBar.position.set(sx, 0.018, vitrineZ);
+        scene.add(edgeBar);
+
+        const glowStrip = new THREE.Mesh(
+          registerDisposable(new THREE.PlaneGeometry(0.36, 6.8)),
+          ledGlowHaloMat
+        );
+        glowStrip.rotation.x = -Math.PI / 2;
+        glowStrip.position.set(sx, 0.012, vitrineZ);
+        scene.add(glowStrip);
+      }
+
+      // 4 Tall Golden Ceremonial Columns framing the corners of the Showcase Vitrine on the Gala Carpet
+      for (const [cx, cz] of [
+        [-4.72, vitrineZ - 2.38],
+        [4.72, vitrineZ - 2.38],
+        [-4.72, vitrineZ + 2.38],
+        [4.72, vitrineZ + 2.38],
+      ]) {
+        const pPlinth = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(0.42, 0.14, 0.42)),
+          darkMarbleMat
+        );
+        pPlinth.position.set(cx, 0.08, cz);
+        pPlinth.receiveShadow = true;
+        scene.add(pPlinth);
+
+        const pShaft = new THREE.Mesh(
+          registerDisposable(new THREE.CylinderGeometry(0.11, 0.13, 1.48, 20)),
+          goldMat
+        );
+        pShaft.position.set(cx, 0.89, cz);
+        pShaft.castShadow = !isSoftwareGl;
+        scene.add(pShaft);
+
+        const pDisc = new THREE.Mesh(
+          registerDisposable(new THREE.CylinderGeometry(0.24, 0.18, 0.06, 24)),
+          goldMat
+        );
+        pDisc.position.set(cx, 1.66, cz);
+        scene.add(pDisc);
+
+        const pGlowCap = new THREE.Mesh(
+          registerDisposable(new THREE.CylinderGeometry(0.2, 0.2, 0.025, 24)),
+          sconceBulbMat
+        );
+        pGlowCap.position.set(cx, 1.7, cz);
+        scene.add(pGlowCap);
+      }
+
+      // 2 Symmetrical Crimson-Draped Curator Info Consoles flanking the front carpet edge
+      for (const side of [-1, 1]) {
+        const deskGrp = new THREE.Group();
+        deskGrp.position.set(side * 6.9, 0, 4.8);
+        deskGrp.rotation.y = side * -0.58;
+
+        const deskBody = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(2.35, 0.8, 0.72)),
+          crimsonClothMat
+        );
+        deskBody.position.y = 0.4;
+        deskBody.castShadow = !isSoftwareGl;
+        deskBody.receiveShadow = true;
+        deskGrp.add(deskBody);
+
+        const deskTop = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(2.44, 0.045, 0.78)),
+          goldMat
+        );
+        deskTop.position.y = 0.82;
+        deskGrp.add(deskTop);
+
+        const deskPlaqueTex = registerDisposable(
+          createItemPlaqueTexture(
+            side === -1 ? 'CÁNH TRÁI · TRIỂN LÃM' : 'CÁNH PHẢI · THIẾT BỊ',
+            side === -1 ? settings.leftHallTitle : settings.rightHallTitle,
+            canvasRedrawTasks
+          )
+        );
+        deskPlaqueTex.anisotropy = maxAniso;
+        const deskPlaque = new THREE.Mesh(
+          registerDisposable(new THREE.PlaneGeometry(1.48, 0.34)),
+          registerDisposable(
+            new THREE.MeshStandardMaterial({
+              map: deskPlaqueTex,
+              metalness: 0.65,
+              roughness: 0.25,
+            })
+          )
+        );
+        deskPlaque.position.set(0, 0.42, 0.368);
+        deskGrp.add(deskPlaque);
+
+        const centerBowl = new THREE.Mesh(
+          registerDisposable(new THREE.SphereGeometry(0.13, 10, 10)),
+          registerDisposable(new THREE.MeshStandardMaterial({ color: 0xffd97d, emissive: 0xff9426, emissiveIntensity: 0.45, roughness: 0.4 }))
+        );
+        centerBowl.scale.set(1.3, 0.75, 1.3);
+        centerBowl.position.set(0, 0.9, 0);
+        deskGrp.add(centerBowl);
+
+        scene.add(deskGrp);
+      }
+
       const vitrineGroup = new THREE.Group();
       vitrineGroup.position.set(0, 0, vitrineZ);
 
@@ -3045,7 +3731,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         });
       });
 
-      // Dramatic Grazing Accent Spotlights for Monumental Open Wings, Compact HTV Gold Crest & Grand 16:9 Lobby TV
+      // Dramatic Grazing Accent Spotlights for Monumental Open Wings, Gala Stage Backdrop & Grand 16:9 Lobby TV
       addMuseumArtSpot({
         from: new THREE.Vector3(-6.4, 7.6, -5.8),
         to: new THREE.Vector3(-13.29, 4.8, -13.29),
@@ -3061,11 +3747,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         distance: 17,
       });
       addMuseumArtSpot({
-        from: new THREE.Vector3(0, 9.1, -11.4),
-        to: new THREE.Vector3(0, 8.62, -18.2),
-        weight: 1.85,
-        angle: Math.PI / 6.8,
-        distance: 16,
+        from: new THREE.Vector3(0, 8.2, -10.8),
+        to: new THREE.Vector3(0, 4.4, -17.9),
+        weight: 2.75,
+        angle: Math.PI / 4.2,
+        distance: 18,
       });
       addMuseumArtSpot({
         from: new THREE.Vector3(4.6, 7.2, 0.4),
@@ -3169,7 +3855,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       const tvCabinet = new THREE.Mesh(
         registerDisposable(new THREE.BoxGeometry(2.5, 0.84, 0.56)),
-        walnutMat
+        crimsonClothMat
       );
       tvCabinet.position.y = 0.59;
       tvCabinet.castShadow = !isSoftwareGl;
@@ -3444,10 +4130,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         });
       };
 
-      // Setup Grand Lobby Camera & OrbitControls framed nicely for the spacious rotunda, separated wings, big vitrine & large TV
-      camera.position.set(0, 3.15, 13.0);
+      // Setup Grand Lobby Camera & OrbitControls framed nicely like the Gala Arena Stage perspective
+      camera.position.set(0, 3.65, 13.5);
       controls = new OrbitControls(camera, renderer.domElement);
-      controls.target.set(0, 2.05, -2.2);
+      controls.target.set(0, 2.1, -2.5);
       controls.enablePan = false;
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.06;
