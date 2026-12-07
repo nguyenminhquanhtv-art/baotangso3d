@@ -262,109 +262,119 @@ function createMuseumWallTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Prestigious circular HTV broadcast heritage logo emblem for above the Lobby center arch
+ * Prestigious rectangular gilded HTV heritage plaque texture for above the Lobby center arch
  */
 function createHtvLogoTexture(
   titleText = 'ĐÀI TRUYỀN HÌNH TP. HỒ CHÍ MINH',
   redrawTasks?: Array<() => void>
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 768;
-  canvas.height = 768;
+  canvas.width = 1024;
+  canvas.height = 384;
   const ctx = canvas.getContext('2d')!;
 
   const draw = () => {
-    const cx = 384;
-    const cy = 384;
+    const w = 1024;
+    const h = 384;
+    const cx = w / 2;
 
-    ctx.clearRect(0, 0, 768, 768);
+    ctx.clearRect(0, 0, w, h);
 
-    // Rich royal crimson-burgundy radial crest background
-    const bgGrad = ctx.createRadialGradient(cx, cy - 60, 40, cx, cy, 384);
-    bgGrad.addColorStop(0, '#8a1b1f');
-    bgGrad.addColorStop(0.58, '#4a0b0f');
-    bgGrad.addColorStop(1, '#1e0608');
+    // Rich dark royal mahogany-crimson lacquer plate framed by brushed gold moldings
+    const bgGrad = ctx.createRadialGradient(cx, 155, 30, cx, 192, 540);
+    bgGrad.addColorStop(0, '#5a1515');
+    bgGrad.addColorStop(0.55, '#2b0b0c');
+    bgGrad.addColorStop(1, '#140607');
     ctx.fillStyle = bgGrad;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 380, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(0, 0, w, h);
 
-    // Subtle broadcast sunburst rays
-    ctx.save();
-    ctx.translate(cx, cy);
-    for (let i = 0; i < 24; i++) {
-      ctx.rotate((Math.PI * 2) / 24);
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(245, 206, 118, 0.055)' : 'rgba(0, 0, 0, 0)';
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(-18, -360);
-      ctx.lineTo(18, -360);
-      ctx.closePath();
-      ctx.fill();
-    }
-    ctx.restore();
+    // Subtle warm broadcast halo behind HTV crest
+    const glow = ctx.createRadialGradient(cx, 138, 12, cx, 138, 290);
+    glow.addColorStop(0, 'rgba(247, 211, 122, 0.2)');
+    glow.addColorStop(1, 'rgba(247, 211, 122, 0)');
+    ctx.fillStyle = glow;
+    ctx.fillRect(0, 0, w, h);
 
-    // Concentric brushed-gold architectural rings
-    ctx.strokeStyle = '#e5b961';
+    // Double brushed-gold rectangular framing borders + corner brackets
+    const borderGrad = ctx.createLinearGradient(0, 0, w, h);
+    borderGrad.addColorStop(0, '#c89333');
+    borderGrad.addColorStop(0.35, '#fae09e');
+    borderGrad.addColorStop(0.65, '#dfa844');
+    borderGrad.addColorStop(1, '#b67f24');
+
+    ctx.strokeStyle = borderGrad;
     ctx.lineWidth = 14;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 354, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.strokeRect(14, 14, w - 28, h - 28);
 
-    ctx.strokeStyle = 'rgba(251, 232, 178, 0.65)';
-    ctx.lineWidth = 4;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 330, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.strokeStyle = 'rgba(251, 232, 178, 0.72)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(34, 34, w - 68, h - 68);
 
-    ctx.strokeStyle = 'rgba(229, 185, 97, 0.36)';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 246, 0, Math.PI * 2);
-    ctx.stroke();
+    ctx.fillStyle = '#f3cc78';
+    const bLen = 28;
+    for (const [bx, by, sx, sy] of [
+      [24, 24, 1, 1],
+      [w - 24, 24, -1, 1],
+      [24, h - 24, 1, -1],
+      [w - 24, h - 24, -1, -1],
+    ]) {
+      ctx.fillRect(bx, by, sx * bLen, sy * 5);
+      ctx.fillRect(bx, by, sx * 5, sy * bLen);
+    }
 
-    // Classic RGB broadcast prism ribbons arching gracefully behind HTV monogram
-    const drawRibbon = (radius: number, color: string, startA: number, endA: number, width: number) => {
+    // Classic RGB broadcast prism ribbons subtly sweeping on the left flank of HTV monogram
+    const drawRibbon = (radius: number, color: string, width: number) => {
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(cx, cy + 12, radius, startA, endA);
+      ctx.arc(cx - 115, 142, radius, Math.PI * 0.72, Math.PI * 1.28);
       ctx.stroke();
     };
-    drawRibbon(206, '#ef4444', Math.PI * 1.12, Math.PI * 1.46, 13);
-    drawRibbon(184, '#22c55e', Math.PI * 1.15, Math.PI * 1.49, 12);
-    drawRibbon(162, '#3b82f6', Math.PI * 1.18, Math.PI * 1.52, 11);
+    drawRibbon(112, '#ef4444', 10);
+    drawRibbon(94, '#22c55e', 9);
+    drawRibbon(76, '#3b82f6', 8);
 
-    // Sculpted gold-and-ivory "HTV" emblem typography
+    // Embossed gold-leaf "HTV" emblem typography
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `900 italic 192px ${MUSEUM_SANS_FONT}`;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
-    ctx.fillText('HTV', cx + 4, cy + 2);
+    ctx.font = `900 italic 146px ${MUSEUM_SANS_FONT}`;
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
+    ctx.fillText('HTV', cx + 4, 146);
 
-    const htvGrad = ctx.createLinearGradient(cx - 170, cy - 85, cx + 170, cy + 75);
-    htvGrad.addColorStop(0, '#fffdf5');
-    htvGrad.addColorStop(0.5, '#fae09e');
-    htvGrad.addColorStop(1, '#e6b24c');
+    const htvGrad = ctx.createLinearGradient(cx - 160, 62, cx + 160, 212);
+    htvGrad.addColorStop(0, '#fff7dc');
+    htvGrad.addColorStop(0.38, '#f8dc91');
+    htvGrad.addColorStop(0.7, '#dfb04b');
+    htvGrad.addColorStop(1, '#fff3cc');
     ctx.fillStyle = htvGrad;
-    ctx.fillText('HTV', cx - 6, cy - 8);
+    ctx.fillText('HTV', cx, 140);
 
-    // Decorative gold divider & subtitle
-    ctx.fillStyle = '#e5b961';
-    ctx.fillRect(cx - 150, cy + 104, 300, 3);
+    // Ornate gold divider rule with flanking diamonds
+    ctx.fillStyle = borderGrad;
+    ctx.fillRect(cx - 310, 232, 620, 3);
+    for (const dx of [cx - 318, cx + 318]) {
+      ctx.beginPath();
+      ctx.moveTo(dx, 225);
+      ctx.lineTo(dx + 8, 233.5);
+      ctx.lineTo(dx, 242);
+      ctx.lineTo(dx - 8, 233.5);
+      ctx.closePath();
+      ctx.fill();
+    }
 
+    // Heritage museum title + station subtitle
     ctx.fillStyle = '#fbe9b8';
-    ctx.font = `700 26px ${MUSEUM_SANS_FONT}`;
-    ctx.fillText('BẢO TÀNG DI SẢN'.normalize('NFC'), cx, cy + 144);
+    ctx.font = `700 28px ${MUSEUM_SERIF_FONT}`;
+    ctx.fillText('BẢO TÀNG DI SẢN TRUYỀN HÌNH'.normalize('NFC'), cx, 274);
 
-    ctx.fillStyle = 'rgba(247, 224, 166, 0.85)';
+    ctx.fillStyle = 'rgba(245, 214, 142, 0.9)';
     ctx.font = `600 19px ${MUSEUM_SANS_FONT}`;
     const safeSub = (titleText || 'ĐÀI TRUYỀN HÌNH TP. HỒ CHÍ MINH')
       .normalize('NFC')
       .toUpperCase()
-      .slice(0, 34);
-    ctx.fillText(safeSub, cx, cy + 184);
+      .slice(0, 44);
+    ctx.fillText(safeSub, cx, 318);
   };
 
   draw();
@@ -792,7 +802,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     pmremGenerator.dispose();
     disposables.push(envTarget);
 
-    const camera = new THREE.PerspectiveCamera(48, width / height, 0.1, 160);
+    const camera = new THREE.PerspectiveCamera(room === 'lobby' ? 52 : 48, width / height, 0.1, 160);
 
     // Rich Museum Three-Point & Warm Chandelier Lighting
     const hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x3b2a1e, 0.88);
@@ -804,10 +814,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       keyLight.target.position.set(0, 1.0, -2.0);
       scene.add(keyLight.target);
       keyLight.shadow.mapSize.set(2048, 2048);
-      keyLight.shadow.camera.left = -16.5;
-      keyLight.shadow.camera.right = 16.5;
-      keyLight.shadow.camera.top = 16.5;
-      keyLight.shadow.camera.bottom = -16.5;
+      keyLight.shadow.camera.left = -18.5;
+      keyLight.shadow.camera.right = 18.5;
+      keyLight.shadow.camera.top = 18.5;
+      keyLight.shadow.camera.bottom = -18.5;
       keyLight.shadow.camera.near = 1.0;
       keyLight.shadow.camera.far = 38;
       keyLight.shadow.bias = -0.00035;
@@ -1378,22 +1388,19 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         mesh.receiveShadow = true;
         scene.add(mesh);
       };
-      // Main grand center aisle straight to Center HTV Door
-      addCarpetRunner(0, 12.6, 0, -17.8, 2.85, 0.021);
-      // Collinear runners leading seamlessly into Left Wing (panel 7: -9.1, -15.76) and Right Wing (panel 5: +9.1, -15.76)
-      addCarpetRunner(-1.25, -2.165, -9.1, -15.76, 2.9, 0.018);
-      addCarpetRunner(1.25, -2.165, 9.1, -15.76, 2.9, 0.018);
+      // Main grand center aisle straight to Center HTV Door (clean rotunda floor without side arrow carpets)
+      addCarpetRunner(0, 13.4, 0, -18.4, 2.85, 0.021);
 
-      // Full 360-degree 12-sided Classical Rotunda Walls with Integrated Open Wing Archways (i=7 Left, i=5 Right) & HTV Center Portal (i=6)
-      const rotundaRadius = 18.2;
-      const wallPanels = 12;
+      // Full 360-degree 16-sided Classical Rotunda Walls so Left Wing (i=10) & Right Wing (i=6) sit visibly further from Center HTV Portal (i=8)
+      const rotundaRadius = 18.8;
+      const wallPanels = 16;
       const panelWidth = 2 * rotundaRadius * Math.tan(Math.PI / wallPanels) + 0.22;
       const rotundaUpperGeo = registerDisposable(new THREE.BoxGeometry(panelWidth, 8.75, 0.45));
       const rotundaLowerGeo = registerDisposable(new THREE.BoxGeometry(panelWidth, 1.45, 0.54));
       const rotundaCorniceGeo = registerDisposable(new THREE.BoxGeometry(panelWidth + 0.14, 0.36, 0.68));
 
-      const openHalfW = 2.25;
-      const openPierW = Math.max(1.2, (panelWidth - openHalfW * 2) / 2);
+      const openHalfW = 2.15;
+      const openPierW = Math.max(1.05, (panelWidth - openHalfW * 2) / 2);
       const openPierCenterX = openHalfW + openPierW / 2;
       const openPierUpperGeo = registerDisposable(new THREE.BoxGeometry(openPierW, 8.75, 0.45));
       const openPierLowerGeo = registerDisposable(new THREE.BoxGeometry(openPierW, 1.45, 0.54));
@@ -1401,10 +1408,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const openHeaderGeo = registerDisposable(new THREE.BoxGeometry(openHalfW * 2 + 0.16, 3.35, 0.45));
 
       const spandrelShape = new THREE.Shape();
-      spandrelShape.moveTo(-2.32, 4.55);
-      spandrelShape.lineTo(-2.32, 6.86);
-      spandrelShape.lineTo(2.32, 6.86);
-      spandrelShape.lineTo(2.32, 4.55);
+      spandrelShape.moveTo(-2.22, 4.55);
+      spandrelShape.lineTo(-2.22, 6.86);
+      spandrelShape.lineTo(2.22, 6.86);
+      spandrelShape.lineTo(2.22, 4.55);
       spandrelShape.lineTo(openHalfW, 4.55);
       spandrelShape.absarc(0, 4.55, openHalfW, 0, Math.PI, false);
       spandrelShape.closePath();
@@ -1422,14 +1429,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       );
 
       // Shared wing-preview geometries for deep 3D corridor perspective visible from the Lobby
-      const wingHalfW = 4.25;
+      const wingHalfW = 4.05;
       const wingDepth = 20.5;
       const wingFloorGeo = registerDisposable(new THREE.PlaneGeometry(wingHalfW * 2 + 0.3, wingDepth));
-      const wingCarpetGeo = registerDisposable(new THREE.PlaneGeometry(2.9, wingDepth - 0.1));
+      const wingCarpetGeo = registerDisposable(new THREE.PlaneGeometry(2.8, wingDepth - 0.3));
       const wingWallGeo = registerDisposable(new THREE.BoxGeometry(0.34, 6.85, wingDepth));
       const wingWainscotGeo = registerDisposable(new THREE.BoxGeometry(0.42, 1.38, wingDepth));
       const wingRailGeo = registerDisposable(new THREE.BoxGeometry(0.48, 0.11, wingDepth));
       const wingCrownGeo = registerDisposable(new THREE.BoxGeometry(0.56, 0.26, wingDepth));
+      const wingReturnWallGeo = registerDisposable(new THREE.BoxGeometry(0.95, 6.85, 0.28));
       const wingCeilingGeo = registerDisposable(new THREE.PlaneGeometry(wingHalfW * 2 + 0.5, wingDepth));
       const wingEndWallGeo = registerDisposable(new THREE.BoxGeometry(wingHalfW * 2 + 0.6, 7.2, 0.35));
       const wingPilasterGeo = registerDisposable(new THREE.BoxGeometry(0.18, 5.2, 0.34));
@@ -1478,9 +1486,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         bayGroup.add(spandrelMesh);
 
         // Fluted marble columns + gilded arch ring framing the open entrance
-        for (const sx of [-2.42, 2.42]) {
+        for (const sx of [-2.3, 2.3]) {
           const pBase = new THREE.Mesh(
-            registerDisposable(new THREE.BoxGeometry(0.62, 0.4, 0.66)),
+            registerDisposable(new THREE.BoxGeometry(0.6, 0.4, 0.64)),
             creamMarbleMat
           );
           pBase.position.set(sx, 0.2, 0.16);
@@ -1489,7 +1497,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           bayGroup.add(pBase);
 
           const pCol = new THREE.Mesh(
-            registerDisposable(new THREE.CylinderGeometry(0.22, 0.26, 4.15, 16)),
+            registerDisposable(new THREE.CylinderGeometry(0.21, 0.25, 4.15, 16)),
             creamMarbleMat
           );
           pCol.position.set(sx, 2.46, 0.16);
@@ -1498,7 +1506,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           bayGroup.add(pCol);
 
           const pCap = new THREE.Mesh(
-            registerDisposable(new THREE.BoxGeometry(0.64, 0.28, 0.68)),
+            registerDisposable(new THREE.BoxGeometry(0.62, 0.28, 0.66)),
             goldMat
           );
           pCap.position.set(sx, 4.66, 0.16);
@@ -1508,7 +1516,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         }
 
         const archRing = new THREE.Mesh(
-          registerDisposable(new THREE.TorusGeometry(openHalfW + 0.04, 0.17, 14, 36, Math.PI)),
+          registerDisposable(new THREE.TorusGeometry(openHalfW + 0.04, 0.16, 14, 36, Math.PI)),
           goldMat
         );
         archRing.position.set(0, 4.55, 0.16);
@@ -1536,7 +1544,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         );
         signTex.anisotropy = maxAniso;
         const signFrame = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(4.4, 1.2, 0.18)),
+          registerDisposable(new THREE.BoxGeometry(4.08, 1.12, 0.18)),
           goldMat
         );
         signFrame.position.set(0, 7.82, 0.28);
@@ -1544,7 +1552,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         bayGroup.add(signFrame);
 
         const signFace = new THREE.Mesh(
-          registerDisposable(new THREE.PlaneGeometry(4.16, 1.02)),
+          registerDisposable(new THREE.PlaneGeometry(3.86, 0.94)),
           registerDisposable(
             new THREE.MeshStandardMaterial({
               map: signTex,
@@ -1556,7 +1564,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         signFace.position.set(0, 7.82, 0.38);
         bayGroup.add(signFace);
 
-        for (const sx of [-3.35, 3.35]) {
+        for (const sx of [-2.95, 2.95]) {
           const arm = new THREE.Mesh(
             registerDisposable(new THREE.BoxGeometry(0.14, 0.34, 0.2)),
             goldMat
@@ -1572,19 +1580,20 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           bayGroup.add(bulb);
         }
 
-        // 2. Real Connected 3D Gallery Wing Extending Deep Behind the Open Archway (z_local 0 -> -20.5)
+        // 2. Real Connected 3D Gallery Wing Extending Deep Behind the Open Archway (z_local -0.22 -> -20.72)
         const wing = new THREE.Group();
-        const wingCenterZ = -wingDepth / 2;
+        const wingStartZ = -0.22;
+        const wingCenterZ = wingStartZ - wingDepth / 2;
 
         const wingFloor = new THREE.Mesh(wingFloorGeo, marbleFloorMat);
         wingFloor.rotation.x = -Math.PI / 2;
-        wingFloor.position.set(0, 0.008, wingCenterZ);
+        wingFloor.position.set(0, 0.008, wingCenterZ + 0.18);
         wingFloor.receiveShadow = true;
         wing.add(wingFloor);
 
         const wingCarpet = new THREE.Mesh(wingCarpetGeo, redCarpetMat);
         wingCarpet.rotation.x = -Math.PI / 2;
-        wingCarpet.position.set(0, 0.02, wingCenterZ - 0.04);
+        wingCarpet.position.set(0, 0.02, wingCenterZ - 0.08);
         wingCarpet.receiveShadow = true;
         wing.add(wingCarpet);
 
@@ -1592,6 +1601,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           const wWall = new THREE.Mesh(wingWallGeo, upperWallMat);
           wWall.position.set(side * (wingHalfW + 0.16), 3.42, wingCenterZ);
           wing.add(wWall);
+
+          const wReturn = new THREE.Mesh(wingReturnWallGeo, upperWallMat);
+          wReturn.position.set(side * (wingHalfW - 0.35), 3.42, wingStartZ - 0.06);
+          wing.add(wReturn);
 
           const wWain = new THREE.Mesh(wingWainscotGeo, walnutMat);
           wWain.position.set(side * (wingHalfW + 0.14), 0.69, wingCenterZ);
@@ -1784,9 +1797,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         wg.position.set(Math.sin(a) * rotundaRadius, 0, Math.cos(a) * rotundaRadius);
         wg.rotation.y = a + Math.PI;
 
-        const isLeftWingBay = i === 7;
-        const isRightWingBay = i === 5;
-        const isCenterPortalBay = i === 6;
+        const isLeftWingBay = i === 10;
+        const isRightWingBay = i === 6;
+        const isCenterPortalBay = i === 8;
 
         if (isLeftWingBay) {
           buildOpenGalleryWing(wg, {
@@ -1836,28 +1849,28 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             sconceBulb.position.set(0, 4.74, 0.39);
             wg.add(sconceBulb);
           } else {
-            // Center Ceremonial Doorway + Ornate HTV Logo Medallion right above the center door!
+            // Center Ceremonial Doorway + Rectangular Gilded HTV Plaque right above the center door
             const rearFrame = new THREE.Mesh(
-              registerDisposable(new THREE.BoxGeometry(5.6, 5.8, 0.34)),
+              registerDisposable(new THREE.BoxGeometry(4.95, 5.75, 0.34)),
               darkMarbleMat
             );
-            rearFrame.position.set(0, 2.9, 0.36);
+            rearFrame.position.set(0, 2.88, 0.36);
             rearFrame.castShadow = !isSoftwareGl;
             rearFrame.receiveShadow = true;
             wg.add(rearFrame);
 
             const rearTrim = new THREE.Mesh(
-              registerDisposable(new THREE.BoxGeometry(5.95, 6.1, 0.18)),
+              registerDisposable(new THREE.BoxGeometry(5.28, 6.02, 0.18)),
               goldMat
             );
-            rearTrim.position.set(0, 2.95, 0.28);
+            rearTrim.position.set(0, 2.94, 0.28);
             rearTrim.castShadow = !isSoftwareGl;
             wg.add(rearTrim);
 
             // Ceremonial flanking marble columns & gilded arch around the Center Door
-            for (const sx of [-2.18, 2.18]) {
+            for (const sx of [-1.98, 1.98]) {
               const cBase = new THREE.Mesh(
-                registerDisposable(new THREE.BoxGeometry(0.58, 0.38, 0.58)),
+                registerDisposable(new THREE.BoxGeometry(0.54, 0.38, 0.56)),
                 creamMarbleMat
               );
               cBase.position.set(sx, 0.19, 0.52);
@@ -1866,85 +1879,106 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               wg.add(cBase);
 
               const cCol = new THREE.Mesh(
-                registerDisposable(new THREE.CylinderGeometry(0.21, 0.24, 3.8, 16)),
+                registerDisposable(new THREE.CylinderGeometry(0.2, 0.23, 3.75, 16)),
                 creamMarbleMat
               );
-              cCol.position.set(sx, 2.28, 0.52);
+              cCol.position.set(sx, 2.25, 0.52);
               cCol.castShadow = !isSoftwareGl;
               cCol.receiveShadow = true;
               wg.add(cCol);
 
               const cCap = new THREE.Mesh(
-                registerDisposable(new THREE.BoxGeometry(0.6, 0.26, 0.6)),
+                registerDisposable(new THREE.BoxGeometry(0.56, 0.26, 0.58)),
                 goldMat
               );
-              cCap.position.set(sx, 4.28, 0.52);
+              cCap.position.set(sx, 4.24, 0.52);
               cCap.castShadow = !isSoftwareGl;
               wg.add(cCap);
             }
 
             const centerArchRing = new THREE.Mesh(
-              registerDisposable(new THREE.TorusGeometry(2.04, 0.15, 14, 36, Math.PI)),
+              registerDisposable(new THREE.TorusGeometry(1.88, 0.15, 14, 36, Math.PI)),
               goldMat
             );
-            centerArchRing.position.set(0, 4.18, 0.52);
+            centerArchRing.position.set(0, 4.14, 0.52);
             centerArchRing.castShadow = !isSoftwareGl;
             wg.add(centerArchRing);
 
             // Crimson velvet lunette + closed ceremonial walnut-gold center portal doors
             const centerLunette = new THREE.Mesh(
-              registerDisposable(new THREE.CircleGeometry(1.9, 32, 0, Math.PI)),
+              registerDisposable(new THREE.CircleGeometry(1.74, 32, 0, Math.PI)),
               registerDisposable(new THREE.MeshStandardMaterial({ color: 0x5c1111, roughness: 0.78 }))
             );
-            centerLunette.position.set(0, 4.18, 0.55);
+            centerLunette.position.set(0, 4.14, 0.55);
             wg.add(centerLunette);
 
             for (const side of [-1, 1]) {
               const cLeaf = new THREE.Mesh(
-                registerDisposable(new THREE.BoxGeometry(1.78, 4.15, 0.12)),
+                registerDisposable(new THREE.BoxGeometry(1.64, 4.12, 0.12)),
                 walnutMat
               );
-              cLeaf.position.set(side * 0.92, 2.08, 0.54);
+              cLeaf.position.set(side * 0.85, 2.06, 0.54);
               cLeaf.receiveShadow = true;
               wg.add(cLeaf);
 
-              for (const py of [1.1, 3.05]) {
+              for (const py of [1.1, 3.02]) {
                 const cInset = new THREE.Mesh(
-                  registerDisposable(new THREE.BoxGeometry(1.26, 1.48, 0.14)),
+                  registerDisposable(new THREE.BoxGeometry(1.16, 1.46, 0.14)),
                   goldMat
                 );
-                cInset.position.set(side * 0.92, py, 0.55);
+                cInset.position.set(side * 0.85, py, 0.55);
                 wg.add(cInset);
               }
             }
 
-            // Sculpted Gilded HTV Logo Medallion mounted prominently above the Center Door
+            // Sculpted Rectangular Gilded HTV Heritage Plaque mounted prominently above the Center Door
             const htvCrestY = 7.42;
-            const htvCrestZ = 0.54;
+            const htvCrestZ = 0.52;
 
             const logoBackplate = new THREE.Mesh(
-              registerDisposable(new THREE.CylinderGeometry(1.26, 1.32, 0.14, 48)),
+              registerDisposable(new THREE.BoxGeometry(4.12, 1.66, 0.14)),
               goldMat
             );
-            logoBackplate.rotation.x = Math.PI / 2;
-            logoBackplate.position.set(0, htvCrestY, htvCrestZ - 0.04);
+            logoBackplate.position.set(0, htvCrestY, htvCrestZ);
             logoBackplate.castShadow = !isSoftwareGl;
             wg.add(logoBackplate);
 
-            const logoBezelRing = new THREE.Mesh(
-              registerDisposable(new THREE.TorusGeometry(1.24, 0.1, 14, 48)),
+            const logoInnerBezel = new THREE.Mesh(
+              registerDisposable(new THREE.BoxGeometry(3.88, 1.44, 0.18)),
               goldMat
             );
-            logoBezelRing.position.set(0, htvCrestY, htvCrestZ + 0.04);
-            logoBezelRing.castShadow = !isSoftwareGl;
-            wg.add(logoBezelRing);
+            logoInnerBezel.position.set(0, htvCrestY, htvCrestZ + 0.02);
+            logoInnerBezel.castShadow = !isSoftwareGl;
+            wg.add(logoInnerBezel);
+
+            const logoTopPediment = new THREE.Mesh(
+              registerDisposable(new THREE.BoxGeometry(4.32, 0.16, 0.24)),
+              goldMat
+            );
+            logoTopPediment.position.set(0, htvCrestY + 0.9, htvCrestZ + 0.02);
+            logoTopPediment.castShadow = !isSoftwareGl;
+            wg.add(logoTopPediment);
 
             const logoPedestalBar = new THREE.Mesh(
-              registerDisposable(new THREE.BoxGeometry(2.6, 0.18, 0.24)),
+              registerDisposable(new THREE.BoxGeometry(4.32, 0.18, 0.26)),
               goldMat
             );
-            logoPedestalBar.position.set(0, 6.18, htvCrestZ);
+            logoPedestalBar.position.set(0, htvCrestY - 0.91, htvCrestZ + 0.02);
+            logoPedestalBar.castShadow = !isSoftwareGl;
             wg.add(logoPedestalBar);
+
+            const rosetteGeo = registerDisposable(new THREE.CylinderGeometry(0.065, 0.075, 0.06, 16));
+            for (const [rx, ry] of [
+              [-1.92, htvCrestY + 0.68],
+              [1.92, htvCrestY + 0.68],
+              [-1.92, htvCrestY - 0.68],
+              [1.92, htvCrestY - 0.68],
+            ]) {
+              const rosette = new THREE.Mesh(rosetteGeo, goldMat);
+              rosette.rotation.x = Math.PI / 2;
+              rosette.position.set(rx, ry, htvCrestZ + 0.12);
+              wg.add(rosette);
+            }
 
             const htvLogoTex = registerDisposable(
               createHtvLogoTexture(settings.siteTitle || 'ĐÀI TRUYỀN HÌNH TP. HỒ CHÍ MINH', canvasRedrawTasks)
@@ -1953,18 +1987,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             const htvLogoMat = registerDisposable(
               new THREE.MeshStandardMaterial({
                 map: htvLogoTex,
-                roughness: 0.24,
-                metalness: 0.18,
-                emissive: new THREE.Color(0x3a1008),
-                emissiveIntensity: 0.38,
+                roughness: 0.22,
+                metalness: 0.28,
+                emissive: new THREE.Color(0x3a1408),
+                emissiveIntensity: 0.34,
               })
             );
-            const htvLogoDisc = new THREE.Mesh(
-              registerDisposable(new THREE.CircleGeometry(1.16, 48)),
+            const htvLogoBoard = new THREE.Mesh(
+              registerDisposable(new THREE.PlaneGeometry(3.72, 1.36)),
               htvLogoMat
             );
-            htvLogoDisc.position.set(0, htvCrestY, htvCrestZ + 0.055);
-            wg.add(htvLogoDisc);
+            htvLogoBoard.position.set(0, htvCrestY, htvCrestZ + 0.118);
+            wg.add(htvLogoBoard);
 
             if (settings.logoUrl && settings.logoUrl.trim()) {
               const resolvedLogo = resolveDriveMediaUrl(settings.logoUrl, 'image');
@@ -1988,7 +2022,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 },
                 undefined,
                 () => {
-                  // Keep crisp procedural HTV emblem on failure
+                  // Keep crisp procedural HTV rectangular plaque on failure
                 }
               );
             }
@@ -2001,28 +2035,28 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         // Fluted Corinthian column at each rotunda corner
         const colBase = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(1.06, 0.48, 1.06)),
+          registerDisposable(new THREE.BoxGeometry(0.98, 0.48, 0.98)),
           creamMarbleMat
         );
-        colBase.position.set(panelWidth / 2, 0.24, 0.48);
+        colBase.position.set(panelWidth / 2, 0.24, 0.44);
         colBase.castShadow = !isSoftwareGl;
         colBase.receiveShadow = true;
         wg.add(colBase);
 
         const shaft = new THREE.Mesh(
-          registerDisposable(new THREE.CylinderGeometry(0.35, 0.41, 8.95, 16)),
+          registerDisposable(new THREE.CylinderGeometry(0.32, 0.38, 8.95, 16)),
           creamMarbleMat
         );
-        shaft.position.set(panelWidth / 2, 4.95, 0.48);
+        shaft.position.set(panelWidth / 2, 4.95, 0.44);
         shaft.castShadow = !isSoftwareGl;
         shaft.receiveShadow = true;
         wg.add(shaft);
 
         const cap = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(1.08, 0.42, 1.08)),
+          registerDisposable(new THREE.BoxGeometry(1.0, 0.42, 1.0)),
           goldMat
         );
-        cap.position.set(panelWidth / 2, 9.64, 0.48);
+        cap.position.set(panelWidth / 2, 9.64, 0.44);
         cap.castShadow = !isSoftwareGl;
         cap.receiveShadow = true;
         wg.add(cap);
@@ -2032,7 +2066,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       // Grand Coffered Rotunda Ceiling + Illuminated Golden Skylight Oculus
       const ceiling = new THREE.Mesh(
-        registerDisposable(new THREE.CircleGeometry(19.0, 48)),
+        registerDisposable(new THREE.CircleGeometry(20.0, 64)),
         registerDisposable(new THREE.MeshStandardMaterial({ color: 0x241a13, roughness: 0.85 }))
       );
       ceiling.rotation.x = Math.PI / 2;
@@ -2578,79 +2612,100 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         });
       });
 
-      // Dramatic Grazing Accent Spotlights for Left & Right Open Wing Archways, Center HTV Logo & 16:9 Lobby TV
+      // Dramatic Grazing Accent Spotlights for Separated Left & Right Open Wings, Rectangular Center HTV Plaque & Grand 16:9 Lobby TV
       addMuseumArtSpot({
-        from: new THREE.Vector3(-4.2, 7.2, -8.2),
-        to: new THREE.Vector3(-9.1, 4.2, -15.76),
-        weight: 2.2,
-        angle: Math.PI / 6.5,
-        distance: 15,
-      });
-      addMuseumArtSpot({
-        from: new THREE.Vector3(4.2, 7.2, -8.2),
-        to: new THREE.Vector3(9.1, 4.2, -15.76),
-        weight: 2.2,
-        angle: Math.PI / 6.5,
-        distance: 15,
-      });
-      addMuseumArtSpot({
-        from: new THREE.Vector3(0, 8.6, -10.5),
-        to: new THREE.Vector3(0, 6.2, -17.5),
-        weight: 2.25,
-        angle: Math.PI / 6.5,
-        distance: 15,
-      });
-      addMuseumArtSpot({
-        from: new THREE.Vector3(4.2, 6.85, -0.4),
-        to: new THREE.Vector3(10.6, 2.15, -2.4),
-        weight: 1.75,
-        angle: Math.PI / 8,
+        from: new THREE.Vector3(-6.4, 7.2, -5.8),
+        to: new THREE.Vector3(-13.29, 4.2, -13.29),
+        weight: 2.35,
+        angle: Math.PI / 6.2,
         distance: 16,
+      });
+      addMuseumArtSpot({
+        from: new THREE.Vector3(6.4, 7.2, -5.8),
+        to: new THREE.Vector3(13.29, 4.2, -13.29),
+        weight: 2.35,
+        angle: Math.PI / 6.2,
+        distance: 16,
+      });
+      addMuseumArtSpot({
+        from: new THREE.Vector3(0, 8.6, -11.2),
+        to: new THREE.Vector3(0, 7.25, -18.1),
+        weight: 2.35,
+        angle: Math.PI / 6.0,
+        distance: 16,
+      });
+      addMuseumArtSpot({
+        from: new THREE.Vector3(4.6, 7.2, 0.4),
+        to: new THREE.Vector3(9.6, 2.55, -1.8),
+        weight: 1.9,
+        angle: Math.PI / 7.5,
+        distance: 17,
       });
 
       applyHallLighting(settings);
 
-      // === 16:9 GRAND LOBBY TELEVISION DISPLAY & MP4 PLAYER ===
+      // === GRAND 16:9 LUXURY LOBBY TELEVISION DISPLAY & MP4 PLAYER ===
       const hasLobbyTvVideo = Boolean(settings.lobbyTvVideoUrl && settings.lobbyTvVideoUrl.trim());
       const resolvedLobbyTvUrl = hasLobbyTvVideo
         ? resolveDriveMediaUrl(settings.lobbyTvVideoUrl, 'video')
         : '';
 
       const tvGroup = new THREE.Group();
-      tvGroup.position.set(10.6, 0, -2.4);
-      tvGroup.rotation.y = -0.78;
+      tvGroup.position.set(9.6, 0, -1.8);
+      tvGroup.rotation.y = -0.82;
 
+      // Tiered Nero Marquina marble & brushed-gold museum credenza base
       const tvPlinth = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(2.28, 0.14, 0.92)),
+        registerDisposable(new THREE.BoxGeometry(3.08, 0.12, 1.06)),
         darkMarbleMat
       );
-      tvPlinth.position.y = 0.07;
+      tvPlinth.position.y = 0.06;
       tvPlinth.castShadow = !isSoftwareGl;
       tvPlinth.receiveShadow = true;
       tvGroup.add(tvPlinth);
 
       const tvPlinthTrim = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(2.34, 0.04, 0.96)),
+        registerDisposable(new THREE.BoxGeometry(2.92, 0.05, 0.94)),
         goldMat
       );
-      tvPlinthTrim.position.y = 0.15;
+      tvPlinthTrim.position.y = 0.145;
+      tvPlinthTrim.castShadow = !isSoftwareGl;
       tvPlinthTrim.receiveShadow = true;
       tvGroup.add(tvPlinthTrim);
 
       const tvCabinet = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(1.62, 0.86, 0.46)),
+        registerDisposable(new THREE.BoxGeometry(2.5, 0.84, 0.56)),
         walnutMat
       );
-      tvCabinet.position.y = 0.6;
+      tvCabinet.position.y = 0.59;
       tvCabinet.castShadow = !isSoftwareGl;
       tvCabinet.receiveShadow = true;
       tvGroup.add(tvCabinet);
 
+      const tvCabinetTop = new THREE.Mesh(
+        registerDisposable(new THREE.BoxGeometry(2.64, 0.06, 0.64)),
+        darkMarbleMat
+      );
+      tvCabinetTop.position.y = 1.03;
+      tvCabinetTop.castShadow = !isSoftwareGl;
+      tvCabinetTop.receiveShadow = true;
+      tvGroup.add(tvCabinetTop);
+
+      // Fluted vertical brushed-gold slats adorning left & right sides of the console cabinet
+      const slatGeo = registerDisposable(new THREE.BoxGeometry(0.035, 0.66, 0.04));
+      for (const side of [-1, 1]) {
+        for (let k = 0; k < 4; k++) {
+          const slat = new THREE.Mesh(slatGeo, goldMat);
+          slat.position.set(side * (0.88 + k * 0.095), 0.59, 0.285);
+          tvGroup.add(slat);
+        }
+      }
+
       const tvCabTrim = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(1.42, 0.66, 0.04)),
+        registerDisposable(new THREE.BoxGeometry(1.56, 0.5, 0.04)),
         goldMat
       );
-      tvCabTrim.position.set(0, 0.6, 0.22);
+      tvCabTrim.position.set(0, 0.59, 0.275);
       tvGroup.add(tvCabTrim);
 
       const tvPedestalPlaqueTex = registerDisposable(
@@ -2663,7 +2718,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       );
       tvPedestalPlaqueTex.anisotropy = maxAniso;
       const tvPedestalPlaque = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(1.26, 0.34)),
+        registerDisposable(new THREE.PlaneGeometry(1.44, 0.38)),
         registerDisposable(
           new THREE.MeshStandardMaterial({
             map: tvPedestalPlaqueTex,
@@ -2672,50 +2727,86 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           })
         )
       );
-      tvPedestalPlaque.position.set(0, 0.6, 0.246);
+      tvPedestalPlaque.position.set(0, 0.59, 0.3);
       tvGroup.add(tvPedestalPlaque);
 
-      for (const sx of [-0.56, 0.56]) {
-        const riser = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(0.11, 0.52, 0.14)),
+      // Architectural dual brass stanchion columns & back spine supporting the oversized screen
+      for (const sx of [-0.74, 0.74]) {
+        const riserBase = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(0.2, 0.06, 0.22)),
           goldMat
         );
-        riser.position.set(sx, 1.24, -0.02);
+        riserBase.position.set(sx, 1.09, -0.02);
+        tvGroup.add(riserBase);
+
+        const riser = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(0.11, 0.56, 0.14)),
+          goldMat
+        );
+        riser.position.set(sx, 1.38, -0.04);
         riser.castShadow = !isSoftwareGl;
         tvGroup.add(riser);
       }
 
+      // Soft ambient warm gallery halo behind the screen chassis
+      const tvBackHalo = new THREE.Mesh(
+        registerDisposable(new THREE.PlaneGeometry(4.5, 2.85)),
+        warmGlowMat
+      );
+      tvBackHalo.position.set(0, 2.52, -0.1);
+      tvGroup.add(tvBackHalo);
+
+      const tvScreenCenterY = 2.52;
+
+      // Sculpted Brushed-Gold Outer Frame + Obsidian Glass Inner Bezel + Crown Rail
       const tvOuterFrame = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(3.18, 1.88, 0.12)),
+        registerDisposable(new THREE.BoxGeometry(3.98, 2.37, 0.11)),
         goldMat
       );
-      tvOuterFrame.position.set(0, 2.24, 0);
+      tvOuterFrame.position.set(0, tvScreenCenterY, 0);
       tvOuterFrame.castShadow = !isSoftwareGl;
       tvOuterFrame.receiveShadow = true;
       tvGroup.add(tvOuterFrame);
 
+      const tvCrownRail = new THREE.Mesh(
+        registerDisposable(new THREE.BoxGeometry(4.1, 0.075, 0.15)),
+        goldMat
+      );
+      tvCrownRail.position.set(0, tvScreenCenterY + 1.21, 0.01);
+      tvCrownRail.castShadow = !isSoftwareGl;
+      tvGroup.add(tvCrownRail);
+
       const tvInnerBezel = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(3.02, 1.72, 0.135)),
+        registerDisposable(new THREE.BoxGeometry(3.82, 2.21, 0.125)),
         darkMarbleMat
       );
-      tvInnerBezel.position.set(0, 2.24, 0.008);
+      tvInnerBezel.position.set(0, tvScreenCenterY, 0.008);
       tvGroup.add(tvInnerBezel);
 
+      // Architectural Soundbar with Brushed Gold Accent Trim
       const tvSoundbar = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(2.88, 0.1, 0.15)),
+        registerDisposable(new THREE.BoxGeometry(3.68, 0.13, 0.16)),
         darkMarbleMat
       );
-      tvSoundbar.position.set(0, 1.38, 0.02);
+      tvSoundbar.position.set(0, 1.43, 0.025);
+      tvSoundbar.castShadow = !isSoftwareGl;
       tvGroup.add(tvSoundbar);
+
+      const tvSoundbarTrim = new THREE.Mesh(
+        registerDisposable(new THREE.BoxGeometry(3.52, 0.024, 0.172)),
+        goldMat
+      );
+      tvSoundbarTrim.position.set(0, 1.43, 0.026);
+      tvGroup.add(tvSoundbarTrim);
 
       const tvPowerLedMat = registerDisposable(
         new THREE.MeshBasicMaterial({ color: hasLobbyTvVideo ? 0x34d399 : 0xfbbf24 })
       );
       const tvPowerLed = new THREE.Mesh(
-        registerDisposable(new THREE.SphereGeometry(0.022, 10, 10)),
+        registerDisposable(new THREE.SphereGeometry(0.026, 10, 10)),
         tvPowerLedMat
       );
-      tvPowerLed.position.set(1.34, 1.38, 0.095);
+      tvPowerLed.position.set(1.74, 1.43, 0.112);
       tvGroup.add(tvPowerLed);
 
       const tvIdleTex = registerDisposable(
@@ -2735,27 +2826,27 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           map: tvIdleTex,
         })
       );
-      // Exact 16:9 screen dimensions (2.88m x 1.62m)
+      // Larger exact 16:9 screen dimensions (3.68m x 2.07m)
       const tvScreen = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(2.88, 1.62)),
+        registerDisposable(new THREE.PlaneGeometry(3.68, 2.07)),
         tvScreenMat
       );
-      tvScreen.position.set(0, 2.24, 0.082);
+      tvScreen.position.set(0, tvScreenCenterY, 0.082);
       tvGroup.add(tvScreen);
 
       const tvHitbox = new THREE.Mesh(
-        registerDisposable(new THREE.BoxGeometry(3.32, 3.15, 0.85)),
+        registerDisposable(new THREE.BoxGeometry(4.15, 3.85, 0.95)),
         registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
       );
-      tvHitbox.position.set(0, 1.78, 0.12);
+      tvHitbox.position.set(0, 1.98, 0.12);
       tvHitbox.layers.set(1);
       tvGroup.add(tvHitbox);
 
       scene.add(tvGroup);
 
       tvGroup.updateMatrixWorld(true);
-      const tvViewCamPos = new THREE.Vector3(0.15, 2.28, 4.35).applyMatrix4(tvGroup.matrixWorld);
-      const tvViewLookPos = new THREE.Vector3(0, 2.15, 0).applyMatrix4(tvGroup.matrixWorld);
+      const tvViewCamPos = new THREE.Vector3(0.15, 2.54, 5.45).applyMatrix4(tvGroup.matrixWorld);
+      const tvViewLookPos = new THREE.Vector3(0, 2.46, 0).applyMatrix4(tvGroup.matrixWorld);
 
       const tvTargetInfo: ClickTarget = {
         portal: 'tv-toggle',
@@ -2859,15 +2950,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         });
       };
 
-      // Setup Grand Lobby Camera & OrbitControls framed nicely for the spacious rotunda & big vitrine
-      camera.position.set(0, 3.05, 11.4);
+      // Setup Grand Lobby Camera & OrbitControls framed nicely for the spacious rotunda, separated wings, big vitrine & large TV
+      camera.position.set(0, 3.15, 13.0);
       controls = new OrbitControls(camera, renderer.domElement);
-      controls.target.set(0, 2.0, -2.2);
+      controls.target.set(0, 2.05, -2.2);
       controls.enablePan = false;
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.06;
       controls.minDistance = 5.0;
-      controls.maxDistance = 16.2;
+      controls.maxDistance = 17.8;
       controls.minPolarAngle = 0.85;
       controls.maxPolarAngle = 1.48;
       controls.minAzimuthAngle = -1.04;
