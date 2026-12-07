@@ -44,6 +44,7 @@ interface MuseumHall3DProps {
   onRoomChange: (nextRoom: HallRoom, corridorZ?: number) => void;
   onSelectExhibit: (exhibit: MuseumExhibit, corridorZ: number) => void;
   onLobbyTvPlaybackChange?: (playing: boolean) => void;
+  onSideRoomEnterStart?: (target: 'paintings' | 'exhibits') => void;
   hallActionsRef?: React.MutableRefObject<MuseumHallActions | null>;
 }
 
@@ -1202,6 +1203,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   onRoomChange,
   onSelectExhibit,
   onLobbyTvPlaybackChange,
+  onSideRoomEnterStart,
   hallActionsRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1231,9 +1233,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   const onRoomChangeRef = useRef(onRoomChange);
   const onSelectExhibitRef = useRef(onSelectExhibit);
   const onLobbyTvPlaybackChangeRef = useRef(onLobbyTvPlaybackChange);
+  const onSideRoomEnterStartRef = useRef(onSideRoomEnterStart);
   onRoomChangeRef.current = onRoomChange;
   onSelectExhibitRef.current = onSelectExhibit;
   onLobbyTvPlaybackChangeRef.current = onLobbyTvPlaybackChange;
+  onSideRoomEnterStartRef.current = onSideRoomEnterStart;
 
   const corridorControlRef = useRef<{
     moveStep: (deltaZ: number) => void;
@@ -1431,16 +1435,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       weight: number;
       tintHex?: number;
     }> = [];
-    const vitrineTurntables: Array<{
-      holder: THREE.Group;
-      baseYaw: number;
-      cycleDuration: number;
-      phaseOffset: number;
-      activeRatio: number;
-      maxAngularSpeed: number;
-      accumulatedAngle: number;
-    }> = [];
-    let vitrineElapsed = 0;
     let lobbyVitrineInnerPoint: THREE.PointLight | null = null;
     let lobbyBeamShaderMat: THREE.ShaderMaterial | null = null;
     let carpetBeamShaderMat: THREE.ShaderMaterial | null = null;
@@ -2224,6 +2218,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let isTvPlaying = false;
     let tvToggleFn: () => void = () => {};
     let tvStopFn: (notifyParent?: boolean) => void = () => {};
+    let cleanupTvAutoUnmute: () => void = () => {};
     let lobbyGlideGoal: { camPos: THREE.Vector3; targetPos: THREE.Vector3 } | null = null;
     const lobbyPaintingPoses: Array<{ camPos: THREE.Vector3; lookAt: THREE.Vector3 }> = [];
 
@@ -3914,16 +3909,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           modelHolder.rotation.y = slotYaw[slotIdx];
           vitrineGroup.add(modelHolder);
 
-          vitrineTurntables.push({
-            holder: modelHolder,
-            baseYaw: slotYaw[slotIdx],
-            cycleDuration: 9.6,
-            phaseOffset: slotIdx * 3.2,
-            activeRatio: 0.52,
-            maxAngularSpeed: 0.36,
-            accumulatedAngle: 0,
-          });
-
           mountLobbyGlbExhibit(slotExhibit, modelHolder, 1.32);
 
           const miniPlaqueTex = registerDisposable(
@@ -4417,11 +4402,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const tvViewCamPos = new THREE.Vector3(0.15, 2.54, 5.45).applyMatrix4(tvGroup.matrixWorld);
       const tvViewLookPos = new THREE.Vector3(0, 2.46, 0).applyMatrix4(tvGroup.matrixWorld);
 
+      let isTvAutoMutedPending = false;
+
       const tvTargetInfo: ClickTarget = {
         portal: 'tv-toggle',
         label: settings.lobbyTvVideoTitle || 'Tivi Đại Sảnh 16:9',
         sublabel: hasLobbyTvVideo
-          ? 'Nhấn để phát video MP4 (nhạc nền sẽ tự tạm dừng)'
+          ? 'Đang chuẩn bị phát video · Nhấn vào tivi để điều khiển'
           : 'Chưa có file MP4 · Hãy tải lên trong Quản trị',
         focusCamPos: tvViewCamPos,
         focusLookAt: tvViewLookPos,
@@ -4429,6 +4416,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       clickTargets.set(tvHitbox, tvTargetInfo);
 
       tvStopFn = (notifyParent = true) => {
+        isTvAutoMutedPending = false;
+        cleanupTvAutoUnmute();
+        cleanupTvAutoUnmute = () => {};
         if (tvVideoEl) {
           try {
             tvVideoEl.pause();
@@ -4442,7 +4432,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         tvPowerLedMat.color.setHex(hasLobbyTvVideo ? 0x34d399 : 0xfbbf24);
         isTvPlaying = false;
         tvTargetInfo.sublabel = hasLobbyTvVideo
-          ? 'Nhấn để phát video MP4 (nhạc nền sẽ tự tạm dừng)'
+          ? 'Nhấn để phát video MP4'
           : 'Chưa có file MP4 · Hãy tải lên trong Quản trị';
         if (notifyParent) {
           onLobbyTvPlaybackChangeRef.current?.(false);
@@ -4450,15 +4440,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         requestRender();
       };
 
-      tvToggleFn = () => {
-        if (isTvPlaying) {
-          tvStopFn(true);
-          return;
-        }
+      const startTvPlayback = (glideCamera: boolean) => {
         if (!resolvedLobbyTvUrl) {
-          setTvNotice(
-            'Chưa có tệp video MP4 cho Tivi Đại sảnh. Hãy vào Quản trị → Giao diện, Sảnh 3D & Nhạc nền để tải file MP4.'
-          );
+          if (glideCamera) {
+            setTvNotice(
+              'Chưa có tệp video MP4 cho Tivi Đại sảnh. Hãy vào Quản trị → Giao diện, Sảnh 3D & Nhạc nền để tải file MP4.'
+            );
+          }
           return;
         }
 
@@ -4469,21 +4457,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           tvVideoEl.crossOrigin = 'anonymous';
           tvVideoEl.playsInline = true;
           tvVideoEl.preload = 'auto';
-          tvVideoEl.loop = false;
+          tvVideoEl.loop = true;
           tvVideoEl.muted = false;
           tvVideoEl.src = resolvedLobbyTvUrl;
-
-          tvVideoEl.addEventListener('ended', () => {
-            if (disposed) return;
-            tvStopFn(true);
-          });
 
           tvVideoEl.addEventListener('error', () => {
             if (disposed) return;
             tvStopFn(true);
-            setTvNotice(
-              'Không thể phát video MP4 này. Hãy kiểm tra file MP4 chuẩn H.264/AAC và quyền chia sẻ công khai.'
-            );
+            if (glideCamera) {
+              setTvNotice(
+                'Không thể phát video MP4 này. Hãy kiểm tra file MP4 chuẩn H.264/AAC và quyền chia sẻ công khai.'
+              );
+            }
           });
 
           tvVideoTex = new THREE.VideoTexture(tvVideoEl);
@@ -4499,23 +4484,93 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           }
         }
 
+        tvVideoEl.muted = false;
+        isTvAutoMutedPending = false;
+        cleanupTvAutoUnmute();
+        cleanupTvAutoUnmute = () => {};
+
         tvScreenMat.map = tvVideoTex;
         tvScreenMat.needsUpdate = true;
         tvPowerLedMat.color.setHex(0xf87171);
         isTvPlaying = true;
-        tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng và phát lại nhạc nền';
-        lobbyGlideGoal = {
-          camPos: tvViewCamPos.clone(),
-          targetPos: tvViewLookPos.clone(),
-        };
+        tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
+        if (glideCamera) {
+          lobbyGlideGoal = {
+            camPos: tvViewCamPos.clone(),
+            targetPos: tvViewLookPos.clone(),
+          };
+        }
         requestRender();
 
-        void tvVideoEl.play().catch(() => {
-          if (disposed) return;
-          tvStopFn(true);
-          setTvNotice('Trình duyệt không thể phát video MP4. Vui lòng bấm lại vào màn hình tivi.');
+        const activeVideoEl = tvVideoEl;
+        void activeVideoEl.play().catch(() => {
+          if (disposed || !isTvPlaying || tvVideoEl !== activeVideoEl) return;
+          // Autoplay with sound blocked on initial load: play visually muted and unmute on first interaction
+          activeVideoEl.muted = true;
+          isTvAutoMutedPending = true;
+          tvTargetInfo.sublabel = 'Đang phát video (chạm màn hình để bật tiếng)';
+          void activeVideoEl
+            .play()
+            .then(() => {
+              if (disposed || !isTvPlaying || !isTvAutoMutedPending || tvVideoEl !== activeVideoEl) {
+                return;
+              }
+              const unlockSound = () => {
+                cleanupTvAutoUnmute();
+                cleanupTvAutoUnmute = () => {};
+                if (disposed || !isTvPlaying || !isTvAutoMutedPending || tvVideoEl !== activeVideoEl) {
+                  return;
+                }
+                activeVideoEl.muted = false;
+                isTvAutoMutedPending = false;
+                tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
+              };
+              window.addEventListener('pointerdown', unlockSound, { passive: true });
+              window.addEventListener('touchstart', unlockSound, { passive: true });
+              window.addEventListener('keydown', unlockSound, { passive: true });
+              cleanupTvAutoUnmute = () => {
+                window.removeEventListener('pointerdown', unlockSound);
+                window.removeEventListener('touchstart', unlockSound);
+                window.removeEventListener('keydown', unlockSound);
+              };
+            })
+            .catch(() => {
+              if (disposed) return;
+              tvStopFn(true);
+              if (glideCamera) {
+                setTvNotice(
+                  'Trình duyệt không thể phát video MP4. Vui lòng bấm lại vào màn hình tivi.'
+                );
+              }
+            });
         });
       };
+
+      tvToggleFn = () => {
+        if (isTvPlaying) {
+          if (isTvAutoMutedPending && tvVideoEl) {
+            tvVideoEl.muted = false;
+            isTvAutoMutedPending = false;
+            cleanupTvAutoUnmute();
+            cleanupTvAutoUnmute = () => {};
+            tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
+            lobbyGlideGoal = {
+              camPos: tvViewCamPos.clone(),
+              targetPos: tvViewLookPos.clone(),
+            };
+            requestRender();
+            return;
+          }
+          tvStopFn(true);
+          return;
+        }
+        startTvPlayback(true);
+      };
+
+      // Auto-start the 16:9 Lobby TV when entering the Lobby (background music stays off until entering a side room)
+      if (resolvedLobbyTvUrl) {
+        startTvPlayback(false);
+      }
 
       // Setup Grand Lobby Camera & Full-360° OrbitControls (allowing walking right up to any rotunda wall painting)
       camera.position.set(0, 3.65, 13.5);
@@ -5059,22 +5114,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         let needsMoreFrames = isTvPlaying;
 
-        if (room === 'lobby' && vitrineTurntables.length > 0) {
-          const turnDt = Math.min(0.15, rawDt);
-          vitrineElapsed += turnDt;
-          for (const entry of vitrineTurntables) {
-            const localPhase =
-              ((vitrineElapsed + entry.phaseOffset) % entry.cycleDuration) / entry.cycleDuration;
-            if (localPhase < entry.activeRatio) {
-              const uTurn = localPhase / entry.activeRatio;
-              const speedCurve = Math.sin(Math.PI * uTurn);
-              entry.accumulatedAngle += entry.maxAngularSpeed * speedCurve * turnDt;
-              entry.holder.rotation.y = entry.baseYaw + entry.accumulatedAngle;
-            }
-          }
-          needsMoreFrames = true;
-        }
-
         if (isTvPlaying && tvVideoTex && tvVideoEl && tvVideoEl.readyState >= 2) {
           tvVideoTex.needsUpdate = true;
         }
@@ -5326,6 +5365,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       if (isTvPlaying) {
         tvStopFn(true);
       }
+      onSideRoomEnterStartRef.current?.(target);
       lobbyGlideGoal = null;
       lobbyWalkAnim = null;
       setFocusedLobbyPaintingIdx(null);
@@ -5608,6 +5648,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       if (hallActionsRef) {
         hallActionsRef.current = null;
       }
+      cleanupTvAutoUnmute();
       if (isTvPlaying) {
         isTvPlaying = false;
         onLobbyTvPlaybackChangeRef.current?.(false);

@@ -42,7 +42,9 @@ function MuseumApp() {
   const [maintenanceAuthError, setMaintenanceAuthError] = useState<string | null>(null);
   const userMutedRef = useRef(false);
   const isTvPlayingRef = useRef(false);
-  const pausedForTvRef = useRef(false);
+  const enteringSideRoomRef = useRef(false);
+  const currentRoomRef = useRef<HallRoom>('lobby');
+  currentRoomRef.current = currentRoom;
   const hallActionsRef = useRef<MuseumHallActions | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [driveToken, setDriveToken] = useState<string | null>(null);
@@ -108,9 +110,34 @@ function MuseumApp() {
     }
   }, [isMaintenanceLocked]);
 
-  // Auto-play background music on load; if blocked, start immediately on first interaction
+  const inSideRoom =
+    (currentRoom === 'paintings' || currentRoom === 'exhibits') && !isMaintenanceLocked;
+
+  const startRoomBackgroundMusic = () => {
+    if (isMaintenanceLocked || userMutedRef.current) return;
+    if (museumAudio.getPlaying()) return;
+    void museumAudio.play(resolvedMusicUrl).then((started) => {
+      if (currentRoomRef.current === 'lobby' && !enteringSideRoomRef.current) {
+        if (started) museumAudio.stop();
+        return;
+      }
+      setIsMusicPlaying(started);
+    });
+  };
+
+  // Lobby plays the 16:9 TV without background music; background music only plays in the side rooms
   useEffect(() => {
-    if (!settingsLoaded || isMaintenanceLocked || userMutedRef.current) return;
+    if (isMaintenanceLocked) return;
+
+    if (!inSideRoom) {
+      if (!enteringSideRoomRef.current && museumAudio.getPlaying()) {
+        museumAudio.stop();
+        setIsMusicPlaying(false);
+      }
+      return;
+    }
+
+    if (!settingsLoaded || userMutedRef.current) return;
 
     let cancelled = false;
     let unlocking = false;
@@ -122,7 +149,6 @@ function MuseumApp() {
         unlocking ||
         isMaintenanceLocked ||
         userMutedRef.current ||
-        isTvPlayingRef.current ||
         museumAudio.getPlaying()
       ) {
         return;
@@ -130,9 +156,8 @@ function MuseumApp() {
       unlocking = true;
       try {
         const started = await museumAudio.play(resolvedMusicUrl);
-        if (isTvPlayingRef.current && started) {
-          museumAudio.stop();
-          pausedForTvRef.current = !userMutedRef.current;
+        if (currentRoomRef.current === 'lobby' && !enteringSideRoomRef.current) {
+          if (started) museumAudio.stop();
           cleanupListeners();
           return;
         }
@@ -145,17 +170,12 @@ function MuseumApp() {
     };
 
     void tryStart().then(() => {
-      if (
-        cancelled ||
-        userMutedRef.current ||
-        isTvPlayingRef.current ||
-        museumAudio.getPlaying()
-      ) {
+      if (cancelled || userMutedRef.current || museumAudio.getPlaying()) {
         return;
       }
       const onFirstGesture = (e: Event) => {
         const target = e.target as HTMLElement | null;
-        if (target?.closest('[data-music-toggle="true"]') || target?.closest('[data-tv-toggle="true"]')) {
+        if (target?.closest('[data-music-toggle="true"]')) {
           return;
         }
         void tryStart();
@@ -174,7 +194,7 @@ function MuseumApp() {
       cancelled = true;
       cleanupListeners();
     };
-  }, [settingsLoaded, isMaintenanceLocked, resolvedMusicUrl]);
+  }, [inSideRoom, settingsLoaded, isMaintenanceLocked, resolvedMusicUrl]);
 
   const handleMaintenanceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -209,12 +229,10 @@ function MuseumApp() {
   const handleToggleMusic = async () => {
     if (museumAudio.getPlaying()) {
       userMutedRef.current = true;
-      pausedForTvRef.current = false;
       museumAudio.stop();
       setIsMusicPlaying(false);
     } else {
       userMutedRef.current = false;
-      pausedForTvRef.current = false;
       const playing = await museumAudio.play(resolvedMusicUrl);
       setIsMusicPlaying(playing);
     }
@@ -222,21 +240,9 @@ function MuseumApp() {
 
   const handleLobbyTvPlaybackChange = (playing: boolean) => {
     isTvPlayingRef.current = playing;
-    if (playing) {
-      if (!userMutedRef.current) {
-        pausedForTvRef.current = true;
-      }
-      if (museumAudio.getPlaying()) {
-        museumAudio.stop();
-        setIsMusicPlaying(false);
-      }
-    } else if (pausedForTvRef.current) {
-      pausedForTvRef.current = false;
-      if (!userMutedRef.current) {
-        void museumAudio.play(resolvedMusicUrl).then((started) => {
-          setIsMusicPlaying(started);
-        });
-      }
+    if (playing && museumAudio.getPlaying()) {
+      museumAudio.stop();
+      setIsMusicPlaying(false);
     }
   };
 
@@ -249,6 +255,7 @@ function MuseumApp() {
           <button
             type="button"
             onClick={() => {
+              enteringSideRoomRef.current = false;
               setSelectedExhibit(null);
               setCurrentRoom('lobby');
               setCorridorZ(1.8);
@@ -282,6 +289,7 @@ function MuseumApp() {
               <button
                 type="button"
                 onClick={() => {
+                  enteringSideRoomRef.current = false;
                   setSelectedExhibit(null);
                   setCurrentRoom('lobby');
                   setCorridorZ(1.8);
@@ -295,6 +303,8 @@ function MuseumApp() {
               <button
                 type="button"
                 onClick={() => {
+                  enteringSideRoomRef.current = true;
+                  startRoomBackgroundMusic();
                   if (
                     currentRoom === 'lobby' &&
                     !selectedExhibit &&
@@ -322,6 +332,8 @@ function MuseumApp() {
               <button
                 type="button"
                 onClick={() => {
+                  enteringSideRoomRef.current = true;
+                  startRoomBackgroundMusic();
                   if (
                     currentRoom === 'lobby' &&
                     !selectedExhibit &&
@@ -476,6 +488,7 @@ function MuseumApp() {
                   room={currentRoom}
                   initialCorridorZ={corridorZ}
                   onRoomChange={(nextRoom, nextZ) => {
+                    enteringSideRoomRef.current = nextRoom !== 'lobby';
                     setCurrentRoom(nextRoom);
                     if (typeof nextZ === 'number') setCorridorZ(nextZ);
                     if (nextRoom === 'paintings' || nextRoom === 'exhibits') {
@@ -488,6 +501,10 @@ function MuseumApp() {
                     void recordVisitEvent('viewer360');
                   }}
                   onLobbyTvPlaybackChange={handleLobbyTvPlaybackChange}
+                  onSideRoomEnterStart={() => {
+                    enteringSideRoomRef.current = true;
+                    startRoomBackgroundMusic();
+                  }}
                   hallActionsRef={hallActionsRef}
                 />
               </Suspense>
