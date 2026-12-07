@@ -108,6 +108,166 @@ function wrapCanvasText(
 }
 
 /**
+ * Glossy white patterned cement tile ("gạch bông trắng bóng bẩy") procedural color, roughness, and bump canvases (2x2 tiles)
+ */
+function createWhitePatternedTileCanvases(): {
+  colorCanvas: HTMLCanvasElement;
+  roughnessCanvas: HTMLCanvasElement;
+  bumpCanvas: HTMLCanvasElement;
+} {
+  const size = 512;
+  const tile = size / 2;
+
+  const colorCanvas = document.createElement('canvas');
+  colorCanvas.width = size;
+  colorCanvas.height = size;
+  const ctx = colorCanvas.getContext('2d')!;
+
+  const roughnessCanvas = document.createElement('canvas');
+  roughnessCanvas.width = size;
+  roughnessCanvas.height = size;
+  const rCtx = roughnessCanvas.getContext('2d')!;
+
+  const bumpCanvas = document.createElement('canvas');
+  bumpCanvas.width = size;
+  bumpCanvas.height = size;
+  const bCtx = bumpCanvas.getContext('2d')!;
+
+  // Smooth porcelain-white glaze base + low-roughness mirror finish + raised flat tile face
+  ctx.fillStyle = '#f8f7f3';
+  ctx.fillRect(0, 0, size, size);
+
+  rCtx.fillStyle = '#1b1b1b'; // ~0.106 base roughness on glazed porcelain
+  rCtx.fillRect(0, 0, size, size);
+
+  bCtx.fillStyle = '#ebebeb';
+  bCtx.fillRect(0, 0, size, size);
+
+  const tileShades = ['#fbfaf7', '#f5f4ef', '#f7f6f2', '#faf9f5'];
+
+  for (let row = 0; row < 2; row++) {
+    for (let col = 0; col < 2; col++) {
+      const tx = col * tile;
+      const ty = row * tile;
+      const cx = tx + tile / 2;
+      const cy = ty + tile / 2;
+
+      // Subtle porcelain glaze gradient per tile
+      const grad = ctx.createRadialGradient(cx, cy, 12, cx, cy, tile * 0.72);
+      grad.addColorStop(0, '#ffffff');
+      grad.addColorStop(1, tileShades[(row * 2 + col) % tileShades.length]);
+      ctx.fillStyle = grad;
+      ctx.fillRect(tx + 3, ty + 3, tile - 6, tile - 6);
+
+      // Subtle glossy polish sheen variance per tile
+      rCtx.fillStyle = (row + col) % 2 === 0 ? '#161616' : '#1f1f1f';
+      rCtx.fillRect(tx + 3, ty + 3, tile - 6, tile - 6);
+
+      // Classic "gạch bông" delicate outer framing fillet
+      ctx.strokeStyle = 'rgba(176, 168, 155, 0.42)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(tx + 12, ty + 12, tile - 24, tile - 24);
+
+      ctx.strokeStyle = 'rgba(202, 168, 96, 0.34)';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(tx + 18, ty + 18, tile - 36, tile - 36);
+
+      // Corner quarter-rosettes that align seamlessly across adjacent tiles into full stars
+      const cornerOffsets: Array<[number, number, number, number]> = [
+        [tx, ty, 0, Math.PI / 2],
+        [tx + tile, ty, Math.PI / 2, Math.PI],
+        [tx + tile, ty + tile, Math.PI, Math.PI * 1.5],
+        [tx, ty + tile, Math.PI * 1.5, Math.PI * 2],
+      ];
+      for (const [kx, ky, a0, a1] of cornerOffsets) {
+        ctx.fillStyle = 'rgba(196, 189, 178, 0.36)';
+        ctx.beginPath();
+        ctx.moveTo(kx, ky);
+        ctx.arc(kx, ky, 34, a0, a1);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(196, 158, 86, 0.42)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(kx, ky, 40, a0, a1);
+        ctx.stroke();
+      }
+
+      // Symmetrical 8-petal white/pearl-grey/champagne-gold encaustic floral medallion
+      ctx.save();
+      ctx.translate(cx, cy);
+
+      // Octagonal halo lattice
+      ctx.strokeStyle = 'rgba(164, 156, 144, 0.35)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (let p = 0; p < 8; p++) {
+        const ang = (p * Math.PI) / 4 + Math.PI / 8;
+        const px = Math.cos(ang) * 76;
+        const py = Math.sin(ang) * 76;
+        if (p === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+
+      // 8 delicate pointed petals
+      for (let p = 0; p < 8; p++) {
+        ctx.save();
+        ctx.rotate((p * Math.PI) / 4);
+        ctx.fillStyle = p % 2 === 0 ? 'rgba(182, 174, 162, 0.34)' : 'rgba(208, 176, 110, 0.28)';
+        ctx.beginPath();
+        ctx.moveTo(0, -14);
+        ctx.quadraticCurveTo(18, -38, 0, -68);
+        ctx.quadraticCurveTo(-18, -38, 0, -14);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.strokeStyle = 'rgba(148, 140, 128, 0.35)';
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Center champagne-gold floret ring
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = 'rgba(198, 162, 88, 0.65)';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 16, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = 'rgba(198, 162, 88, 0.45)';
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.restore();
+
+      // Crisp recessed tile grout seams
+      ctx.strokeStyle = '#d4cfc5';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(tx, ty, tile, tile);
+
+      rCtx.strokeStyle = '#c8c8c8'; // Matte grout seams (~0.78 roughness)
+      rCtx.lineWidth = 5;
+      rCtx.strokeRect(tx, ty, tile, tile);
+
+      bCtx.strokeStyle = '#404040'; // Recessed grout groove
+      bCtx.lineWidth = 5;
+      bCtx.strokeRect(tx, ty, tile, tile);
+    }
+  }
+
+  return { colorCanvas, roughnessCanvas, bumpCanvas };
+}
+
+/**
  * Seamless wall-to-wall royal crimson damask velvet carpet canvas
  */
 function createFullCrimsonCarpetCanvas(): HTMLCanvasElement {
@@ -934,6 +1094,42 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     applyHallLighting(settings);
 
     // Shared Luxury Architectural Materials
+    const { colorCanvas: tileColorCanvas, roughnessCanvas: tileRoughCanvas, bumpCanvas: tileBumpCanvas } =
+      createWhitePatternedTileCanvases();
+    const lobbyTileColorTex = registerDisposable(new THREE.CanvasTexture(tileColorCanvas));
+    lobbyTileColorTex.wrapS = THREE.RepeatWrapping;
+    lobbyTileColorTex.wrapT = THREE.RepeatWrapping;
+    lobbyTileColorTex.repeat.set(30, 30);
+    lobbyTileColorTex.colorSpace = THREE.SRGBColorSpace;
+    lobbyTileColorTex.anisotropy = maxAniso;
+
+    const lobbyTileRoughTex = registerDisposable(new THREE.CanvasTexture(tileRoughCanvas));
+    lobbyTileRoughTex.wrapS = THREE.RepeatWrapping;
+    lobbyTileRoughTex.wrapT = THREE.RepeatWrapping;
+    lobbyTileRoughTex.repeat.set(30, 30);
+    lobbyTileRoughTex.anisotropy = maxAniso;
+
+    const lobbyTileBumpTex = registerDisposable(new THREE.CanvasTexture(tileBumpCanvas));
+    lobbyTileBumpTex.wrapS = THREE.RepeatWrapping;
+    lobbyTileBumpTex.wrapT = THREE.RepeatWrapping;
+    lobbyTileBumpTex.repeat.set(30, 30);
+    lobbyTileBumpTex.anisotropy = maxAniso;
+
+    const lobbyTileMat = registerDisposable(
+      new THREE.MeshPhysicalMaterial({
+        map: lobbyTileColorTex,
+        roughnessMap: lobbyTileRoughTex,
+        bumpMap: lobbyTileBumpTex,
+        bumpScale: 0.008,
+        roughness: 1.0,
+        metalness: 0.04,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05,
+        reflectivity: 0.95,
+        envMapIntensity: 1.15,
+      })
+    );
+
     const fullCarpetCanvas = createFullCrimsonCarpetCanvas();
     const makeFullCarpetMat = (repeatX: number, repeatY: number) => {
       const tex = registerDisposable(new THREE.CanvasTexture(fullCarpetCanvas));
@@ -950,7 +1146,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         })
       );
     };
-    const lobbyCarpetMat = makeFullCarpetMat(16, 16);
     const wingCarpetMat = makeFullCarpetMat(3, 7);
 
     const goldCarpetBorderCanvas = createGoldCarpetBorderCanvas();
@@ -1524,10 +1719,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const corridorItemPoses: Array<{ camPos: THREE.Vector3; lookAt: THREE.Vector3 }> = [];
 
     if (room === 'lobby') {
-      // ================= GRAND ROYAL MUSEUM ROTUNDA LOBBY (WALL-TO-WALL RED CARPET & GOLD BORDERS) =================
+      // ================= GRAND ROYAL MUSEUM ROTUNDA LOBBY (GLOSSY WHITE PATTERNED GẠCH BÔNG FLOOR) =================
       const floor = new THREE.Mesh(
         registerDisposable(new THREE.CircleGeometry(24, 64)),
-        lobbyCarpetMat
+        lobbyTileMat
       );
       floor.rotation.x = -Math.PI / 2;
       floor.receiveShadow = true;
@@ -1752,20 +1947,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             -Math.PI / 2,
             0.58
           );
-          addGoldCarpetEdge(
-            bayGroup,
-            side * openPierCenterX,
-            0.016,
-            0.61,
-            openPierW + 0.2,
-            -Math.PI / 2,
-            0.68
-          );
           const pierTrim = new THREE.Mesh(
-            registerDisposable(new THREE.BoxGeometry(openPierW + 0.15, 0.026, 0.055)),
+            registerDisposable(new THREE.BoxGeometry(openPierW + 0.15, 0.034, 0.065)),
             goldMat
           );
-          pierTrim.position.set(side * openPierCenterX, 0.02, 0.29);
+          pierTrim.position.set(side * openPierCenterX, 0.017, 0.29);
           bayGroup.add(pierTrim);
         }
 
@@ -2009,12 +2195,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           dadoRail.receiveShadow = true;
           wg.add(dadoRail);
 
-          addGoldCarpetEdge(wg, 0, 0.015, 0.61, panelWidth + 0.36, -Math.PI / 2, 0.68);
           const baseEdgeTrim = new THREE.Mesh(
-            registerDisposable(new THREE.BoxGeometry(panelWidth + 0.2, 0.026, 0.055)),
+            registerDisposable(new THREE.BoxGeometry(panelWidth + 0.2, 0.034, 0.065)),
             goldMat
           );
-          baseEdgeTrim.position.set(0, 0.02, 0.29);
+          baseEdgeTrim.position.set(0, 0.017, 0.29);
           wg.add(baseEdgeTrim);
 
           if (!isCenterPortalBay) {
