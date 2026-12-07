@@ -2,7 +2,7 @@ import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'rea
 import { User } from 'firebase/auth';
 import { Lock, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import type { HallRoom } from './components/MuseumHall3D';
+import type { HallRoom, MuseumHallActions } from './components/MuseumHall3D';
 import { SeasonalBanner, SeasonalParticles } from './components/SeasonalOverlay';
 import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS } from './data/defaultMuseumData';
 import { museumAudio } from './lib/ambientAudio';
@@ -43,6 +43,7 @@ function MuseumApp() {
   const userMutedRef = useRef(false);
   const isTvPlayingRef = useRef(false);
   const pausedForTvRef = useRef(false);
+  const hallActionsRef = useRef<MuseumHallActions | null>(null);
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [driveToken, setDriveToken] = useState<string | null>(null);
 
@@ -294,6 +295,13 @@ function MuseumApp() {
               <button
                 type="button"
                 onClick={() => {
+                  if (
+                    currentRoom === 'lobby' &&
+                    !selectedExhibit &&
+                    hallActionsRef.current?.enterRoomSlowly('paintings')
+                  ) {
+                    return;
+                  }
                   setSelectedExhibit(null);
                   setCurrentRoom('paintings');
                   setCorridorZ(1.8);
@@ -314,6 +322,13 @@ function MuseumApp() {
               <button
                 type="button"
                 onClick={() => {
+                  if (
+                    currentRoom === 'lobby' &&
+                    !selectedExhibit &&
+                    hallActionsRef.current?.enterRoomSlowly('exhibits')
+                  ) {
+                    return;
+                  }
                   setSelectedExhibit(null);
                   setCurrentRoom('exhibits');
                   setCorridorZ(1.8);
@@ -473,6 +488,7 @@ function MuseumApp() {
                     void recordVisitEvent('viewer360');
                   }}
                   onLobbyTvPlaybackChange={handleLobbyTvPlaybackChange}
+                  hallActionsRef={hallActionsRef}
                 />
               </Suspense>
             )}

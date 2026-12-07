@@ -35,6 +35,10 @@ import {
 
 export type HallRoom = 'lobby' | 'paintings' | 'exhibits';
 
+export interface MuseumHallActions {
+  enterRoomSlowly: (target: 'paintings' | 'exhibits') => boolean;
+}
+
 interface MuseumHall3DProps {
   settings: MuseumSettings;
   exhibits: MuseumExhibit[];
@@ -43,16 +47,20 @@ interface MuseumHall3DProps {
   onRoomChange: (nextRoom: HallRoom, corridorZ?: number) => void;
   onSelectExhibit: (exhibit: MuseumExhibit, corridorZ: number) => void;
   onLobbyTvPlaybackChange?: (playing: boolean) => void;
+  hallActionsRef?: React.MutableRefObject<MuseumHallActions | null>;
 }
 
 interface DoorAnimState {
   target: 'paintings' | 'exhibits';
   elapsed: number;
   duration: number;
-  startCamPos: THREE.Vector3;
-  startTargetPos: THREE.Vector3;
-  endCamPos: THREE.Vector3;
-  endTargetPos: THREE.Vector3;
+  camP0: THREE.Vector3;
+  camP1: THREE.Vector3;
+  camP2: THREE.Vector3;
+  camP3: THREE.Vector3;
+  lookP0: THREE.Vector3;
+  lookP1: THREE.Vector3;
+  lookP2: THREE.Vector3;
 }
 
 const _raycaster = new THREE.Raycaster();
@@ -681,6 +689,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   onRoomChange,
   onSelectExhibit,
   onLobbyTvPlaybackChange,
+  hallActionsRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [hoveredTarget, setHoveredTarget] = useState<{
@@ -1757,13 +1766,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         bayGroup.add(hitbox);
 
         bayGroup.updateMatrixWorld(true);
-        const worldApproach = new THREE.Vector3(0, 2.35, 5.6).applyMatrix4(bayGroup.matrixWorld);
-        const worldThrough = new THREE.Vector3(0, 2.3, -5.0).applyMatrix4(bayGroup.matrixWorld);
+        const worldApproach = new THREE.Vector3(0, 2.24, 6.5).applyMatrix4(bayGroup.matrixWorld);
+        const worldThrough = new THREE.Vector3(0, 2.15, -2.4).applyMatrix4(bayGroup.matrixWorld);
 
         clickTargets.set(hitbox, {
           portal: opts.target,
           label: opts.title,
-          sublabel: 'Nhấn để bước qua vòm mở vào phòng tham quan',
+          sublabel: 'Nhấn để bước chậm qua vòm mở vào phòng tham quan',
           focusCamPos: worldApproach,
           focusLookAt: worldThrough,
         });
@@ -3524,12 +3533,30 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         }
 
         if (doorAnim) {
-          doorAnim.elapsed += dt;
+          doorAnim.elapsed += Math.min(0.12, rawDt);
           const rawT = Math.min(1, doorAnim.elapsed / doorAnim.duration);
-          const easeT = rawT < 0.5 ? 4 * rawT * rawT * rawT : 1 - Math.pow(-2 * rawT + 2, 3) / 2;
+          // Smoothstep pacing for an unhurried, steady museum stroll into the room
+          const easeT = rawT * rawT * (3 - 2 * rawT);
 
-          camera.position.lerpVectors(doorAnim.startCamPos, doorAnim.endCamPos, easeT);
-          _lookGoal.lerpVectors(doorAnim.startTargetPos, doorAnim.endTargetPos, easeT);
+          const u = 1 - easeT;
+          const w0 = u * u * u;
+          const w1 = 3 * u * u * easeT;
+          const w2 = 3 * u * easeT * easeT;
+          const w3 = easeT * easeT * easeT;
+          camera.position.set(
+            w0 * doorAnim.camP0.x + w1 * doorAnim.camP1.x + w2 * doorAnim.camP2.x + w3 * doorAnim.camP3.x,
+            w0 * doorAnim.camP0.y + w1 * doorAnim.camP1.y + w2 * doorAnim.camP2.y + w3 * doorAnim.camP3.y,
+            w0 * doorAnim.camP0.z + w1 * doorAnim.camP1.z + w2 * doorAnim.camP2.z + w3 * doorAnim.camP3.z
+          );
+
+          const lw0 = u * u;
+          const lw1 = 2 * u * easeT;
+          const lw2 = easeT * easeT;
+          _lookGoal.set(
+            lw0 * doorAnim.lookP0.x + lw1 * doorAnim.lookP1.x + lw2 * doorAnim.lookP2.x,
+            lw0 * doorAnim.lookP0.y + lw1 * doorAnim.lookP1.y + lw2 * doorAnim.lookP2.y,
+            lw0 * doorAnim.lookP0.z + lw1 * doorAnim.lookP1.z + lw2 * doorAnim.lookP2.z
+          );
           camera.lookAt(_lookGoal);
 
           if (rawT >= 1) {
@@ -3633,25 +3660,63 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         onRoomChangeRef.current(target, 1.8);
         return;
       }
+      const camP0 = camera.position.clone();
+      const camP2 = targetHit.focusCamPos.clone();
+      const camP3 = targetHit.focusLookAt.clone();
+      const camP1 = camP0.clone().lerp(camP2, 0.55);
+
+      // Keep curved walk-in path clear of the central vitrine and lobby TV
+      const dxVit = camP1.x;
+      const dzVit = camP1.z + 1.4;
+      const vitDist = Math.hypot(dxVit, dzVit);
+      if (vitDist < 5.6) {
+        const pushScale = vitDist > 0.01 ? 5.6 / vitDist : 1;
+        camP1.x = vitDist > 0.01 ? dxVit * pushScale : (target === 'paintings' ? -5.6 : 5.6);
+        camP1.z = -1.4 + (vitDist > 0.01 ? dzVit * pushScale : 0);
+      }
+      const dxTv = camP1.x - 9.6;
+      const dzTv = camP1.z + 1.8;
+      const tvDist = Math.hypot(dxTv, dzTv);
+      if (tvDist < 3.4) {
+        const pushScale = tvDist > 0.01 ? 3.4 / tvDist : 1;
+        camP1.x = 9.6 + (tvDist > 0.01 ? dxTv * pushScale : -3.4);
+        camP1.z = -1.8 + (tvDist > 0.01 ? dzTv * pushScale : 0);
+      }
+
+      const forwardDir = camP3.clone().sub(camP2).normalize();
+      const lookP0 = controls ? controls.target.clone() : new THREE.Vector3(0, 2.2, -2.5);
+      const lookP1 = camP2.clone().addScaledVector(forwardDir, 10.5);
+      lookP1.y = 2.38;
+      const lookP2 = camP3.clone().addScaledVector(forwardDir, 9.0);
+      lookP2.y = 2.4;
+
+      const travelDist = camP0.distanceTo(camP2) + camP2.distanceTo(camP3);
+      const walkDuration = THREE.MathUtils.clamp(travelDist / 9.0, 2.3, 3.6);
+
       doorAnim = {
         target,
         elapsed: 0,
-        duration: isSoftwareGl ? 0.55 : 0.9,
-        startCamPos: camera.position.clone(),
-        startTargetPos: controls ? controls.target.clone() : new THREE.Vector3(0, 2.2, -2.5),
-        endCamPos: targetHit.focusLookAt.clone(),
-        endTargetPos: targetHit.focusLookAt
-          .clone()
-          .add(
-            targetHit.focusLookAt
-              .clone()
-              .sub(targetHit.focusCamPos)
-              .normalize()
-              .multiplyScalar(4)
-          ),
+        duration: walkDuration,
+        camP0,
+        camP1,
+        camP2,
+        camP3,
+        lookP0,
+        lookP1,
+        lookP2,
       };
       requestRender();
     };
+
+    if (hallActionsRef) {
+      hallActionsRef.current = {
+        enterRoomSlowly: (target: 'paintings' | 'exhibits') => {
+          if (room !== 'lobby' || doorAnim) return false;
+          startDoorTransition(target);
+          return true;
+        },
+      };
+    }
 
     corridorControlRef.current = {
       moveStep: (deltaZ: number) => {
@@ -3848,6 +3913,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       clearTimeout(frameId);
       corridorControlRef.current = null;
       hallLightingRef.current = null;
+      if (hallActionsRef) {
+        hallActionsRef.current = null;
+      }
       if (isTvPlaying) {
         isTvPlaying = false;
         onLobbyTvPlaybackChangeRef.current?.(false);
