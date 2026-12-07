@@ -181,6 +181,10 @@ export function subscribeMuseumSettings(
           artGalleryPaintings: Array.isArray(raw.artGalleryPaintings)
             ? raw.artGalleryPaintings.slice(0, 50)
             : DEFAULT_MUSEUM_SETTINGS.artGalleryPaintings,
+          lobbyHistoryPaintings:
+            Array.isArray(raw.lobbyHistoryPaintings) && raw.lobbyHistoryPaintings.length > 0
+              ? raw.lobbyHistoryPaintings.slice(0, 16)
+              : DEFAULT_MUSEUM_SETTINGS.lobbyHistoryPaintings,
           textStyles: sanitizeTextStyleMap(raw.textStyles, 40),
         },
         true
@@ -428,6 +432,34 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
         ...(ccol !== undefined ? { captionColor: ccol } : {}),
       };
     }),
+    lobbyHistoryPaintings: (
+      settings.lobbyHistoryPaintings ||
+      DEFAULT_MUSEUM_SETTINGS.lobbyHistoryPaintings ||
+      []
+    )
+      .slice(0, 16)
+      .map((p) => {
+        const tfs = sanitizeFontSize(p.titleFontSize);
+        const tcol = sanitizeColorHex(p.titleColor);
+        const mfs = sanitizeFontSize(p.metaFontSize);
+        const mcol = sanitizeColorHex(p.metaColor);
+        const cfs = sanitizeFontSize(p.captionFontSize);
+        const ccol = sanitizeColorHex(p.captionColor);
+        return {
+          title: sanitizeString(p.title.trim(), 140, 'Tư liệu Lịch sử Truyền hình'),
+          caption: sanitizeString(p.caption.trim(), 1000),
+          imageUrl: sanitizeString(p.imageUrl.trim(), 1000),
+          driveFileId: sanitizeString(p.driveFileId.trim(), 128),
+          artist: sanitizeString((p.artist || '').trim(), 120),
+          year: sanitizeString((p.year || '').trim(), 40),
+          ...(tfs !== undefined ? { titleFontSize: tfs } : {}),
+          ...(tcol !== undefined ? { titleColor: tcol } : {}),
+          ...(mfs !== undefined ? { metaFontSize: mfs } : {}),
+          ...(mcol !== undefined ? { metaColor: mcol } : {}),
+          ...(cfs !== undefined ? { captionFontSize: cfs } : {}),
+          ...(ccol !== undefined ? { captionColor: ccol } : {}),
+        };
+      }),
     textStyles: sanitizeTextStyleMap(settings.textStyles, 40),
     updatedBy: uid,
     updatedAt: serverTimestamp(),

@@ -304,7 +304,7 @@ function MuseumApp() {
                   }
                   setSelectedExhibit(null);
                   setCurrentRoom('paintings');
-                  setCorridorZ(1.8);
+                  setCorridorZ(-0.6);
                   void recordVisitEvent('paintings');
                 }}
                 className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[180px] truncate ${
@@ -331,7 +331,7 @@ function MuseumApp() {
                   }
                   setSelectedExhibit(null);
                   setCurrentRoom('exhibits');
-                  setCorridorZ(1.8);
+                  setCorridorZ(-0.6);
                   void recordVisitEvent('exhibits');
                 }}
                 className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[210px] truncate ${

@@ -37,6 +37,65 @@ export const DEFAULT_PAINTINGS: GalleryPainting[] = [
   },
 ];
 
+export const DEFAULT_LOBBY_HISTORY_PAINTINGS: GalleryPainting[] = [
+  {
+    title: 'Buổi Phát sóng Truyền hình Đầu tiên tại Sài Gòn',
+    artist: 'Tư liệu Lịch sử Truyền hình HTV',
+    year: '1966 – 1975',
+    caption: 'Cột mốc khai sinh truyền hình miền Nam với những buổi phát sóng thử nghiệm đầu tiên trên băng tần truyền hình đen trắng.',
+    imageUrl: '/src/assets/images/painting_studio_saigon_1795693869775.jpg',
+    driveFileId: '',
+  },
+  {
+    title: 'Tháp Ăng-ten Phát sóng Trung tâm Sài Gòn',
+    artist: 'Tư liệu Lưu trữ HTV',
+    year: '1978',
+    caption: 'Cánh sóng phát thanh và truyền hình từ tháp phát sóng trung tâm lan tỏa khắp TP. Hồ Chí Minh và các tỉnh phía Nam.',
+    imageUrl: '/src/assets/images/painting_transmission_tower_1795693870224.jpg',
+    driveFileId: '',
+  },
+  {
+    title: 'Phòng Điều khiển & Bàn Trộn Tín hiệu Analog',
+    artist: 'Phòng Kỹ thuật Phát thanh – Truyền hình',
+    year: '1972',
+    caption: 'Hệ thống bàn trộn đèn điện tử và đồng hồ VU đo mức âm thanh chuẩn phòng thu trong các chương trình thời sự trực tiếp.',
+    imageUrl: '/src/assets/images/painting_broadcast_console_1795693869707.jpg',
+    driveFileId: '',
+  },
+  {
+    title: 'Kỷ nguyên Máy quay Trường quay Studio Pye Mk V',
+    artist: 'Ban Kỹ thuật Trường quay HTV',
+    year: '1974',
+    caption: 'Những chiếc máy quay ống thu hình Image Orthicon tháp 3 ống kính đã ghi lại biết bao sự kiện trọng đại của Thành phố.',
+    imageUrl: '/src/assets/images/exhibit_broadcast_camera_1795693871804.jpg',
+    driveFileId: '',
+  },
+  {
+    title: 'Giọng đọc Vàng & Micro Ribbon Cổ điển',
+    artist: 'Ban Phát thanh – Truyền hình HTV',
+    year: '1968',
+    caption: 'Micro ruy-băng RCA 77-DX góp phần tạo nên âm sắc trầm ấm đặc trưng cho các phát thanh viên thời kỳ đầu.',
+    imageUrl: '/src/assets/images/exhibit_ribbon_microphone_1795693870829.jpg',
+    driveFileId: '',
+  },
+  {
+    title: 'Kho Băng Từ & Tư liệu Phóng sự Lịch sử',
+    artist: 'Trung tâm Lưu trữ Tư liệu HTV',
+    year: '1972',
+    caption: 'Hàng nghìn cuộn băng cối Ampex lưu giữ những thước phim, âm thanh quý giá qua nhiều thập kỷ phát triển truyền hình.',
+    imageUrl: '/src/assets/images/exhibit_reel_recorder_1795693870979.jpg',
+    driveFileId: '',
+  },
+  {
+    title: 'Chuyển mình Truyền hình Màu & Không gian Số HTV',
+    artist: 'Ban Quản lý Bảo tàng Số HTV',
+    year: '1986 – Nay',
+    caption: 'Hành trình từ truyền hình đen trắng, truyền hình màu PAL/SECAM đến phát sóng HD, 4K và bảo tàng số tương tác 3D.',
+    imageUrl: HERO_MUSEUM_IMAGE,
+    driveFileId: '',
+  },
+];
+
 export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   siteTitle: 'Bảo tàng Thiết bị Cổ HTV',
   siteSubtitle: 'Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh',
@@ -86,6 +145,7 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   ],
   defaultPaintings: DEFAULT_PAINTINGS,
   artGalleryPaintings: DEFAULT_PAINTINGS,
+  lobbyHistoryPaintings: DEFAULT_LOBBY_HISTORY_PAINTINGS,
   textStyles: {},
 };
 

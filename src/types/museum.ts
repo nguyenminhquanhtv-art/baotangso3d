@@ -89,6 +89,7 @@ export interface MuseumSettings {
   customFieldDefs: CustomFieldDef[];
   defaultPaintings: GalleryPainting[];
   artGalleryPaintings: GalleryPainting[];
+  lobbyHistoryPaintings?: GalleryPainting[];
   textStyles?: TextStyleMap;
 }
 

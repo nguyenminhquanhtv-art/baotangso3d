@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -19,6 +19,7 @@ import {
   Tv,
   X,
 } from 'lucide-react';
+import { DEFAULT_LOBBY_HISTORY_PAINTINGS } from '../data/defaultMuseumData';
 import { resolveDriveMediaUrl } from '../lib/driveService';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
 import {
@@ -526,7 +527,7 @@ function createGalaStageCarpetCanvas(): HTMLCanvasElement {
  */
 function createStageBackdropTexture(
   siteTitle = 'ĐÀI TRUYỀN HÌNH TP. HỒ CHÍ MINH',
-  plaqueTitle = 'BẢO TÀNG DI SẢN TRUYỀN HÌNH',
+  plaqueTitle = 'BẢO TÀNG SỐ HTV',
   redrawTasks?: Array<() => void>
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -548,9 +549,9 @@ function createStageBackdropTexture(
     ctx.fillStyle = bg;
     ctx.fillRect(0, 0, w, h);
 
-    const topBloom = ctx.createRadialGradient(cx, 120, 40, cx, 260, 760);
-    topBloom.addColorStop(0, 'rgba(255, 198, 92, 0.28)');
-    topBloom.addColorStop(0.55, 'rgba(220, 52, 24, 0.14)');
+    const topBloom = ctx.createRadialGradient(cx, 120, 40, cx, 310, 820);
+    topBloom.addColorStop(0, 'rgba(255, 198, 92, 0.3)');
+    topBloom.addColorStop(0.55, 'rgba(220, 52, 24, 0.16)');
     topBloom.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = topBloom;
     ctx.fillRect(0, 0, w, h);
@@ -558,27 +559,27 @@ function createStageBackdropTexture(
     // Sweeping gilded-gold heritage dragon/cloud arcs on left & right wings of backdrop
     const drawFlankOrnament = (side: -1 | 1) => {
       ctx.save();
-      ctx.translate(cx + side * 490, 440);
+      ctx.translate(cx + side * 535, 440);
       ctx.scale(side, 1);
 
       for (let r = 0; r < 5; r++) {
-        ctx.strokeStyle = r % 2 === 0 ? 'rgba(246, 206, 108, 0.45)' : 'rgba(218, 152, 48, 0.28)';
+        ctx.strokeStyle = r % 2 === 0 ? 'rgba(246, 206, 108, 0.42)' : 'rgba(218, 152, 48, 0.25)';
         ctx.lineWidth = 4 - r * 0.45;
         ctx.beginPath();
-        ctx.arc(40, 20, 140 + r * 42, Math.PI * 0.65, Math.PI * 1.48);
+        ctx.arc(40, 20, 130 + r * 40, Math.PI * 0.65, Math.PI * 1.48);
         ctx.stroke();
       }
 
       // Stylized golden clouds
       const clouds = [
-        [-110, -210, 56],
-        [45, -135, 42],
-        [-80, 175, 64],
-        [70, 240, 46],
+        [-95, -225, 52],
+        [45, -145, 40],
+        [-75, 195, 58],
+        [65, 250, 44],
       ];
       for (const [clx, cly, clr] of clouds) {
-        ctx.fillStyle = 'rgba(244, 196, 92, 0.22)';
-        ctx.strokeStyle = 'rgba(255, 224, 134, 0.52)';
+        ctx.fillStyle = 'rgba(244, 196, 92, 0.2)';
+        ctx.strokeStyle = 'rgba(255, 224, 134, 0.48)';
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         ctx.arc(clx, cly, clr * 0.52, 0, Math.PI * 2);
@@ -589,9 +590,9 @@ function createStageBackdropTexture(
       }
 
       // Golden ceremonial pillar silhouettes at lower flank
-      for (let k = 0; k < 5; k++) {
-        const px = -140 + k * 54;
-        const ph = 110 + (k % 3) * 44;
+      for (let k = 0; k < 4; k++) {
+        const px = -110 + k * 54;
+        const ph = 105 + (k % 3) * 40;
         const py = 448 - ph;
         const pGrad = ctx.createLinearGradient(px, py, px + 26, py);
         pGrad.addColorStop(0, '#96651b');
@@ -616,42 +617,63 @@ function createStageBackdropTexture(
     ctx.strokeRect(38, 38, w - 76, h - 76);
 
     // Subtle golden sunburst medallion halo behind the upper-center HTV Logo mount zone
-    const crestHalo = ctx.createRadialGradient(cx, 255, 24, cx, 255, 240);
-    crestHalo.addColorStop(0, 'rgba(255, 224, 134, 0.34)');
+    const crestHalo = ctx.createRadialGradient(cx, 195, 22, cx, 195, 230);
+    crestHalo.addColorStop(0, 'rgba(255, 224, 134, 0.36)');
     crestHalo.addColorStop(0.55, 'rgba(235, 166, 56, 0.14)');
     crestHalo.addColorStop(1, 'rgba(235, 166, 56, 0)');
     ctx.fillStyle = crestHalo;
     ctx.beginPath();
-    ctx.arc(cx, 255, 240, 0, Math.PI * 2);
+    ctx.arc(cx, 195, 230, 0, Math.PI * 2);
     ctx.fill();
 
-    // Engraved divider & ceremonial typography in lower-middle backdrop
-    ctx.fillStyle = 'rgba(252, 214, 120, 0.72)';
-    ctx.fillRect(cx - 340, 442, 680, 3);
+    // Engraved divider & colossal ceremonial "BẢO TÀNG SỐ HTV" typography
+    ctx.fillStyle = 'rgba(252, 214, 120, 0.78)';
+    ctx.fillRect(cx - 430, 326, 860, 4);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
 
-    const mainHeading = (plaqueTitle || 'BẢO TÀNG DI SẢN TRUYỀN HÌNH').normalize('NFC').toUpperCase();
-    ctx.font = `700 56px ${MUSEUM_SERIF_FONT}`;
-    ctx.fillStyle = 'rgba(20, 2, 2, 0.65)';
-    ctx.fillText(mainHeading.slice(0, 36), cx, 520 + 4);
+    const mainHeading = (plaqueTitle || 'BẢO TÀNG SỐ HTV').normalize('NFC').toUpperCase().slice(0, 36);
+    let headingFontSize = 148;
+    ctx.font = `800 ${headingFontSize}px ${MUSEUM_SERIF_FONT}`;
+    const measuredW = ctx.measureText(mainHeading).width;
+    const maxHeadingW = 1320;
+    if (measuredW > maxHeadingW) {
+      headingFontSize = Math.max(76, Math.floor((headingFontSize * maxHeadingW) / measuredW));
+      ctx.font = `800 ${headingFontSize}px ${MUSEUM_SERIF_FONT}`;
+    }
 
-    const goldTextGrad = ctx.createLinearGradient(cx - 360, 480, cx + 360, 560);
-    goldTextGrad.addColorStop(0, '#f0c15a');
-    goldTextGrad.addColorStop(0.5, '#fff3bf');
-    goldTextGrad.addColorStop(1, '#e0aa42');
+    const headingY = 468;
+    ctx.fillStyle = 'rgba(18, 2, 2, 0.78)';
+    ctx.fillText(mainHeading, cx, headingY + 7);
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(255, 198, 72, 0.6)';
+    ctx.shadowBlur = 26;
+    const goldTextGrad = ctx.createLinearGradient(cx - 640, headingY - 76, cx + 640, headingY + 76);
+    goldTextGrad.addColorStop(0, '#e8b347');
+    goldTextGrad.addColorStop(0.28, '#fff5cc');
+    goldTextGrad.addColorStop(0.5, '#ffffff');
+    goldTextGrad.addColorStop(0.72, '#fff2bc');
+    goldTextGrad.addColorStop(1, '#dfa238');
     ctx.fillStyle = goldTextGrad;
-    ctx.fillText(mainHeading.slice(0, 36), cx, 520);
+    ctx.fillText(mainHeading, cx, headingY);
+    ctx.restore();
+
+    ctx.strokeStyle = 'rgba(255, 244, 196, 0.68)';
+    ctx.lineWidth = 2.4;
+    ctx.strokeText(mainHeading, cx, headingY);
 
     const subHeading = (siteTitle || 'ĐÀI TRUYỀN HÌNH TP. HỒ CHÍ MINH').normalize('NFC').toUpperCase();
-    ctx.font = `600 28px ${MUSEUM_SANS_FONT}`;
-    ctx.fillStyle = '#ffe5a3';
-    ctx.fillText(subHeading.slice(0, 52), cx, 592);
+    ctx.font = `700 32px ${MUSEUM_SANS_FONT}`;
+    ctx.fillStyle = 'rgba(16, 2, 2, 0.65)';
+    ctx.fillText(subHeading.slice(0, 52), cx, 606 + 3);
+    ctx.fillStyle = '#ffe8ad';
+    ctx.fillText(subHeading.slice(0, 52), cx, 606);
 
-    ctx.font = `600 20px ${MUSEUM_SANS_FONT}`;
-    ctx.fillStyle = 'rgba(255, 222, 152, 0.84)';
-    ctx.fillText('KHÔNG GIAN TRƯNG BÀY HIỆN VẬT & TƯ LIỆU LỊCH SỬ HTV'.normalize('NFC'), cx, 646);
+    ctx.font = `600 22px ${MUSEUM_SANS_FONT}`;
+    ctx.fillStyle = 'rgba(255, 224, 156, 0.88)';
+    ctx.fillText('KHÔNG GIAN TRƯNG BÀY HIỆN VẬT & TƯ LIỆU LỊCH SỬ HTV'.normalize('NFC'), cx, 666);
   };
 
   draw();
@@ -821,8 +843,8 @@ function createHtvLogoTexture(
 
     // Heritage museum title + station subtitle in deep royal bronze
     ctx.fillStyle = '#2c0f06';
-    ctx.font = `700 32px ${MUSEUM_SERIF_FONT}`;
-    ctx.fillText('BẢO TÀNG DI SẢN TRUYỀN HÌNH'.normalize('NFC'), cx, 304);
+    ctx.font = `700 40px ${MUSEUM_SERIF_FONT}`;
+    ctx.fillText('BẢO TÀNG SỐ HTV'.normalize('NFC'), cx, 304);
 
     ctx.fillStyle = '#471d0a';
     ctx.font = `700 20px ${MUSEUM_SANS_FONT}`;
@@ -1178,7 +1200,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     x: number;
     y: number;
   } | null>(null);
-  const [activePaintingIdx, setActivePaintingIdx] = useState<number | null>(null);
+  const [activePaintingModal, setActivePaintingModal] = useState<{
+    source: 'wing' | 'lobby';
+    index: number;
+  } | null>(null);
   const [webglLost, setWebglLost] = useState(false);
   const [tvPlaying, setTvPlaying] = useState(false);
   const [tvNotice, setTvNotice] = useState<string | null>(null);
@@ -1201,14 +1226,37 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   const hallLightingRef = useRef<{
     apply: (s: MuseumSettings) => void;
   } | null>(null);
+  const liveCorridorPoseRef = useRef<{
+    room: HallRoom;
+    z: number;
+    yaw: number;
+    pitch: number;
+  }>({
+    room,
+    z: initialCorridorZ,
+    yaw: 0,
+    pitch: 0,
+  });
+  const prevEffectRoomRef = useRef<HallRoom>(room);
 
-  const paintingsList: GalleryPainting[] =
-    settings.artGalleryPaintings && settings.artGalleryPaintings.length > 0
-      ? settings.artGalleryPaintings
-      : settings.defaultPaintings;
+  const paintingsList: GalleryPainting[] = useMemo(
+    () =>
+      settings.artGalleryPaintings && settings.artGalleryPaintings.length > 0
+        ? settings.artGalleryPaintings
+        : settings.defaultPaintings,
+    [settings.artGalleryPaintings, settings.defaultPaintings]
+  );
+
+  const lobbyHistoryList: GalleryPainting[] = useMemo(
+    () =>
+      settings.lobbyHistoryPaintings && settings.lobbyHistoryPaintings.length > 0
+        ? settings.lobbyHistoryPaintings
+        : DEFAULT_LOBBY_HISTORY_PAINTINGS,
+    [settings.lobbyHistoryPaintings]
+  );
 
   useEffect(() => {
-    setActivePaintingIdx(null);
+    setActivePaintingModal(null);
     setTvPlaying(false);
     setTvNotice(null);
   }, [room]);
@@ -2050,6 +2098,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     interface ClickTarget {
       portal?: 'paintings' | 'exhibits' | 'back-lobby' | 'tv-toggle';
       itemIndex?: number;
+      lobbyHistoryIndex?: number;
       exhibitItem?: MuseumExhibit;
       label: string;
       sublabel?: string;
@@ -2067,12 +2116,25 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let tvStopFn: (notifyParent?: boolean) => void = () => {};
     let lobbyGlideGoal: { camPos: THREE.Vector3; targetPos: THREE.Vector3 } | null = null;
 
-    let corridorTargetZ = initialCorridorZ;
-    let corridorCurrentZ = initialCorridorZ;
-    let corridorTargetYaw = 0;
-    let corridorCurrentYaw = 0;
-    let corridorTargetPitch = 0;
-    let corridorCurrentPitch = 0;
+    const isSameCorridorRoom =
+      prevEffectRoomRef.current === room && liveCorridorPoseRef.current.room === room;
+    const startPoseZ = isSameCorridorRoom ? liveCorridorPoseRef.current.z : initialCorridorZ;
+    const startPoseYaw = isSameCorridorRoom ? liveCorridorPoseRef.current.yaw : 0;
+    const startPosePitch = isSameCorridorRoom ? liveCorridorPoseRef.current.pitch : 0;
+    prevEffectRoomRef.current = room;
+    liveCorridorPoseRef.current = {
+      room,
+      z: startPoseZ,
+      yaw: startPoseYaw,
+      pitch: startPosePitch,
+    };
+
+    let corridorTargetZ = startPoseZ;
+    let corridorCurrentZ = startPoseZ;
+    let corridorTargetYaw = startPoseYaw;
+    let corridorCurrentYaw = startPoseYaw;
+    let corridorTargetPitch = startPosePitch;
+    let corridorCurrentPitch = startPosePitch;
     let minCorridorZ = -12;
     const maxCorridorZ = 2.6;
     let corridorFocusCam: THREE.Vector3 | null = null;
@@ -2512,6 +2574,66 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       const sideWingGroups: THREE.Group[] = [];
 
+      // Shared geometries & spotlight cone shader for illuminated Lobby TV History Paintings
+      const lobbyPaintOuterGeo = registerDisposable(new THREE.BoxGeometry(3.48, 2.48, 0.1));
+      const lobbyPaintGoldGeo = registerDisposable(new THREE.BoxGeometry(3.3, 2.3, 0.125));
+      const lobbyPaintMatGeo = registerDisposable(new THREE.BoxGeometry(3.04, 2.04, 0.14));
+      const lobbyPaintArtGeo = registerDisposable(new THREE.PlaneGeometry(2.84, 1.84));
+      const lobbyPaintLightBarGeo = registerDisposable(new THREE.BoxGeometry(1.42, 0.08, 0.28));
+      const lobbyPaintLightStripGeo = registerDisposable(new THREE.BoxGeometry(1.26, 0.032, 0.06));
+      const lobbyPaintHaloGeo = registerDisposable(new THREE.PlaneGeometry(4.6, 3.8));
+      const lobbyPaintPlaqueGeo = registerDisposable(new THREE.PlaneGeometry(1.9, 0.44));
+      const lobbyPaintHitGeo = registerDisposable(new THREE.BoxGeometry(3.55, 3.15, 0.5));
+      const lobbyPaintWashGeo = registerDisposable(new THREE.PlaneGeometry(3.8, 8.6));
+      const lobbyWallCanBodyGeo = registerDisposable(new THREE.CylinderGeometry(0.14, 0.17, 0.24, 14));
+      const lobbyWallCanLensGeo = registerDisposable(new THREE.CircleGeometry(0.115, 14));
+      const lobbyWallSpotCanGeo = registerDisposable(new THREE.CylinderGeometry(0.085, 0.065, 0.2, 12));
+      const lobbyWallSpotLensGeo = registerDisposable(new THREE.CircleGeometry(0.072, 12));
+      const lobbyWallSpotBeamGeo = registerDisposable(new THREE.CylinderGeometry(0.08, 1.65, 1, 20, 1, true));
+      const lobbyWallSpotBeamMat = registerDisposable(
+        new THREE.ShaderMaterial({
+          uniforms: {
+            uColor: { value: new THREE.Color(0xffe7b3) },
+            uOpacity: { value: 0.075 },
+          },
+          vertexShader: `
+            varying float vHeightT;
+            varying vec3 vViewNorm;
+            varying vec3 vViewDir;
+            void main() {
+              vHeightT = clamp(position.y + 0.5, 0.0, 1.0);
+              vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+              vViewNorm = normalize(normalMatrix * normal);
+              vViewDir = normalize(-mvPos.xyz);
+              gl_Position = projectionMatrix * mvPos;
+            }
+          `,
+          fragmentShader: `
+            uniform vec3 uColor;
+            uniform float uOpacity;
+            varying float vHeightT;
+            varying vec3 vViewNorm;
+            varying vec3 vViewDir;
+            void main() {
+              float edgeFade = pow(abs(dot(normalize(vViewNorm), normalize(vViewDir))), 2.2);
+              float verticalFade = smoothstep(0.0, 0.72, vHeightT) * smoothstep(1.0, 0.85, vHeightT);
+              gl_FragColor = vec4(uColor, uOpacity * edgeFade * verticalFade);
+            }
+          `,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+          side: THREE.DoubleSide,
+        })
+      );
+
+      // Order the 13 lit rotunda wall bays so bays flanking the Gala Stage & side arches receive the first paintings
+      const litBaySequence = [7, 9, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15, 0];
+      const litBaySlotMap = new Map<number, number>();
+      litBaySequence.forEach((bayIdx, seqIdx) => {
+        litBaySlotMap.set(bayIdx, seqIdx);
+      });
+
       for (let i = 0; i < wallPanels; i++) {
         const a = (i / wallPanels) * Math.PI * 2;
         const wg = new THREE.Group();
@@ -2564,34 +2686,171 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           wg.add(baseEdgeTrim);
 
           if (!isCenterPortalBay) {
-            // Dramatic alternating Crimson-Red & Warm-Amber floor stage uplights washing up the dark arena walls
+            // Dramatic alternating Crimson-Red & Warm-Amber floor stage uplights shining onto TV History Paintings
             const useRedWash = i % 2 === 0;
             const washPlane = new THREE.Mesh(
-              registerDisposable(new THREE.PlaneGeometry(3.2, 8.2)),
+              lobbyPaintWashGeo,
               useRedWash ? redUplightMat : amberUplightMat
             );
-            washPlane.position.set(0, 4.18, 0.315);
+            washPlane.position.set(0, 4.35, 0.245);
             washPlane.renderOrder = 2;
             wg.add(washPlane);
 
-            const canBody = new THREE.Mesh(
-              registerDisposable(new THREE.CylinderGeometry(0.14, 0.17, 0.24, 14)),
-              darkSteelMat
-            );
-            canBody.position.set(0, 0.12, 0.48);
+            const canBody = new THREE.Mesh(lobbyWallCanBodyGeo, darkSteelMat);
+            canBody.position.set(0, 0.12, 0.56);
             wg.add(canBody);
 
             const canLens = new THREE.Mesh(
-              registerDisposable(new THREE.CircleGeometry(0.115, 14)),
+              lobbyWallCanLensGeo,
               registerDisposable(
                 new THREE.MeshBasicMaterial({
-                  color: useRedWash ? 0xff3b22 : 0xffaa38,
+                  color: useRedWash ? 0xff462a : 0xffb340,
                 })
               )
             );
             canLens.rotation.x = -Math.PI / 2 + 0.22;
-            canLens.position.set(0, 0.242, 0.47);
+            canLens.position.set(0, 0.242, 0.55);
             wg.add(canLens);
+
+            // Hang illuminated Television History Painting inside the lit wall bay
+            if (lobbyHistoryList.length > 0) {
+              const seqIdx = litBaySlotMap.get(i) ?? 0;
+              const paintIdx = seqIdx % lobbyHistoryList.length;
+              const histPainting = lobbyHistoryList[paintIdx];
+
+              const pFrameGroup = new THREE.Group();
+              pFrameGroup.position.set(0, 4.48, 0.28);
+
+              // Warm light wash illuminating the framed canvas from top & wall uplight
+              const pHalo = new THREE.Mesh(lobbyPaintHaloGeo, warmGlowMat);
+              pHalo.position.set(0, 0.06, 0.025);
+              pFrameGroup.add(pHalo);
+
+              const outerWood = new THREE.Mesh(lobbyPaintOuterGeo, walnutMat);
+              pFrameGroup.add(outerWood);
+
+              const goldBevel = new THREE.Mesh(lobbyPaintGoldGeo, goldMat);
+              pFrameGroup.add(goldBevel);
+
+              const innerMat = new THREE.Mesh(lobbyPaintMatGeo, creamMarbleMat);
+              pFrameGroup.add(innerMat);
+
+              const pPlaceholder = registerDisposable(
+                createArtworkPlaceholderTexture(histPainting.title, canvasRedrawTasks)
+              );
+              const pArtMat = registerDisposable(
+                new THREE.MeshStandardMaterial({
+                  map: pPlaceholder,
+                  roughness: 0.36,
+                  metalness: 0.04,
+                  emissive: 0x3b2a14,
+                  emissiveIntensity: 0.22,
+                })
+              );
+              const pArtPlane = new THREE.Mesh(lobbyPaintArtGeo, pArtMat);
+              pArtPlane.position.z = 0.082;
+              pFrameGroup.add(pArtPlane);
+
+              const resolvedHistImg = resolveDriveMediaUrl(histPainting.imageUrl, 'image');
+              if (resolvedHistImg) {
+                textureLoader.load(
+                  resolvedHistImg,
+                  (loadedTex) => {
+                    if (disposed) {
+                      loadedTex.dispose();
+                      return;
+                    }
+                    loadedTex.colorSpace = THREE.SRGBColorSpace;
+                    loadedTex.anisotropy = maxAniso;
+                    pArtMat.map = loadedTex;
+                    pArtMat.emissiveMap = loadedTex;
+                    pArtMat.emissive.setHex(0xffe6b8);
+                    pArtMat.emissiveIntensity = 0.24;
+                    pArtMat.needsUpdate = true;
+                    disposables.push(loadedTex);
+                    requestRender();
+                  },
+                  undefined,
+                  () => {
+                    // Keep graceful placeholder texture
+                  }
+                );
+              }
+
+              // Brass picture-light sconce hood right above the frame
+              const lightBar = new THREE.Mesh(lobbyPaintLightBarGeo, goldMat);
+              lightBar.position.set(0, 1.42, 0.2);
+              pFrameGroup.add(lightBar);
+
+              const lightStrip = new THREE.Mesh(lobbyPaintLightStripGeo, sconceBulbMat);
+              lightStrip.position.set(0, 1.37, 0.27);
+              pFrameGroup.add(lightStrip);
+
+              // Engraved museum plaque beneath frame
+              const histMeta = [histPainting.artist, histPainting.year].filter(Boolean).join(' · ');
+              const pPlaqueTex = registerDisposable(
+                createItemPlaqueTexture(
+                  histPainting.title,
+                  histMeta || 'Lịch sử Truyền hình HTV',
+                  canvasRedrawTasks,
+                  { fontSize: histPainting.titleFontSize, color: histPainting.titleColor },
+                  { fontSize: histPainting.metaFontSize, color: histPainting.metaColor }
+                )
+              );
+              pPlaqueTex.anisotropy = maxAniso;
+              const pPlaque = new THREE.Mesh(
+                lobbyPaintPlaqueGeo,
+                registerDisposable(
+                  new THREE.MeshStandardMaterial({
+                    map: pPlaqueTex,
+                    metalness: 0.62,
+                    roughness: 0.26,
+                  })
+                )
+              );
+              pPlaque.position.set(0, -1.56, 0.04);
+              pFrameGroup.add(pPlaque);
+
+              // Overhead wall spotlight aimed cleanly at the painting
+              const spotFrom = new THREE.Vector3(0, 7.62, 1.25);
+              const spotTo = new THREE.Vector3(0, 4.48, 0.36);
+              const sFixture = new THREE.Group();
+              sFixture.position.copy(spotFrom);
+              sFixture.lookAt(spotTo);
+              const sCan = new THREE.Mesh(lobbyWallSpotCanGeo, darkSteelMat);
+              sCan.rotation.x = Math.PI / 2;
+              sFixture.add(sCan);
+              const sLens = new THREE.Mesh(lobbyWallSpotLensGeo, sconceBulbMat);
+              sLens.position.z = 0.102;
+              sFixture.add(sLens);
+              wg.add(sFixture);
+
+              const beamDist = spotFrom.distanceTo(spotTo);
+              const sBeam = new THREE.Mesh(lobbyWallSpotBeamGeo, lobbyWallSpotBeamMat);
+              sBeam.scale.set(1, beamDist, 1);
+              const sDir = spotTo.clone().sub(spotFrom).normalize();
+              sBeam.position.copy(spotFrom).addScaledVector(sDir, beamDist * 0.5);
+              sBeam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), sDir);
+              sBeam.renderOrder = 3;
+              wg.add(sBeam);
+
+              // Clickable Layer 1 hitbox for viewing historical details
+              const pHitbox = new THREE.Mesh(
+                lobbyPaintHitGeo,
+                registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
+              );
+              pHitbox.position.set(0, -0.18, 0.15);
+              pHitbox.layers.set(1);
+              pFrameGroup.add(pHitbox);
+
+              clickTargets.set(pHitbox, {
+                lobbyHistoryIndex: paintIdx,
+                label: histPainting.title,
+                sublabel: 'Lịch sử Truyền hình · Nhấn để xem thông tin chi tiết',
+              });
+
+              wg.add(pFrameGroup);
+            }
           } else {
             // === MONUMENTAL GALA STAGE BACKDROP, TRUSS LIGHTING BRIDGE & RED-DRAPED HONOR PODIUM ===
             const stageZ = 0.88;
@@ -2657,7 +2916,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             const stageBackdropTex = registerDisposable(
               createStageBackdropTexture(
                 settings.siteTitle || 'ĐÀI TRUYỀN HÌNH TP. HỒ CHÍ MINH',
-                settings.lobbyPlaqueTitle || 'BẢO TÀNG DI SẢN TRUYỀN HÌNH',
+                settings.lobbyPlaqueTitle || 'BẢO TÀNG SỐ HTV',
                 canvasRedrawTasks
               )
             );
@@ -2676,10 +2935,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             wg.add(stageBackdropPanel);
 
             // 3. Sculpted HTV Crest / Uploaded Logo Mounted High on the Crimson-Gold Backdrop
-            const htvCrestY = 5.26;
+            const htvCrestY = 5.56;
             const htvCrestZ = stageZ + 0.11;
             const defaultLogoAspect = 1024 / 420;
-            const defaultLogoH = 1.08;
+            const defaultLogoH = 0.94;
             const defaultLogoW = defaultLogoH * defaultLogoAspect;
 
             const goldFriezeTex = registerDisposable(createBrushedGoldFriezeTexture());
@@ -3192,60 +3451,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         );
         pGlowCap.position.set(cx, 1.7, cz);
         scene.add(pGlowCap);
-      }
-
-      // 2 Symmetrical Crimson-Draped Curator Info Consoles flanking the front carpet edge
-      for (const side of [-1, 1]) {
-        const deskGrp = new THREE.Group();
-        deskGrp.position.set(side * 6.9, 0, 4.8);
-        deskGrp.rotation.y = side * -0.58;
-
-        const deskBody = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(2.35, 0.8, 0.72)),
-          crimsonClothMat
-        );
-        deskBody.position.y = 0.4;
-        deskBody.castShadow = !isSoftwareGl;
-        deskBody.receiveShadow = true;
-        deskGrp.add(deskBody);
-
-        const deskTop = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(2.44, 0.045, 0.78)),
-          goldMat
-        );
-        deskTop.position.y = 0.82;
-        deskGrp.add(deskTop);
-
-        const deskPlaqueTex = registerDisposable(
-          createItemPlaqueTexture(
-            side === -1 ? 'CÁNH TRÁI · TRIỂN LÃM' : 'CÁNH PHẢI · THIẾT BỊ',
-            side === -1 ? settings.leftHallTitle : settings.rightHallTitle,
-            canvasRedrawTasks
-          )
-        );
-        deskPlaqueTex.anisotropy = maxAniso;
-        const deskPlaque = new THREE.Mesh(
-          registerDisposable(new THREE.PlaneGeometry(1.48, 0.34)),
-          registerDisposable(
-            new THREE.MeshStandardMaterial({
-              map: deskPlaqueTex,
-              metalness: 0.65,
-              roughness: 0.25,
-            })
-          )
-        );
-        deskPlaque.position.set(0, 0.42, 0.368);
-        deskGrp.add(deskPlaque);
-
-        const centerBowl = new THREE.Mesh(
-          registerDisposable(new THREE.SphereGeometry(0.13, 10, 10)),
-          registerDisposable(new THREE.MeshStandardMaterial({ color: 0xffd97d, emissive: 0xff9426, emissiveIntensity: 0.45, roughness: 0.4 }))
-        );
-        centerBowl.scale.set(1.3, 0.75, 1.3);
-        centerBowl.position.set(0, 0.9, 0);
-        deskGrp.add(centerBowl);
-
-        scene.add(deskGrp);
       }
 
       const vitrineGroup = new THREE.Group();
@@ -4159,8 +4364,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const endZ = startZ - corridorLength;
       minCorridorZ = endZ + 3.8;
 
-      corridorTargetZ = Math.max(minCorridorZ, Math.min(maxCorridorZ, initialCorridorZ));
+      corridorTargetZ = Math.max(minCorridorZ, Math.min(maxCorridorZ, startPoseZ));
       corridorCurrentZ = corridorTargetZ;
+      liveCorridorPoseRef.current.z = corridorTargetZ;
 
       const midZ = (startZ + endZ) / 2;
 
@@ -4618,7 +4824,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
 
       camera.position.set(0, 2.15, corridorCurrentZ);
-      camera.lookAt(0, 2.4, corridorCurrentZ - 6);
+      camera.lookAt(
+        Math.sin(corridorCurrentYaw) * 6.0,
+        2.4 + corridorCurrentPitch * 2.5,
+        corridorCurrentZ - Math.cos(corridorCurrentYaw) * 6.0
+      );
     }
 
     if (!isSoftwareGl) {
@@ -4695,6 +4905,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           // Smoothstep pacing for an unhurried, steady museum stroll into the room
           const easeT = rawT * rawT * (3 - 2 * rawT);
 
+          // Smoothly match Lobby FOV (52) to Corridor FOV (48) so there is zero visual jump on handoff
+          const nextFov = THREE.MathUtils.lerp(52, 48, easeT);
+          if (Math.abs(camera.fov - nextFov) > 0.02) {
+            camera.fov = nextFov;
+            camera.updateProjectionMatrix();
+          }
+
           const u = 1 - easeT;
           const w0 = u * u * u;
           const w1 = 3 * u * u * easeT;
@@ -4719,7 +4936,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           if (rawT >= 1) {
             const nextRoom = doorAnim.target;
             doorAnim = null;
-            onRoomChangeRef.current(nextRoom, 1.8);
+            onRoomChangeRef.current(nextRoom, -0.6);
           } else {
             needsMoreFrames = true;
           }
@@ -4767,12 +4984,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               8.0,
               dt
             );
+            liveCorridorPoseRef.current = {
+              room,
+              z: corridorTargetZ,
+              yaw: corridorTargetYaw,
+              pitch: corridorTargetPitch,
+            };
 
             camera.position.set(0, camEyeY, corridorCurrentZ);
             _camGoal.set(
-              Math.sin(corridorCurrentYaw) * 6.5,
+              Math.sin(corridorCurrentYaw) * 6.0,
               camLookY + corridorCurrentPitch * 2.5,
-              corridorCurrentZ - Math.cos(corridorCurrentYaw) * 6.5
+              corridorCurrentZ - Math.cos(corridorCurrentYaw) * 6.0
             );
             camera.lookAt(_camGoal);
 
@@ -4814,7 +5037,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       if (controls) controls.enabled = false;
       const targetHit = Array.from(clickTargets.values()).find((t) => t.portal === target);
       if (!targetHit || !targetHit.focusCamPos || !targetHit.focusLookAt) {
-        onRoomChangeRef.current(target, 1.8);
+        onRoomChangeRef.current(target, -0.6);
         return;
       }
       const camP0 = camera.position.clone();
@@ -4842,9 +5065,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       const forwardDir = camP3.clone().sub(camP2).normalize();
       const lookP0 = controls ? controls.target.clone() : new THREE.Vector3(0, 2.2, -2.5);
-      const lookP1 = camP2.clone().addScaledVector(forwardDir, 10.5);
+      const lookP1 = camP2.clone().addScaledVector(forwardDir, 9.0);
       lookP1.y = 2.38;
-      const lookP2 = camP3.clone().addScaledVector(forwardDir, 9.0);
+      const lookP2 = camP3.clone().addScaledVector(forwardDir, 6.0);
       lookP2.y = 2.4;
 
       const travelDist = camP0.distanceTo(camP2) + camP2.distanceTo(camP3);
@@ -4880,12 +5103,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         corridorFocusCam = null;
         corridorFocusLook = null;
         corridorTargetZ = Math.max(minCorridorZ, Math.min(maxCorridorZ, corridorTargetZ + deltaZ));
+        liveCorridorPoseRef.current.z = corridorTargetZ;
         requestRender();
       },
       lookStep: (deltaYaw: number) => {
         corridorFocusCam = null;
         corridorFocusLook = null;
         corridorTargetYaw = Math.max(-1.45, Math.min(1.45, corridorTargetYaw + deltaYaw));
+        liveCorridorPoseRef.current.yaw = corridorTargetYaw;
         requestRender();
       },
       focusItem: (index: number) => {
@@ -4893,6 +5118,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (!pose) return;
         corridorFocusCam = pose.camPos;
         corridorFocusLook = pose.lookAt;
+        liveCorridorPoseRef.current.z = pose.camPos.z;
         requestRender();
       },
       triggerDoor: startDoorTransition,
@@ -4948,6 +5174,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             Math.min(maxCorridorZ, corridorTargetZ - dy * 0.018)
           );
         }
+        liveCorridorPoseRef.current = {
+          room,
+          z: corridorTargetZ,
+          yaw: corridorTargetYaw,
+          pitch: corridorTargetPitch,
+        };
         requestRender();
         return;
       }
@@ -4987,6 +5219,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       } else if (hit.portal === 'back-lobby') {
         setHoveredTarget(null);
         onRoomChangeRef.current('lobby', 1.8);
+      } else if (typeof hit.lobbyHistoryIndex === 'number') {
+        setHoveredTarget(null);
+        setActivePaintingModal({ source: 'lobby', index: hit.lobbyHistoryIndex });
       } else if (hit.exhibitItem) {
         onSelectExhibitRef.current(
           hit.exhibitItem,
@@ -4996,7 +5231,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (room === 'paintings') {
           const idx = hit.itemIndex;
           corridorControlRef.current?.focusItem(idx);
-          setActivePaintingIdx(idx);
+          setActivePaintingModal({ source: 'wing', index: idx });
         } else if (room === 'exhibits') {
           const selected = exhibits[hit.itemIndex];
           if (selected) {
@@ -5013,6 +5248,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       corridorFocusLook = null;
       const delta = e.deltaY * 0.008;
       corridorTargetZ = Math.max(minCorridorZ, Math.min(maxCorridorZ, corridorTargetZ - delta));
+      liveCorridorPoseRef.current.z = corridorTargetZ;
       requestRender();
     };
 
@@ -5130,6 +5366,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     };
   }, [
     room,
+    settings.siteTitle,
+    settings.logoUrl,
     settings.lobbyPlaqueTitle,
     settings.lobbyPlaqueSubtitle,
     settings.leftHallTitle,
@@ -5139,8 +5377,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     settings.lobbyTvIdleMessage,
     settings.textStyles,
     paintingsList,
+    lobbyHistoryList,
     exhibits,
-    initialCorridorZ,
   ]);
 
   useEffect(() => {
@@ -5154,14 +5392,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     settings.lightingWarmth,
   ]);
 
+  const modalCollection =
+    activePaintingModal?.source === 'lobby' ? lobbyHistoryList : paintingsList;
   const activePainting =
-    room === 'paintings' && activePaintingIdx !== null ? paintingsList[activePaintingIdx] || null : null;
+    activePaintingModal !== null
+      ? modalCollection[activePaintingModal.index] || null
+      : null;
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#1b140f]">
       <div ref={containerRef} className="h-full w-full" />
 
-      {hoveredTarget && activePaintingIdx === null && (
+      {hoveredTarget && activePaintingModal === null && (
         <div
           className="pointer-events-none fixed z-20 hidden sm:block max-w-xs -translate-x-1/2 -translate-y-full rounded-lg border border-amber-500/40 bg-[#14100d]/95 px-3.5 py-2 text-center shadow-2xl"
           style={{
@@ -5188,14 +5430,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             <div className="flex flex-wrap justify-center gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => onRoomChange('paintings', 1.8)}
+                onClick={() => onRoomChange('paintings', -0.6)}
                 className="museum-gold-sheen rounded-lg px-4 py-2 text-xs font-semibold text-stone-950"
               >
                 {settings.leftHallTitle}
               </button>
               <button
                 type="button"
-                onClick={() => onRoomChange('exhibits', 1.8)}
+                onClick={() => onRoomChange('exhibits', -0.6)}
                 className="rounded-lg border border-amber-500/40 bg-stone-900 px-4 py-2 text-xs font-semibold text-amber-100"
               >
                 {settings.rightHallTitle}
@@ -5205,12 +5447,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         </div>
       )}
 
-      {activePainting && activePaintingIdx !== null && (
+      {activePainting && activePaintingModal !== null && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/80 p-4">
           <div className="relative flex max-h-[90vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-amber-500/35 bg-[#17120e] shadow-2xl md:flex-row">
             <button
               type="button"
-              onClick={() => setActivePaintingIdx(null)}
+              onClick={() => setActivePaintingModal(null)}
               aria-label="Đóng khung tranh"
               className="absolute right-3 top-3 z-10 rounded-full border border-amber-500/30 bg-black/75 p-2 text-amber-100 hover:bg-black"
             >
@@ -5229,7 +5471,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             <div className="flex flex-1 flex-col justify-between overflow-y-auto p-6">
               <div>
                 <p className="font-tabular text-[11px] uppercase tracking-widest text-amber-400">
-                  {settings.leftHallTitle} · Bức số {activePaintingIdx + 1}/{paintingsList.length}
+                  {activePaintingModal.source === 'lobby'
+                    ? 'Lịch sử Truyền hình · Đại sảnh HTV'
+                    : settings.leftHallTitle}{' '}
+                  · Bức số {activePaintingModal.index + 1}/{modalCollection.length}
                 </p>
                 <h3
                   className="font-editorial mt-2 font-semibold text-amber-100"
@@ -5274,9 +5519,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                   type="button"
                   onClick={() => {
                     const prev =
-                      (activePaintingIdx - 1 + paintingsList.length) % paintingsList.length;
-                    corridorControlRef.current?.focusItem(prev);
-                    setActivePaintingIdx(prev);
+                      (activePaintingModal.index - 1 + modalCollection.length) %
+                      modalCollection.length;
+                    if (activePaintingModal.source === 'wing') {
+                      corridorControlRef.current?.focusItem(prev);
+                    }
+                    setActivePaintingModal({ source: activePaintingModal.source, index: prev });
                   }}
                   className="flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 hover:bg-stone-800"
                 >
@@ -5286,9 +5534,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 <button
                   type="button"
                   onClick={() => {
-                    const next = (activePaintingIdx + 1) % paintingsList.length;
-                    corridorControlRef.current?.focusItem(next);
-                    setActivePaintingIdx(next);
+                    const next = (activePaintingModal.index + 1) % modalCollection.length;
+                    if (activePaintingModal.source === 'wing') {
+                      corridorControlRef.current?.focusItem(next);
+                    }
+                    setActivePaintingModal({ source: activePaintingModal.source, index: next });
                   }}
                   className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-stone-950"
                 >
