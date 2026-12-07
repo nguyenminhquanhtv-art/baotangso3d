@@ -262,7 +262,43 @@ function createMuseumWallTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Prestigious rectangular gilded HTV heritage plaque texture for above the Lobby center arch
+ * Warm brushed plated-gold frieze texture for the upper Lobby center wall behind the HTV logo
+ */
+function createBrushedGoldFriezeTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d')!;
+
+  const grad = ctx.createLinearGradient(0, 0, 512, 512);
+  grad.addColorStop(0, '#c68f2d');
+  grad.addColorStop(0.28, '#edd07b');
+  grad.addColorStop(0.55, '#d7a23f');
+  grad.addColorStop(0.82, '#f5dc93');
+  grad.addColorStop(1, '#b88224');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 512, 512);
+
+  // Subtle metallic satin brushed grain
+  for (let y = 0; y < 512; y += 2) {
+    ctx.fillStyle = y % 4 === 0 ? 'rgba(255, 248, 215, 0.055)' : 'rgba(92, 58, 12, 0.04)';
+    ctx.fillRect(0, y, 512, 1);
+  }
+
+  // Soft warm radial center highlight
+  const sheen = ctx.createRadialGradient(256, 256, 24, 256, 256, 280);
+  sheen.addColorStop(0, 'rgba(255, 246, 208, 0.24)');
+  sheen.addColorStop(1, 'rgba(130, 86, 16, 0.14)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, 512, 512);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+/**
+ * Transparent-background HTV emblem designed to sit directly on the plated-gold Lobby wall
  */
 function createHtvLogoTexture(
   titleText = 'ĐÀI TRUYỀN HÌNH TP. HỒ CHÍ MINH',
@@ -270,111 +306,63 @@ function createHtvLogoTexture(
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 1024;
-  canvas.height = 384;
+  canvas.height = 420;
   const ctx = canvas.getContext('2d')!;
 
   const draw = () => {
     const w = 1024;
-    const h = 384;
+    const h = 420;
     const cx = w / 2;
 
     ctx.clearRect(0, 0, w, h);
 
-    // Rich dark royal mahogany-crimson lacquer plate framed by brushed gold moldings
-    const bgGrad = ctx.createRadialGradient(cx, 155, 30, cx, 192, 540);
-    bgGrad.addColorStop(0, '#5a1515');
-    bgGrad.addColorStop(0.55, '#2b0b0c');
-    bgGrad.addColorStop(1, '#140607');
-    ctx.fillStyle = bgGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // Subtle warm broadcast halo behind HTV crest
-    const glow = ctx.createRadialGradient(cx, 138, 12, cx, 138, 290);
-    glow.addColorStop(0, 'rgba(247, 211, 122, 0.2)');
-    glow.addColorStop(1, 'rgba(247, 211, 122, 0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, w, h);
-
-    // Double brushed-gold rectangular framing borders + corner brackets
-    const borderGrad = ctx.createLinearGradient(0, 0, w, h);
-    borderGrad.addColorStop(0, '#c89333');
-    borderGrad.addColorStop(0.35, '#fae09e');
-    borderGrad.addColorStop(0.65, '#dfa844');
-    borderGrad.addColorStop(1, '#b67f24');
-
-    ctx.strokeStyle = borderGrad;
-    ctx.lineWidth = 14;
-    ctx.strokeRect(14, 14, w - 28, h - 28);
-
-    ctx.strokeStyle = 'rgba(251, 232, 178, 0.72)';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(34, 34, w - 68, h - 68);
-
-    ctx.fillStyle = '#f3cc78';
-    const bLen = 28;
-    for (const [bx, by, sx, sy] of [
-      [24, 24, 1, 1],
-      [w - 24, 24, -1, 1],
-      [24, h - 24, 1, -1],
-      [w - 24, h - 24, -1, -1],
-    ]) {
-      ctx.fillRect(bx, by, sx * bLen, sy * 5);
-      ctx.fillRect(bx, by, sx * 5, sy * bLen);
-    }
-
-    // Classic RGB broadcast prism ribbons subtly sweeping on the left flank of HTV monogram
+    // Classic RGB broadcast prism ribbons sweeping gracefully beside the HTV emblem
     const drawRibbon = (radius: number, color: string, width: number) => {
       ctx.strokeStyle = color;
       ctx.lineWidth = width;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(cx - 115, 142, radius, Math.PI * 0.72, Math.PI * 1.28);
+      ctx.arc(cx - 120, 154, radius, Math.PI * 0.72, Math.PI * 1.28);
       ctx.stroke();
     };
-    drawRibbon(112, '#ef4444', 10);
-    drawRibbon(94, '#22c55e', 9);
-    drawRibbon(76, '#3b82f6', 8);
+    drawRibbon(122, '#dc2626', 12);
+    drawRibbon(102, '#16a34a', 11);
+    drawRibbon(82, '#2563eb', 10);
 
-    // Embossed gold-leaf "HTV" emblem typography
+    // Sculpted deep royal bronze-crimson "HTV" typography with crisp highlight edge on gold
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = `900 italic 146px ${MUSEUM_SANS_FONT}`;
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.65)';
-    ctx.fillText('HTV', cx + 4, 146);
+    ctx.font = `900 italic 164px ${MUSEUM_SANS_FONT}`;
+    ctx.fillStyle = 'rgba(255, 248, 214, 0.55)';
+    ctx.fillText('HTV', cx - 2, 152);
 
-    const htvGrad = ctx.createLinearGradient(cx - 160, 62, cx + 160, 212);
-    htvGrad.addColorStop(0, '#fff7dc');
-    htvGrad.addColorStop(0.38, '#f8dc91');
-    htvGrad.addColorStop(0.7, '#dfb04b');
-    htvGrad.addColorStop(1, '#fff3cc');
+    const htvGrad = ctx.createLinearGradient(cx - 170, 66, cx + 170, 232);
+    htvGrad.addColorStop(0, '#4f1212');
+    htvGrad.addColorStop(0.5, '#2b0909');
+    htvGrad.addColorStop(1, '#5d1814');
     ctx.fillStyle = htvGrad;
-    ctx.fillText('HTV', cx, 140);
+    ctx.fillText('HTV', cx, 156);
 
-    // Ornate gold divider rule with flanking diamonds
-    ctx.fillStyle = borderGrad;
-    ctx.fillRect(cx - 310, 232, 620, 3);
-    for (const dx of [cx - 318, cx + 318]) {
-      ctx.beginPath();
-      ctx.moveTo(dx, 225);
-      ctx.lineTo(dx + 8, 233.5);
-      ctx.lineTo(dx, 242);
-      ctx.lineTo(dx - 8, 233.5);
-      ctx.closePath();
-      ctx.fill();
-    }
+    ctx.strokeStyle = '#331206';
+    ctx.lineWidth = 3;
+    ctx.strokeText('HTV', cx, 156);
 
-    // Heritage museum title + station subtitle
-    ctx.fillStyle = '#fbe9b8';
-    ctx.font = `700 28px ${MUSEUM_SERIF_FONT}`;
-    ctx.fillText('BẢO TÀNG DI SẢN TRUYỀN HÌNH'.normalize('NFC'), cx, 274);
+    // Clean engraved divider bar
+    ctx.fillStyle = '#3b1808';
+    ctx.fillRect(cx - 290, 256, 580, 4);
 
-    ctx.fillStyle = 'rgba(245, 214, 142, 0.9)';
-    ctx.font = `600 19px ${MUSEUM_SANS_FONT}`;
+    // Heritage museum title + station subtitle in deep royal bronze
+    ctx.fillStyle = '#2c0f06';
+    ctx.font = `700 32px ${MUSEUM_SERIF_FONT}`;
+    ctx.fillText('BẢO TÀNG DI SẢN TRUYỀN HÌNH'.normalize('NFC'), cx, 304);
+
+    ctx.fillStyle = '#471d0a';
+    ctx.font = `700 20px ${MUSEUM_SANS_FONT}`;
     const safeSub = (titleText || 'ĐÀI TRUYỀN HÌNH TP. HỒ CHÍ MINH')
       .normalize('NFC')
       .toUpperCase()
       .slice(0, 44);
-    ctx.fillText(safeSub, cx, 318);
+    ctx.fillText(safeSub, cx, 350);
   };
 
   draw();
@@ -1931,100 +1919,194 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               }
             }
 
-            // Sculpted Rectangular Gilded HTV Heritage Plaque mounted prominently above the Center Door
-            const htvCrestY = 7.42;
-            const htvCrestZ = 0.52;
+            // Plated Gold Architectural Upper Frieze above the Center Door (no rectangular border frame around logo)
+            const goldFriezeTex = registerDisposable(createBrushedGoldFriezeTexture());
+            goldFriezeTex.anisotropy = maxAniso;
+            const goldFriezeMat = registerDisposable(
+              new THREE.MeshPhysicalMaterial({
+                map: goldFriezeTex,
+                metalness: 0.72,
+                roughness: 0.28,
+                clearcoat: 0.5,
+                clearcoatRoughness: 0.2,
+              })
+            );
+            const goldFriezeWall = new THREE.Mesh(
+              registerDisposable(new THREE.BoxGeometry(panelWidth, 4.02, 0.48)),
+              goldFriezeMat
+            );
+            goldFriezeWall.position.set(0, 7.98, 0.02);
+            goldFriezeWall.receiveShadow = true;
+            wg.add(goldFriezeWall);
 
-            const logoBackplate = new THREE.Mesh(
-              registerDisposable(new THREE.BoxGeometry(4.12, 1.66, 0.14)),
+            const friezeMolding = new THREE.Mesh(
+              registerDisposable(new THREE.BoxGeometry(panelWidth + 0.1, 0.16, 0.62)),
               goldMat
             );
-            logoBackplate.position.set(0, htvCrestY, htvCrestZ);
-            logoBackplate.castShadow = !isSoftwareGl;
-            wg.add(logoBackplate);
+            friezeMolding.position.set(0, 6.02, 0.05);
+            friezeMolding.castShadow = !isSoftwareGl;
+            wg.add(friezeMolding);
 
-            const logoInnerBezel = new THREE.Mesh(
-              registerDisposable(new THREE.BoxGeometry(3.88, 1.44, 0.18)),
-              goldMat
-            );
-            logoInnerBezel.position.set(0, htvCrestY, htvCrestZ + 0.02);
-            logoInnerBezel.castShadow = !isSoftwareGl;
-            wg.add(logoInnerBezel);
-
-            const logoTopPediment = new THREE.Mesh(
-              registerDisposable(new THREE.BoxGeometry(4.32, 0.16, 0.24)),
-              goldMat
-            );
-            logoTopPediment.position.set(0, htvCrestY + 0.9, htvCrestZ + 0.02);
-            logoTopPediment.castShadow = !isSoftwareGl;
-            wg.add(logoTopPediment);
-
-            const logoPedestalBar = new THREE.Mesh(
-              registerDisposable(new THREE.BoxGeometry(4.32, 0.18, 0.26)),
-              goldMat
-            );
-            logoPedestalBar.position.set(0, htvCrestY - 0.91, htvCrestZ + 0.02);
-            logoPedestalBar.castShadow = !isSoftwareGl;
-            wg.add(logoPedestalBar);
-
-            const rosetteGeo = registerDisposable(new THREE.CylinderGeometry(0.065, 0.075, 0.06, 16));
-            for (const [rx, ry] of [
-              [-1.92, htvCrestY + 0.68],
-              [1.92, htvCrestY + 0.68],
-              [-1.92, htvCrestY - 0.68],
-              [1.92, htvCrestY - 0.68],
-            ]) {
-              const rosette = new THREE.Mesh(rosetteGeo, goldMat);
-              rosette.rotation.x = Math.PI / 2;
-              rosette.position.set(rx, ry, htvCrestZ + 0.12);
-              wg.add(rosette);
-            }
+            // Frameless HTV Logo mounted directly on the plated-gold frieze with natural aspect ratio
+            const htvCrestY = 7.95;
+            const htvCrestZ = 0.285;
 
             const htvLogoTex = registerDisposable(
               createHtvLogoTexture(settings.siteTitle || 'ĐÀI TRUYỀN HÌNH TP. HỒ CHÍ MINH', canvasRedrawTasks)
             );
             htvLogoTex.anisotropy = maxAniso;
             const htvLogoMat = registerDisposable(
-              new THREE.MeshStandardMaterial({
+              new THREE.MeshBasicMaterial({
                 map: htvLogoTex,
-                roughness: 0.22,
-                metalness: 0.28,
-                emissive: new THREE.Color(0x3a1408),
-                emissiveIntensity: 0.34,
+                transparent: true,
+                alphaTest: 0.04,
+                toneMapped: false,
               })
             );
+
+            const defaultLogoAspect = 1024 / 420;
             const htvLogoBoard = new THREE.Mesh(
-              registerDisposable(new THREE.PlaneGeometry(3.72, 1.36)),
+              registerDisposable(new THREE.PlaneGeometry(1.78 * defaultLogoAspect, 1.78)),
               htvLogoMat
             );
-            htvLogoBoard.position.set(0, htvCrestY, htvCrestZ + 0.118);
+            htvLogoBoard.position.set(0, htvCrestY, htvCrestZ);
             wg.add(htvLogoBoard);
 
             if (settings.logoUrl && settings.logoUrl.trim()) {
               const resolvedLogo = resolveDriveMediaUrl(settings.logoUrl, 'image');
-              const logoLoader = new THREE.TextureLoader();
-              logoLoader.setCrossOrigin('anonymous');
-              logoLoader.load(
-                resolvedLogo,
-                (loadedLogoTex) => {
-                  if (disposed) {
-                    loadedLogoTex.dispose();
-                    return;
+              const logoImg = new Image();
+              logoImg.crossOrigin = 'anonymous';
+              logoImg.onload = () => {
+                if (disposed) return;
+                const rawW = logoImg.naturalWidth || logoImg.width || 1;
+                const rawH = logoImg.naturalHeight || logoImg.height || 1;
+                let finalTex: THREE.Texture | null = null;
+                let finalAspect = rawW / Math.max(1, rawH);
+
+                try {
+                  const maxSide = 1024;
+                  const scale = Math.min(1, maxSide / Math.max(rawW, rawH));
+                  const cw = Math.max(1, Math.round(rawW * scale));
+                  const ch = Math.max(1, Math.round(rawH * scale));
+                  const offscreen = document.createElement('canvas');
+                  offscreen.width = cw;
+                  offscreen.height = ch;
+                  const octx = offscreen.getContext('2d');
+                  if (octx) {
+                    octx.drawImage(logoImg, 0, 0, cw, ch);
+                    const imgData = octx.getImageData(0, 0, cw, ch);
+                    const px = imgData.data;
+
+                    // Check whether image already carries native alpha transparency
+                    let hasNativeAlpha = false;
+                    for (let i = 3; i < px.length; i += 4) {
+                      if (px[i] < 245) {
+                        hasNativeAlpha = true;
+                        break;
+                      }
+                    }
+
+                    // If opaque with a white backdrop, flood-fill remove ONLY exterior white connected to borders
+                    if (!hasNativeAlpha) {
+                      const isWhiteLike = (idx: number) =>
+                        px[idx] >= 232 && px[idx + 1] >= 232 && px[idx + 2] >= 232;
+                      const visited = new Uint8Array(cw * ch);
+                      const queue = new Int32Array(cw * ch);
+                      let qHead = 0;
+                      let qTail = 0;
+
+                      const enqueueIfWhite = (x: number, y: number) => {
+                        const p = y * cw + x;
+                        if (visited[p]) return;
+                        if (isWhiteLike(p * 4)) {
+                          visited[p] = 1;
+                          queue[qTail++] = p;
+                        }
+                      };
+
+                      for (let x = 0; x < cw; x++) {
+                        enqueueIfWhite(x, 0);
+                        enqueueIfWhite(x, ch - 1);
+                      }
+                      for (let y = 0; y < ch; y++) {
+                        enqueueIfWhite(0, y);
+                        enqueueIfWhite(cw - 1, y);
+                      }
+
+                      while (qHead < qTail) {
+                        const p = queue[qHead++];
+                        px[p * 4 + 3] = 0;
+                        const x = p % cw;
+                        const y = (p / cw) | 0;
+                        if (x > 0) enqueueIfWhite(x - 1, y);
+                        if (x + 1 < cw) enqueueIfWhite(x + 1, y);
+                        if (y > 0) enqueueIfWhite(x, y - 1);
+                        if (y + 1 < ch) enqueueIfWhite(x, y + 1);
+                      }
+                    }
+
+                    // Trim excess transparent padding while keeping exact visible logo aspect ratio
+                    let minX = cw;
+                    let minY = ch;
+                    let maxX = -1;
+                    let maxY = -1;
+                    for (let y = 0; y < ch; y++) {
+                      for (let x = 0; x < cw; x++) {
+                        const a = px[(y * cw + x) * 4 + 3];
+                        if (a > 12) {
+                          if (x < minX) minX = x;
+                          if (y < minY) minY = y;
+                          if (x > maxX) maxX = x;
+                          if (y > maxY) maxY = y;
+                        }
+                      }
+                    }
+
+                    octx.putImageData(imgData, 0, 0);
+                    if (maxX >= minX && maxY >= minY) {
+                      const cropW = maxX - minX + 1;
+                      const cropH = maxY - minY + 1;
+                      const trimmed = document.createElement('canvas');
+                      trimmed.width = cropW;
+                      trimmed.height = cropH;
+                      const tctx = trimmed.getContext('2d');
+                      if (tctx) {
+                        tctx.drawImage(offscreen, minX, minY, cropW, cropH, 0, 0, cropW, cropH);
+                        finalAspect = cropW / Math.max(1, cropH);
+                        finalTex = new THREE.CanvasTexture(trimmed);
+                      }
+                    }
+                    if (!finalTex) {
+                      finalTex = new THREE.CanvasTexture(offscreen);
+                    }
                   }
-                  loadedLogoTex.colorSpace = THREE.SRGBColorSpace;
-                  loadedLogoTex.anisotropy = maxAniso;
-                  htvLogoMat.map = loadedLogoTex;
-                  htvLogoMat.emissive.setHex(0x1f1408);
-                  htvLogoMat.emissiveIntensity = 0.25;
-                  htvLogoMat.needsUpdate = true;
-                  disposables.push(loadedLogoTex);
-                  requestRender();
-                },
-                undefined,
-                () => {
-                  // Keep crisp procedural HTV rectangular plaque on failure
+                } catch {
+                  // Cross-origin without pixel access: fall back cleanly preserving natural dimensions
+                  finalTex = new THREE.Texture(logoImg);
                 }
-              );
+
+                if (!finalTex) return;
+                finalTex.colorSpace = THREE.SRGBColorSpace;
+                finalTex.anisotropy = maxAniso;
+                finalTex.needsUpdate = true;
+                disposables.push(finalTex);
+
+                // Fit exact aspect ratio cleanly inside the plated-gold frieze without any distortion
+                const maxLogoW = 4.6;
+                const maxLogoH = 2.25;
+                let fitH = maxLogoH;
+                let fitW = fitH * finalAspect;
+                if (fitW > maxLogoW) {
+                  fitW = maxLogoW;
+                  fitH = fitW / Math.max(0.1, finalAspect);
+                }
+
+                htvLogoBoard.geometry = registerDisposable(new THREE.PlaneGeometry(fitW, fitH));
+                htvLogoMat.map = finalTex;
+                htvLogoMat.needsUpdate = true;
+                requestRender();
+              };
+              logoImg.src = resolvedLogo;
             }
           }
         }
@@ -2628,10 +2710,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         distance: 16,
       });
       addMuseumArtSpot({
-        from: new THREE.Vector3(0, 8.6, -11.2),
-        to: new THREE.Vector3(0, 7.25, -18.1),
-        weight: 2.35,
-        angle: Math.PI / 6.0,
+        from: new THREE.Vector3(0, 8.7, -11.4),
+        to: new THREE.Vector3(0, 7.85, -18.2),
+        weight: 1.95,
+        angle: Math.PI / 5.8,
         distance: 16,
       });
       addMuseumArtSpot({
