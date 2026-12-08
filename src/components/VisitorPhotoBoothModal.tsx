@@ -132,11 +132,23 @@ export const VisitorPhotoBoothModal: React.FC<VisitorPhotoBoothModalProps> = ({
           return;
         }
         streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          void videoRef.current.play().catch(() => undefined);
+        const vid = videoRef.current;
+        if (vid) {
+          const markReady = () => {
+            if (!cancelled && vid.videoWidth > 0) {
+              setCameraReady(true);
+            }
+          };
+          vid.onloadedmetadata = () => {
+            void vid.play().catch(() => undefined);
+            markReady();
+          };
+          vid.srcObject = stream;
+          void vid.play().catch(() => undefined);
+          if (vid.readyState >= 2 && vid.videoWidth > 0) {
+            setCameraReady(true);
+          }
         }
-        setCameraReady(true);
       })
       .catch(() => {
         if (cancelled) return;
@@ -163,7 +175,10 @@ export const VisitorPhotoBoothModal: React.FC<VisitorPhotoBoothModalProps> = ({
 
   const captureFromVideoNow = () => {
     const video = videoRef.current;
-    if (!video || !video.videoWidth || !video.videoHeight) return;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setSubmitError('Camera đang khởi tạo khung hình, vui lòng đợi 1 giây rồi bấm chụp lại.');
+      return;
+    }
     setFlashActive(true);
     window.setTimeout(() => setFlashActive(false), 180);
     const dataUrl = compressSourceToJpegDataUrl(

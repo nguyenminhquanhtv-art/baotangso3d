@@ -90,6 +90,7 @@ interface AdminPortalProps {
 type AdminTab =
   | 'exhibits'
   | 'paintings'
+  | 'guestbook'
   | 'lighting'
   | 'analytics'
   | 'drive'
@@ -164,7 +165,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [authLoading, setAuthLoading] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('exhibits');
-  const [paintingsSubTab, setPaintingsSubTab] = useState<'wing' | 'lobby' | 'guestbook'>('wing');
+  const [paintingsSubTab, setPaintingsSubTab] = useState<'wing' | 'lobby'>('wing');
+  const [selectedGuestbookEntry, setSelectedGuestbookEntry] =
+    useState<VisitorGuestbookEntry | null>(null);
   const [statusMessage, setStatusMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Google Drive state
@@ -1177,7 +1180,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               {(
                 [
                   { id: 'exhibits', label: 'Thiết bị & Mô hình 3D', icon: Layers },
-                  { id: 'paintings', label: 'Tranh, Đại sảnh & Ảnh khách', icon: Frame },
+                  { id: 'paintings', label: 'Tranh Triển lãm & Đại sảnh', icon: Frame },
+                  {
+                    id: 'guestbook',
+                    label: `Ảnh khách tham quan (${guestbookEntries.length})`,
+                    icon: Camera,
+                  },
                   { id: 'lighting', label: 'Đánh đèn & Ánh sáng 3D', icon: Sun },
                   { id: 'analytics', label: 'Lượt truy cập', icon: BarChart3 },
                   { id: 'drive', label: 'Dung lượng Google Drive', icon: HardDrive },
@@ -2219,20 +2227,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     >
                       Tranh Tường Đại sảnh (Lịch sử Truyền hình) · {(draftSettings.lobbyHistoryPaintings || []).length}/16
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => setPaintingsSubTab('guestbook')}
-                      className={`flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
-                        paintingsSubTab === 'guestbook'
-                          ? 'museum-gold-sheen text-stone-950'
-                          : 'border border-stone-700 bg-stone-900 text-stone-300 hover:bg-stone-800'
-                      }`}
-                    >
-                      <Camera className="h-3.5 w-3.5" />
-                      <span>
-                        {draftSettings.guestbookHallTitle || 'Phòng ảnh khách tham quan'} · {guestbookEntries.length}
-                      </span>
-                    </button>
                   </div>
 
                   {paintingsSubTab === 'wing' ? (
@@ -2562,7 +2556,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </div>
                       )}
                     </div>
-                  ) : paintingsSubTab === 'lobby' ? (
+                  ) : (
                     <div className="space-y-6">
                       <div className="flex flex-wrap items-center justify-between gap-4">
                         <div>
@@ -2909,88 +2903,151 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </div>
                       )}
                     </div>
+                  )}
+                </div>
+              )}
+
+              {/* TAB: VISITOR GUESTBOOK PHOTOS & MESSAGES */}
+              {activeTab === 'guestbook' && (
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <h3 className="font-editorial text-2xl font-semibold text-amber-100">
+                        Ảnh &amp; Lời nhắn Khách tham quan ({guestbookEntries.length})
+                      </h3>
+                      <p className="text-xs text-stone-400">
+                        Tất cả ảnh kỷ niệm và lời nhắn do khách chụp tại{' '}
+                        <strong className="text-amber-200">
+                          {draftSettings.guestbookHallTitle || 'Phòng ảnh khách tham quan'}
+                        </strong>{' '}
+                        đều hiển thị đồng bộ trên tường 3D và tại đây để Ban Quản lý xem hoặc kiểm duyệt.
+                      </p>
+                    </div>
+                  </div>
+
+                  {!firebaseUser && (
+                    <div className="rounded-xl border border-amber-500/35 bg-amber-950/35 p-4 text-xs text-amber-200">
+                      Bạn vẫn có thể xem toàn bộ ảnh khách đã gửi. Vui lòng đăng nhập tài khoản Google chủ sở hữu (&ldquo;Sign in with Google&rdquo; ở thanh trên) nếu cần xóa ảnh vi phạm.
+                    </div>
+                  )}
+
+                  {guestbookEntries.length === 0 ? (
+                    <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-stone-800 bg-black/25 p-10 text-center text-xs text-stone-400">
+                      <MessageSquareHeart className="h-8 w-8 text-amber-400/70" />
+                      <p>Chưa có ảnh lưu niệm nào từ khách tham quan.</p>
+                    </div>
                   ) : (
-                    <div className="space-y-6">
-                      <div className="flex flex-wrap items-center justify-between gap-4">
-                        <div>
-                          <h3 className="font-editorial text-2xl font-semibold text-amber-100">
-                            Ảnh &amp; Lời nhắn Khách tham quan ({guestbookEntries.length})
-                          </h3>
-                          <p className="text-xs text-stone-400">
-                            Các bức ảnh chân dung và lời nhắn do khách chụp trực tiếp tại {draftSettings.guestbookHallTitle || 'Phòng ảnh khách tham quan'} được lưu công khai trên Đám mây. Quản trị viên có thể kiểm duyệt hoặc gỡ bỏ nếu cần.
+                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                      {guestbookEntries.map((entry) => (
+                        <div
+                          key={entry.id}
+                          className="flex flex-col overflow-hidden rounded-xl border border-stone-800 bg-[#1a1613]"
+                        >
+                          <button
+                            type="button"
+                            onClick={() => setSelectedGuestbookEntry(entry)}
+                            className="aspect-[4/3] w-full overflow-hidden bg-black/60 text-left transition hover:opacity-90"
+                            title="Bấm để xem ảnh phóng to"
+                          >
+                            <img
+                              src={entry.photoDataUrl}
+                              alt={entry.visitorName}
+                              className="h-full w-full object-cover"
+                            />
+                          </button>
+                          <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+                            <div>
+                              <div className="flex items-center justify-between gap-2">
+                                <h4 className="truncate font-editorial text-base font-semibold text-amber-100">
+                                  {entry.visitorName}
+                                </h4>
+                                <span className="shrink-0 font-tabular text-[11px] text-stone-400">
+                                  {new Date(entry.createdAtMs).toLocaleString('vi-VN', {
+                                    day: '2-digit',
+                                    month: '2-digit',
+                                    year: 'numeric',
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                  })}
+                                </span>
+                              </div>
+                              <p className="mt-1.5 whitespace-pre-line text-xs leading-relaxed text-stone-300">
+                                {entry.message}
+                              </p>
+                            </div>
+                            <div className="flex items-center justify-between gap-2 border-t border-stone-800 pt-2.5">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedGuestbookEntry(entry)}
+                                className="rounded border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs text-stone-200 hover:bg-stone-800"
+                              >
+                                Xem phóng to
+                              </button>
+                              <button
+                                type="button"
+                                disabled={!firebaseUser}
+                                onClick={() =>
+                                  setConfirmState({
+                                    open: true,
+                                    title: 'Xóa ảnh lưu niệm của khách?',
+                                    message: `Bạn có chắc muốn gỡ ảnh và lời nhắn của "${entry.visitorName}" khỏi tường trưng bày?`,
+                                    danger: true,
+                                    onConfirm: async () => {
+                                      await deleteGuestbookEntry(entry.id);
+                                      if (selectedGuestbookEntry?.id === entry.id) {
+                                        setSelectedGuestbookEntry(null);
+                                      }
+                                      setStatusMessage({
+                                        type: 'ok',
+                                        text: `Đã xóa ảnh lưu niệm của ${entry.visitorName}.`,
+                                      });
+                                    },
+                                  })
+                                }
+                                className="flex items-center gap-1 rounded border border-red-500/35 px-2.5 py-1 text-xs text-red-300 hover:bg-red-950/60 disabled:opacity-40"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                <span>Xóa ảnh</span>
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {selectedGuestbookEntry && (
+                    <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-4">
+                      <div className="relative flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-amber-500/40 bg-[#17120e] shadow-2xl">
+                        <button
+                          type="button"
+                          onClick={() => setSelectedGuestbookEntry(null)}
+                          aria-label="Đóng xem ảnh"
+                          className="absolute right-3 top-3 z-10 rounded-full border border-stone-700 bg-black/75 p-2 text-stone-200 hover:text-white"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                        <div className="flex max-h-[60vh] items-center justify-center bg-black p-3">
+                          <img
+                            src={selectedGuestbookEntry.photoDataUrl}
+                            alt={selectedGuestbookEntry.visitorName}
+                            className="max-h-[55vh] w-auto rounded-lg object-contain"
+                          />
+                        </div>
+                        <div className="space-y-2 p-5">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <h4 className="font-editorial text-xl font-semibold text-amber-100">
+                              {selectedGuestbookEntry.visitorName}
+                            </h4>
+                            <span className="font-tabular text-xs text-amber-300/80">
+                              {new Date(selectedGuestbookEntry.createdAtMs).toLocaleString('vi-VN')}
+                            </span>
+                          </div>
+                          <p className="whitespace-pre-line text-sm leading-relaxed text-stone-200">
+                            {selectedGuestbookEntry.message}
                           </p>
                         </div>
                       </div>
-
-                      {!firebaseUser && (
-                        <div className="rounded-xl border border-amber-500/35 bg-amber-950/35 p-4 text-xs text-amber-200">
-                          Vui lòng đăng nhập tài khoản Google chủ sở hữu (&ldquo;Sign in with Google&rdquo; ở thanh trên) nếu bạn muốn xóa bài đăng của khách tham quan.
-                        </div>
-                      )}
-
-                      {guestbookEntries.length === 0 ? (
-                        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-stone-800 bg-black/25 p-10 text-center text-xs text-stone-400">
-                          <MessageSquareHeart className="h-8 w-8 text-amber-400/70" />
-                          <p>Chưa có ảnh lưu niệm nào từ khách tham quan.</p>
-                        </div>
-                      ) : (
-                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                          {guestbookEntries.map((entry) => (
-                            <div
-                              key={entry.id}
-                              className="flex flex-col overflow-hidden rounded-xl border border-stone-800 bg-[#1a1613]"
-                            >
-                              <div className="aspect-[4/3] w-full overflow-hidden bg-black/60">
-                                <img
-                                  src={entry.photoDataUrl}
-                                  alt={entry.visitorName}
-                                  className="h-full w-full object-cover"
-                                />
-                              </div>
-                              <div className="flex flex-1 flex-col justify-between gap-3 p-4">
-                                <div>
-                                  <div className="flex items-center justify-between gap-2">
-                                    <h4 className="truncate font-editorial text-base font-semibold text-amber-100">
-                                      {entry.visitorName}
-                                    </h4>
-                                    <span className="shrink-0 font-tabular text-[11px] text-stone-400">
-                                      {new Date(entry.createdAtMs).toLocaleDateString('vi-VN')}
-                                    </span>
-                                  </div>
-                                  <p className="mt-1.5 text-xs leading-relaxed text-stone-300">
-                                    {entry.message}
-                                  </p>
-                                </div>
-                                <div className="flex justify-end border-t border-stone-800 pt-2.5">
-                                  <button
-                                    type="button"
-                                    disabled={!firebaseUser}
-                                    onClick={() =>
-                                      setConfirmState({
-                                        open: true,
-                                        title: 'Xóa ảnh lưu niệm của khách?',
-                                        message: `Bạn có chắc muốn gỡ ảnh và lời nhắn của "${entry.visitorName}" khỏi tường trưng bày?`,
-                                        danger: true,
-                                        onConfirm: async () => {
-                                          await deleteGuestbookEntry(entry.id);
-                                          setStatusMessage({
-                                            type: 'ok',
-                                            text: `Đã xóa ảnh lưu niệm của ${entry.visitorName}.`,
-                                          });
-                                        },
-                                      })
-                                    }
-                                    className="flex items-center gap-1 rounded border border-red-500/35 px-2.5 py-1 text-xs text-red-300 hover:bg-red-950/60 disabled:opacity-40"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                    <span>Xóa ảnh</span>
-                                  </button>
-                                </div>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   )}
                 </div>

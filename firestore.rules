@@ -488,7 +488,7 @@ service cloud.firestore {
 
     match /guestbook/{entryId} {
       allow get: if isValidId(entryId);
-      allow list: if resource.data.visitorName is string && resource.data.photoDataUrl is string;
+      allow list: if (resource.data.createdAt > timestamp.date(2020, 1, 1) && request.query.limit <= 50) || isAdmin();
       allow create: if isValidId(entryId) && isValidGuestbookEntry(incoming());
       allow update: if false;
       allow delete: if isValidId(entryId) && isAdmin();

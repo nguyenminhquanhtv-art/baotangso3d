@@ -9,6 +9,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   where,
 } from 'firebase/firestore';
 import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS } from '../data/defaultMuseumData';
@@ -705,12 +706,15 @@ function mapGuestbookDoc(id: string, raw: Record<string, unknown>): VisitorGuest
   };
 }
 
+const GUESTBOOK_MIN_TIMESTAMP = Timestamp.fromDate(new Date('2020-01-01T00:00:00Z'));
+
 export function subscribeGuestbookEntries(
   onData: (entries: VisitorGuestbookEntry[]) => void,
   onError?: (err: Error) => void
 ) {
   const q = query(
     collection(db, GUESTBOOK_COLLECTION),
+    where('createdAt', '>', GUESTBOOK_MIN_TIMESTAMP),
     orderBy('createdAt', 'desc'),
     limit(36)
   );
@@ -718,7 +722,7 @@ export function subscribeGuestbookEntries(
     q,
     (snapshot) => {
       const list: VisitorGuestbookEntry[] = snapshot.docs
-        .map((d) => mapGuestbookDoc(d.id, d.data()))
+        .map((d) => mapGuestbookDoc(d.id, d.data({ serverTimestamps: 'estimate' })))
         .filter((e) => e.photoDataUrl.startsWith('data:image/'));
       onData(list);
     },

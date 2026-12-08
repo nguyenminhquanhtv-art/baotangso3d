@@ -20,5 +20,4 @@
 10. Admin `update` on `/exhibits/ex-1` changing immutable `createdAt` or `ownerUid`
 11. Unauthenticated `get` on `/exhibits/draft-1` where `visibility == 'draft'`
 12. Unauthenticated `list` on `/admins` or `/settings`
-13. Unauthenticated `create` on `/guestbook/entry-1` with invalid `photoDataUrl` (> 240KB or non-image data URL) or `update` on `/guestbook/entry-1`
-
+13. Unauthenticated `create` on `/guestbook/entry-1` with invalid `photoDataUrl` (> 240KB or non-image data URL) or `update` on `/guestbook/entry-1`, or unbounded `list` on `/guestbook` without `limit <= 50` and `createdAt` filter

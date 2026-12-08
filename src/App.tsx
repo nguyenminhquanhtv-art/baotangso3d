@@ -76,9 +76,14 @@ function MuseumApp() {
       setExhibits(list);
       setExhibitsInCloud(fromCloud);
     });
-    const unsubGuestbook = subscribeGuestbookEntries((entries) => {
-      setGuestbookEntries(entries);
-    });
+    const unsubGuestbook = subscribeGuestbookEntries(
+      (entries) => {
+        setGuestbookEntries(entries);
+      },
+      (err) => {
+        console.warn('Guestbook subscription error:', err.message);
+      }
+    );
 
     void recordVisitEvent('visit');
 

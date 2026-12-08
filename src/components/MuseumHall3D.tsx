@@ -1268,6 +1268,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   const loadedImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const tvVideoCacheRef = useRef<{ url: string; videoEl: HTMLVideoElement } | null>(null);
   const pendingLobbyReturnFromRef = useRef<SideRoom | null>(null);
+  const justPostedGuestbookRef = useRef<boolean>(false);
 
   const onRoomChangeRef = useRef(onRoomChange);
   const onSelectExhibitRef = useRef(onSelectExhibit);
@@ -5427,10 +5428,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           });
         });
       } else if (isGuestbookRoom) {
-        // Ornate 3D Visitor Photobooth Kiosk right beside the front aisle (x = -2.35, z = 0.65)
+        // Ornate 3D Visitor Photobooth Kiosk placed visibly ahead along the left aisle
         const boothGroup = new THREE.Group();
-        boothGroup.position.set(-2.35, 0, 0.75);
-        boothGroup.rotation.y = 0.62;
+        boothGroup.position.set(-2.35, 0, -3.55);
+        boothGroup.rotation.y = 0.72;
 
         const boothPedestal = new THREE.Mesh(
           registerDisposable(new THREE.CylinderGeometry(0.46, 0.56, 1.05, 18)),
@@ -5556,6 +5557,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               hoverHint: 'Nhấn để phóng to ảnh & đọc trọn vẹn lời nhắn',
             });
           });
+        }
+
+        if (justPostedGuestbookRef.current && guestbookEntries.length > 0 && corridorItemPoses[0]) {
+          justPostedGuestbookRef.current = false;
+          corridorFocusCam = corridorItemPoses[0].camPos;
+          corridorFocusLook = corridorItemPoses[0].lookAt;
+          liveCorridorPoseRef.current.z = corridorItemPoses[0].camPos.z;
         }
       }
 
@@ -6618,7 +6626,21 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         open={photoBoothOpen}
         onClose={() => setPhotoBoothOpen(false)}
         onSubmitEntry={async (input) => {
-          await onCreateGuestbookEntry(input);
+          justPostedGuestbookRef.current = true;
+          try {
+            await onCreateGuestbookEntry(input);
+          } catch (err) {
+            justPostedGuestbookRef.current = false;
+            throw err;
+          }
+          setTvNotice('Đã treo ảnh & lời nhắn của bạn lên tường Phòng ảnh khách tham quan!');
+          window.setTimeout(() => {
+            setTvNotice((cur) =>
+              cur === 'Đã treo ảnh & lời nhắn của bạn lên tường Phòng ảnh khách tham quan!'
+                ? null
+                : cur
+            );
+          }, 4500);
           if (room === 'guestbook') {
             corridorControlRef.current?.focusItem(0);
           }
