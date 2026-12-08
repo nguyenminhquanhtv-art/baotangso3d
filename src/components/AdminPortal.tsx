@@ -3422,10 +3422,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   <div className="rounded-xl border border-amber-500/30 bg-black/35 p-5 space-y-4">
                     <div>
                       <h4 className="text-sm font-semibold text-amber-200">
-                        Bảng mạ vàng Đại sảnh 3D &amp; Tên 2 Phòng Triển lãm
+                        Bảng mạ vàng Đại sảnh 3D, Tên 3 Phòng &amp; Bảng mời Chụp hình
                       </h4>
                       <p className="mt-0.5 text-xs text-stone-400">
-                        Chỉnh trực tiếp dòng chữ khắc trên bảng mạ vàng ở chính giữa phòng 3D khi khách vừa truy cập và tên bảng hiệu trên 2 cửa Trái / Phải.
+                        Chỉnh dòng chữ khắc trên bảng mạ vàng trung tâm, tên bảng hiệu 3 phòng triển lãm và nội dung bảng mời dựng trước Phòng ảnh khách tham quan.
                       </p>
                     </div>
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
@@ -3545,6 +3545,32 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           minSize={16}
                           maxSize={54}
                           onChange={(next) => updateSettingTextStyle('guestbookHallTitle', next)}
+                        />
+                      </div>
+                      <div className="md:col-span-2">
+                        <label className="block text-xs font-medium text-stone-300">
+                          Nội dung Bảng mời dựng trước Phòng ảnh khách tham quan
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={200}
+                          value={draftSettings.guestbookInviteText || ''}
+                          onChange={(e) =>
+                            setDraftSettings({
+                              ...draftSettings,
+                              guestbookInviteText: e.target.value,
+                            })
+                          }
+                          placeholder="MỜI BẠN THAM GIA CHỤP HÌNH LƯU NIỆM CÙNG VỚI BẢO TÀNG"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                        <TextStyleControl
+                          value={draftSettings.textStyles?.guestbookInviteText}
+                          defaultSize={26}
+                          defaultColor="#FFF4D6"
+                          minSize={14}
+                          maxSize={42}
+                          onChange={(next) => updateSettingTextStyle('guestbookInviteText', next)}
                         />
                       </div>
                     </div>

@@ -114,6 +114,12 @@ export function subscribeMuseumSettings(
             120,
             DEFAULT_MUSEUM_SETTINGS.guestbookHallTitle || 'Phòng ảnh khách tham quan'
           ),
+          guestbookInviteText: sanitizeString(
+            raw.guestbookInviteText,
+            200,
+            DEFAULT_MUSEUM_SETTINGS.guestbookInviteText ||
+              'MỜI BẠN THAM GIA CHỤP HÌNH LƯU NIỆM CÙNG VỚI BẢO TÀNG'
+          ),
           heroTitle: sanitizeString(raw.heroTitle, 200, DEFAULT_MUSEUM_SETTINGS.heroTitle),
           heroDescription: sanitizeString(raw.heroDescription, 600, DEFAULT_MUSEUM_SETTINGS.heroDescription),
           heroImageUrl: sanitizeString(raw.heroImageUrl, 1000, DEFAULT_MUSEUM_SETTINGS.heroImageUrl),
@@ -332,6 +338,12 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       (settings.guestbookHallTitle || '').trim(),
       120,
       DEFAULT_MUSEUM_SETTINGS.guestbookHallTitle || 'Phòng ảnh khách tham quan'
+    ),
+    guestbookInviteText: sanitizeString(
+      (settings.guestbookInviteText || '').trim(),
+      200,
+      DEFAULT_MUSEUM_SETTINGS.guestbookInviteText ||
+        'MỜI BẠN THAM GIA CHỤP HÌNH LƯU NIỆM CÙNG VỚI BẢO TÀNG'
     ),
     heroTitle: sanitizeString(settings.heroTitle.trim(), 200, DEFAULT_MUSEUM_SETTINGS.heroTitle),
     heroDescription: sanitizeString(settings.heroDescription.trim(), 600, DEFAULT_MUSEUM_SETTINGS.heroDescription),

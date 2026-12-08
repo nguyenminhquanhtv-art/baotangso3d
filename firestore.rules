@@ -93,6 +93,7 @@ service cloud.firestore {
         'leftHallTitle',
         'rightHallTitle',
         'guestbookHallTitle',
+        'guestbookInviteText',
         'heroTitle',
         'heroDescription',
         'heroImageUrl',
@@ -141,6 +142,7 @@ service cloud.firestore {
       data.leftHallTitle is string && data.leftHallTitle.size() <= 120 &&
       data.rightHallTitle is string && data.rightHallTitle.size() <= 120 &&
       (!('guestbookHallTitle' in data) || (data.guestbookHallTitle is string && data.guestbookHallTitle.size() <= 120)) &&
+      (!('guestbookInviteText' in data) || (data.guestbookInviteText is string && data.guestbookInviteText.size() <= 200)) &&
       data.heroTitle is string && data.heroTitle.size() <= 200 &&
       data.heroDescription is string && data.heroDescription.size() <= 600 &&
       data.heroImageUrl is string && data.heroImageUrl.size() <= 1000 &&
@@ -303,6 +305,7 @@ service cloud.firestore {
           'leftHallTitle',
           'rightHallTitle',
           'guestbookHallTitle',
+          'guestbookInviteText',
           'heroTitle',
           'heroDescription',
           'heroImageUrl',

@@ -14,6 +14,7 @@
         "leftHallTitle": { "type": "string", "maxLength": 120 },
         "rightHallTitle": { "type": "string", "maxLength": 120 },
         "guestbookHallTitle": { "type": "string", "maxLength": 120 },
+        "guestbookInviteText": { "type": "string", "maxLength": 200 },
         "heroTitle": { "type": "string", "maxLength": 200 },
         "heroDescription": { "type": "string", "maxLength": 600 },
         "heroImageUrl": { "type": "string", "maxLength": 1000 },

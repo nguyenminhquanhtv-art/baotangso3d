@@ -106,6 +106,8 @@ const persistedLobbyTvState = {
   userStopped: false,
 };
 
+let persistedLobbyBackdropUrl = '';
+
 const _raycaster = new THREE.Raycaster();
 const _pointer = new THREE.Vector2();
 const _camGoal = new THREE.Vector3();
@@ -151,6 +153,9 @@ function wrapCanvasText(
   lines.push(line);
   return lines;
 }
+
+const MUSEUM_SERIF_FONT = '"Cormorant Garamond", "Times New Roman", "Noto Serif", serif';
+const MUSEUM_SANS_FONT = '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
 
 /**
  * Glossy white patterned cement tile ("gạch bông trắng bóng bẩy") procedural color, roughness, and bump canvases (2x2 tiles)
@@ -950,9 +955,6 @@ function createCarpetSpotPoolTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-const MUSEUM_SERIF_FONT = '"Cormorant Garamond", "Times New Roman", "Noto Serif", serif';
-const MUSEUM_SANS_FONT = '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-
 function createDoorSignTexture(
   label: string,
   kicker: string,
@@ -1227,6 +1229,119 @@ function createLobbyTvIdleTexture(
   return tex;
 }
 
+function createInviteEaselTexture(
+  inviteText: string,
+  redrawTasks?: Array<() => void>,
+  inviteStyle?: TextStyleConfig
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 640;
+  const ctx = canvas.getContext('2d')!;
+
+  const draw = () => {
+    const bg = ctx.createLinearGradient(0, 0, 1024, 640);
+    bg.addColorStop(0, '#190d0a');
+    bg.addColorStop(0.5, '#3a1712');
+    bg.addColorStop(1, '#190d0a');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 1024, 640);
+
+    // Subtle radial spotlight glow behind text
+    const halo = ctx.createRadialGradient(512, 310, 30, 512, 310, 480);
+    halo.addColorStop(0, 'rgba(232, 182, 86, 0.22)');
+    halo.addColorStop(1, 'rgba(232, 182, 86, 0)');
+    ctx.fillStyle = halo;
+    ctx.fillRect(0, 0, 1024, 640);
+
+    // Ornate double gold border & corner brackets
+    ctx.strokeStyle = '#e5b961';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(18, 18, 988, 604);
+    ctx.strokeStyle = 'rgba(255, 232, 168, 0.52)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(36, 36, 952, 568);
+
+    ctx.fillStyle = '#f5d27e';
+    for (const [bx, by, sx, sy] of [
+      [28, 28, 1, 1],
+      [996, 28, -1, 1],
+      [28, 612, 1, -1],
+      [996, 612, -1, -1],
+    ]) {
+      ctx.fillRect(bx, by, sx * 36, sy * 5);
+      ctx.fillRect(bx, by, sx * 5, sy * 36);
+    }
+
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // Top museum emblem kicker
+    ctx.fillStyle = '#f0c469';
+    ctx.font = `700 24px ${MUSEUM_SANS_FONT}`;
+    ctx.fillText('✦  GÓC KỶ NIỆM · BẢO TÀNG SỐ HTV  ✦'.normalize('NFC'), 512, 92);
+
+    ctx.fillStyle = 'rgba(229, 185, 97, 0.6)';
+    ctx.fillRect(280, 126, 464, 3);
+
+    // Main Admin-configurable invitation text
+    const rawMsg =
+      (inviteText || 'MỜI BẠN THAM GIA CHỤP HÌNH LƯU NIỆM CÙNG VỚI BẢO TÀNG')
+        .normalize('NFC')
+        .trim() || 'MỜI BẠN THAM GIA CHỤP HÌNH LƯU NIỆM CÙNG VỚI BẢO TÀNG';
+
+    const basePx = Math.round((inviteStyle?.fontSize ?? 26) * 1.68);
+    let fontSize = Math.max(24, Math.min(72, basePx));
+    ctx.font = `800 ${fontSize}px ${MUSEUM_SERIF_FONT}`;
+    let lines = wrapCanvasText(ctx, rawMsg, 860);
+    while (lines.length > 4 && fontSize > 24) {
+      fontSize -= 3;
+      ctx.font = `800 ${fontSize}px ${MUSEUM_SERIF_FONT}`;
+      lines = wrapCanvasText(ctx, rawMsg, 860);
+    }
+    lines = lines.slice(0, 4);
+
+    const step = Math.max(36, Math.round(fontSize * 1.28));
+    const blockMidY = 326;
+    const firstLineY = blockMidY - ((lines.length - 1) * step) / 2;
+    const fillCol = inviteStyle?.color || '#FFF4D6';
+
+    lines.forEach((ln, idx) => {
+      const y = firstLineY + idx * step;
+      ctx.fillStyle = 'rgba(10, 4, 2, 0.72)';
+      ctx.fillText(ln, 512, y + 4);
+      ctx.fillStyle = fillCol;
+      ctx.fillText(ln, 512, y);
+    });
+
+    // Bottom Call-to-Action pill
+    const pillW = 640;
+    const pillH = 62;
+    const pillX = 512 - pillW / 2;
+    const pillY = 516;
+    ctx.fillStyle = 'rgba(225, 181, 92, 0.2)';
+    ctx.fillRect(pillX, pillY, pillW, pillH);
+    ctx.strokeStyle = '#e5b961';
+    ctx.lineWidth = 2.5;
+    ctx.strokeRect(pillX, pillY, pillW, pillH);
+
+    ctx.fillStyle = '#fde6a8';
+    ctx.font = `700 22px ${MUSEUM_SANS_FONT}`;
+    ctx.fillText('▶  CHẠM ĐỂ VÀO PHÒNG CHỤP ẢNH & LƯU BÚT'.normalize('NFC'), 512, pillY + pillH / 2);
+  };
+
+  draw();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  if (redrawTasks) {
+    redrawTasks.push(() => {
+      draw();
+      tex.needsUpdate = true;
+    });
+  }
+  return tex;
+}
+
 export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   settings,
   exhibits,
@@ -1255,6 +1370,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   const [focusedLobbyPaintingIdx, setFocusedLobbyPaintingIdx] = useState<number | null>(null);
   const [photoBoothOpen, setPhotoBoothOpen] = useState(false);
   const [guestbookListOpen, setGuestbookListOpen] = useState(false);
+  const [lobbyBackdropUrl, setLobbyBackdropUrl] = useState<string>(persistedLobbyBackdropUrl);
   const [webglLost, setWebglLost] = useState(false);
   const [tvNotice, setTvNotice] = useState<string | null>(null);
 
@@ -2818,6 +2934,118 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           focusCamPos: worldApproach,
           focusLookAt: worldThrough,
         });
+
+        // Standing gilded museum signboard right in front of the Visitor Photo Room entrance
+        if (opts.target === 'guestbook') {
+          const inviteStand = new THREE.Group();
+          inviteStand.position.set(-2.35, 0, 1.9);
+          inviteStand.rotation.y = -0.38;
+
+          const baseTier1 = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(1.72, 0.08, 0.5)),
+            darkMarbleMat
+          );
+          baseTier1.position.y = 0.04;
+          baseTier1.castShadow = !isSoftwareGl;
+          baseTier1.receiveShadow = true;
+          inviteStand.add(baseTier1);
+
+          const baseTier2 = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(1.56, 0.06, 0.4)),
+            goldMat
+          );
+          baseTier2.position.y = 0.11;
+          inviteStand.add(baseTier2);
+
+          for (const px of [-0.74, 0.74]) {
+            const post = new THREE.Mesh(
+              registerDisposable(new THREE.CylinderGeometry(0.035, 0.044, 1.98, 12)),
+              goldMat
+            );
+            post.position.set(px, 1.1, 0);
+            post.castShadow = !isSoftwareGl;
+            inviteStand.add(post);
+
+            const finial = new THREE.Mesh(
+              registerDisposable(new THREE.SphereGeometry(0.062, 12, 12)),
+              goldMat
+            );
+            finial.position.set(px, 2.12, 0);
+            inviteStand.add(finial);
+          }
+
+          const boardBack = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(1.74, 1.12, 0.08)),
+            walnutMat
+          );
+          boardBack.position.set(0, 1.48, 0);
+          boardBack.castShadow = !isSoftwareGl;
+          inviteStand.add(boardBack);
+
+          const boardBevel = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(1.64, 1.02, 0.1)),
+            goldMat
+          );
+          boardBevel.position.set(0, 1.48, 0);
+          inviteStand.add(boardBevel);
+
+          const inviteTex = registerDisposable(
+            createInviteEaselTexture(
+              settings.guestbookInviteText ||
+                'MỜI BẠN THAM GIA CHỤP HÌNH LƯU NIỆM CÙNG VỚI BẢO TÀNG',
+              canvasRedrawTasks,
+              settings.textStyles?.guestbookInviteText
+            )
+          );
+          inviteTex.anisotropy = maxAniso;
+
+          const boardFace = new THREE.Mesh(
+            registerDisposable(new THREE.PlaneGeometry(1.52, 0.92)),
+            registerDisposable(
+              new THREE.MeshStandardMaterial({
+                map: inviteTex,
+                roughness: 0.28,
+                metalness: 0.12,
+                emissive: new THREE.Color(0x2a1407),
+                emissiveIntensity: 0.35,
+              })
+            )
+          );
+          boardFace.position.set(0, 1.48, 0.056);
+          inviteStand.add(boardFace);
+
+          const lampHood = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(0.92, 0.07, 0.22)),
+            goldMat
+          );
+          lampHood.position.set(0, 2.08, 0.12);
+          inviteStand.add(lampHood);
+
+          const lampGlow = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(0.8, 0.03, 0.06)),
+            sconceBulbMat
+          );
+          lampGlow.position.set(0, 2.04, 0.18);
+          inviteStand.add(lampGlow);
+
+          const standHitbox = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(1.9, 2.25, 0.6)),
+            registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
+          );
+          standHitbox.position.set(0, 1.12, 0.05);
+          standHitbox.layers.set(1);
+          inviteStand.add(standHitbox);
+
+          bayGroup.add(inviteStand);
+
+          clickTargets.set(standHitbox, {
+            portal: 'guestbook',
+            label: opts.title,
+            sublabel: 'Nhấn để vào Phòng ảnh chụp hình lưu niệm cùng Bảo tàng HTV',
+            focusCamPos: worldApproach,
+            focusLookAt: worldThrough,
+          });
+        }
       };
 
       const leftWingItems = paintingsList.map((p) => ({
@@ -5602,6 +5830,29 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
     }
 
+    let pendingBackdropCaptureAt = room === 'lobby' ? performance.now() + 650 : 0;
+
+    const captureLobbyBackdropSnapshot = () => {
+      if (disposed || room !== 'lobby') return;
+      try {
+        const canvasW = mount.clientWidth || window.innerWidth || 1280;
+        const canvasH = Math.max(1, mount.clientHeight || window.innerHeight || 720);
+        const aspect = canvasW / canvasH;
+        const snapCam = new THREE.PerspectiveCamera(aspect < 1 ? 58 : 50, aspect, 0.2, 120);
+        snapCam.position.set(0, 2.75, 11.2);
+        snapCam.lookAt(0, 2.35, -3.5);
+        snapCam.updateProjectionMatrix();
+        renderer.render(scene, snapCam);
+        const dataUrl = renderer.domElement.toDataURL('image/jpeg', 0.86);
+        if (dataUrl && dataUrl.startsWith('data:image/jpeg')) {
+          persistedLobbyBackdropUrl = dataUrl;
+          setLobbyBackdropUrl(dataUrl);
+        }
+      } catch {
+        // Fallback procedural museum lobby canvas remains active
+      }
+    };
+
     function requestRender() {
       if (disposed) return;
       if (renderBusy) {
@@ -5616,6 +5867,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         const rawDt = Math.max(0.001, (now - lastTickTime) / 1000);
         const dt = Math.min(0.05, rawDt);
         lastTickTime = now;
+
+        if (pendingBackdropCaptureAt > 0 && now >= pendingBackdropCaptureAt && room === 'lobby') {
+          pendingBackdropCaptureAt = 0;
+          captureLobbyBackdropSnapshot();
+        }
 
         let needsMoreFrames = isTvPlaying;
 
@@ -5898,6 +6154,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
     const startDoorTransition = (target: SideRoom) => {
       if (room !== 'lobby' || doorAnim) return;
+      if (!persistedLobbyBackdropUrl) {
+        pendingBackdropCaptureAt = 0;
+        captureLobbyBackdropSnapshot();
+        renderer.render(scene, camera);
+      }
       if (isTvPlaying) {
         tvPauseForSideRoomFn(true, 1400);
       }
@@ -6309,6 +6570,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     settings.leftHallTitle,
     settings.rightHallTitle,
     settings.guestbookHallTitle,
+    settings.guestbookInviteText,
     settings.lobbyTvVideoUrl,
     settings.lobbyTvVideoTitle,
     settings.lobbyTvIdleMessage,
@@ -6624,6 +6886,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       <VisitorPhotoBoothModal
         open={photoBoothOpen}
+        lobbyBackdropUrl={lobbyBackdropUrl}
         onClose={() => setPhotoBoothOpen(false)}
         onSubmitEntry={async (input) => {
           justPostedGuestbookRef.current = true;

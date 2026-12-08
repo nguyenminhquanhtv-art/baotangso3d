@@ -56,6 +56,7 @@ export interface MuseumSettings {
   leftHallTitle: string;
   rightHallTitle: string;
   guestbookHallTitle?: string;
+  guestbookInviteText?: string;
   heroTitle: string;
   heroDescription: string;
   heroImageUrl: string;
