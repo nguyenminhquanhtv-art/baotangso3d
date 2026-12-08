@@ -92,6 +92,7 @@ service cloud.firestore {
         'lobbyPlaqueSubtitle',
         'leftHallTitle',
         'rightHallTitle',
+        'guestbookHallTitle',
         'heroTitle',
         'heroDescription',
         'heroImageUrl',
@@ -139,6 +140,7 @@ service cloud.firestore {
       data.lobbyPlaqueSubtitle is string && data.lobbyPlaqueSubtitle.size() <= 200 &&
       data.leftHallTitle is string && data.leftHallTitle.size() <= 120 &&
       data.rightHallTitle is string && data.rightHallTitle.size() <= 120 &&
+      (!('guestbookHallTitle' in data) || (data.guestbookHallTitle is string && data.guestbookHallTitle.size() <= 120)) &&
       data.heroTitle is string && data.heroTitle.size() <= 200 &&
       data.heroDescription is string && data.heroDescription.size() <= 600 &&
       data.heroImageUrl is string && data.heroImageUrl.size() <= 1000 &&
@@ -300,6 +302,7 @@ service cloud.firestore {
           'lobbyPlaqueSubtitle',
           'leftHallTitle',
           'rightHallTitle',
+          'guestbookHallTitle',
           'heroTitle',
           'heroDescription',
           'heroImageUrl',
@@ -469,6 +472,26 @@ service cloud.firestore {
     match /admins/{adminId} {
       allow get: if isValidId(adminId) && isAdmin();
       allow list, create, update, delete: if false;
+    }
+
+    function isValidGuestbookEntry(data) {
+      return data.keys().hasAll(['visitorName', 'message', 'photoDataUrl', 'createdAt']) &&
+        data.keys().hasOnly(['visitorName', 'message', 'photoDataUrl', 'createdAt']) &&
+        data.visitorName is string && data.visitorName.size() >= 1 && data.visitorName.size() <= 60 &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 400 &&
+        data.photoDataUrl is string &&
+        data.photoDataUrl.size() >= 100 &&
+        data.photoDataUrl.size() <= 240000 &&
+        data.photoDataUrl.matches('^data:image/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$') &&
+        data.createdAt == request.time;
+    }
+
+    match /guestbook/{entryId} {
+      allow get: if isValidId(entryId);
+      allow list: if resource.data.visitorName is string && resource.data.photoDataUrl is string;
+      allow create: if isValidId(entryId) && isValidGuestbookEntry(incoming());
+      allow update: if false;
+      allow delete: if isValidId(entryId) && isAdmin();
     }
   }
 }

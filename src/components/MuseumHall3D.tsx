@@ -7,10 +7,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import {
   ArrowLeft,
+  Camera,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Images,
+  MessageSquareHeart,
   RotateCw,
   X,
   ZoomIn,
@@ -28,28 +31,39 @@ import {
   MuseumExhibit,
   MuseumSettings,
   TextStyleConfig,
+  VisitorGuestbookEntry,
 } from '../types/museum';
+import { VisitorPhotoBoothModal } from './VisitorPhotoBoothModal';
 
-export type HallRoom = 'lobby' | 'paintings' | 'exhibits';
+export type HallRoom = 'lobby' | 'paintings' | 'exhibits' | 'guestbook';
+export type SideRoom = 'paintings' | 'exhibits' | 'guestbook';
 
 export interface MuseumHallActions {
-  enterRoomSlowly: (target: 'paintings' | 'exhibits') => boolean;
+  enterRoomSlowly: (target: SideRoom) => boolean;
+  returnToLobbySlowly: () => boolean;
 }
 
 interface MuseumHall3DProps {
   settings: MuseumSettings;
   exhibits: MuseumExhibit[];
+  guestbookEntries: VisitorGuestbookEntry[];
   room: HallRoom;
   initialCorridorZ: number;
   onRoomChange: (nextRoom: HallRoom, corridorZ?: number) => void;
   onSelectExhibit: (exhibit: MuseumExhibit, corridorZ: number) => void;
+  onCreateGuestbookEntry: (input: {
+    visitorName: string;
+    message: string;
+    photoDataUrl: string;
+  }) => Promise<void>;
   onLobbyTvPlaybackChange?: (playing: boolean) => void;
-  onSideRoomEnterStart?: (target: 'paintings' | 'exhibits') => void;
+  onSideRoomEnterStart?: (target: SideRoom) => void;
+  onLobbyReturnStart?: () => void;
   hallActionsRef?: React.MutableRefObject<MuseumHallActions | null>;
 }
 
 interface DoorAnimState {
-  target: 'paintings' | 'exhibits';
+  target: SideRoom;
   elapsed: number;
   duration: number;
   camP0: THREE.Vector3;
@@ -59,6 +73,17 @@ interface DoorAnimState {
   lookP0: THREE.Vector3;
   lookP1: THREE.Vector3;
   lookP2: THREE.Vector3;
+}
+
+interface ReturnAnimState {
+  fromRoom: SideRoom;
+  elapsed: number;
+  duration: number;
+  startZ: number;
+  endZ: number;
+  startYaw: number;
+  endYaw: number;
+  startPitch: number;
 }
 
 interface LobbyWalkAnimState {
@@ -1205,12 +1230,15 @@ function createLobbyTvIdleTexture(
 export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   settings,
   exhibits,
+  guestbookEntries,
   room,
   initialCorridorZ,
   onRoomChange,
   onSelectExhibit,
+  onCreateGuestbookEntry,
   onLobbyTvPlaybackChange,
   onSideRoomEnterStart,
+  onLobbyReturnStart,
   hallActionsRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1221,10 +1249,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     y: number;
   } | null>(null);
   const [activePaintingModal, setActivePaintingModal] = useState<{
-    source: 'wing' | 'lobby';
+    source: 'wing' | 'lobby' | 'guestbook';
     index: number;
   } | null>(null);
   const [focusedLobbyPaintingIdx, setFocusedLobbyPaintingIdx] = useState<number | null>(null);
+  const [photoBoothOpen, setPhotoBoothOpen] = useState(false);
+  const [guestbookListOpen, setGuestbookListOpen] = useState(false);
   const [webglLost, setWebglLost] = useState(false);
   const [tvNotice, setTvNotice] = useState<string | null>(null);
 
@@ -1237,15 +1267,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   const envTargetRef = useRef<THREE.WebGLRenderTarget | null>(null);
   const loadedImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const tvVideoCacheRef = useRef<{ url: string; videoEl: HTMLVideoElement } | null>(null);
+  const pendingLobbyReturnFromRef = useRef<SideRoom | null>(null);
 
   const onRoomChangeRef = useRef(onRoomChange);
   const onSelectExhibitRef = useRef(onSelectExhibit);
   const onLobbyTvPlaybackChangeRef = useRef(onLobbyTvPlaybackChange);
   const onSideRoomEnterStartRef = useRef(onSideRoomEnterStart);
+  const onLobbyReturnStartRef = useRef(onLobbyReturnStart);
   onRoomChangeRef.current = onRoomChange;
   onSelectExhibitRef.current = onSelectExhibit;
   onLobbyTvPlaybackChangeRef.current = onLobbyTvPlaybackChange;
   onSideRoomEnterStartRef.current = onSideRoomEnterStart;
+  onLobbyReturnStartRef.current = onLobbyReturnStart;
 
   const corridorControlRef = useRef<{
     moveStep: (deltaZ: number) => void;
@@ -1253,7 +1286,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     focusItem: (index: number) => void;
     focusLobbyPainting: (index: number) => void;
     resetLobbyView: () => void;
-    triggerDoor: (target: 'paintings' | 'exhibits') => void;
+    triggerDoor: (target: SideRoom) => void;
+    triggerReturnToLobby: () => void;
     toggleLobbyTv: () => void;
     getCurrentZ: () => number;
   } | null>(null);
@@ -1292,6 +1326,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   useEffect(() => {
     setActivePaintingModal(null);
     setFocusedLobbyPaintingIdx(null);
+    setPhotoBoothOpen(false);
+    setGuestbookListOpen(false);
     setTvNotice(null);
   }, [room]);
 
@@ -1908,7 +1944,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
 
       const img = new Image();
-      img.crossOrigin = 'anonymous';
+      if (!resolved.startsWith('data:')) {
+        img.crossOrigin = 'anonymous';
+      }
       img.onload = () => {
         if (img.naturalWidth > 0) {
           loadedImageCacheRef.current.set(resolved, img);
@@ -2230,7 +2268,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     };
 
     interface ClickTarget {
-      portal?: 'paintings' | 'exhibits' | 'back-lobby' | 'tv-toggle';
+      portal?: 'paintings' | 'exhibits' | 'guestbook' | 'back-lobby' | 'tv-toggle' | 'photobooth-open';
       itemIndex?: number;
       lobbyHistoryIndex?: number;
       exhibitItem?: MuseumExhibit;
@@ -2242,6 +2280,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const clickTargets = new Map<THREE.Object3D, ClickTarget>();
 
     let doorAnim: DoorAnimState | null = null;
+    let returnAnim: ReturnAnimState | null = null;
     let lobbyWalkAnim: LobbyWalkAnimState | null = null;
     let controls: OrbitControls | null = null;
     let tvVideoEl: HTMLVideoElement | null = null;
@@ -2249,7 +2288,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let isTvPlaying = false;
     let tvToggleFn: () => void = () => {};
     let tvStopFn: (notifyParent?: boolean) => void = () => {};
-    let tvPauseForSideRoomFn: (notifyParent?: boolean) => void = () => {};
+    let tvPauseForSideRoomFn: (notifyParent?: boolean, smoothFadeMs?: number) => void = () => {};
+    let cancelTvVolumeFadeFn: () => void = () => {};
     let lobbyResolvedTvUrlForCleanup = '';
     let cleanupTvAutoUnmute: () => void = () => {};
     let lobbyGlideGoal: { camPos: THREE.Vector3; targetPos: THREE.Vector3 } | null = null;
@@ -2363,7 +2403,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         opts: {
           title: string;
           kicker: string;
-          target: 'paintings' | 'exhibits';
+          target: SideRoom;
           items: Array<{ title: string; subtitle: string; imageUrl: string }>;
         }
       ) => {
@@ -2467,7 +2507,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             canvasRedrawTasks,
             opts.target === 'paintings'
               ? settings.textStyles?.leftHallTitle
-              : settings.textStyles?.rightHallTitle
+              : opts.target === 'exhibits'
+              ? settings.textStyles?.rightHallTitle
+              : settings.textStyles?.guestbookHallTitle
           )
         );
         signTex.anisotropy = maxAniso;
@@ -2622,7 +2664,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             canvasRedrawTasks,
             opts.target === 'paintings'
               ? settings.textStyles?.leftHallTitle
-              : settings.textStyles?.rightHallTitle
+              : opts.target === 'exhibits'
+              ? settings.textStyles?.rightHallTitle
+              : settings.textStyles?.guestbookHallTitle
           )
         );
         wingEndSignTex.anisotropy = maxAniso;
@@ -2785,6 +2829,27 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         subtitle: [ex.accessionCode, ex.era].filter(Boolean).join(' · ') || ex.manufacturer || 'Hiện vật HTV',
         imageUrl: ex.thumbnailUrl || '',
       }));
+      const guestbookWingTitle =
+        (settings.guestbookHallTitle || '').trim() || 'Phòng ảnh khách tham quan';
+      const guestbookWingItems =
+        guestbookEntries.length > 0
+          ? guestbookEntries.slice(0, 8).map((entry) => ({
+              title: entry.visitorName,
+              subtitle: entry.message.slice(0, 48) + (entry.message.length > 48 ? '…' : ''),
+              imageUrl: entry.photoDataUrl,
+            }))
+          : [
+              {
+                title: 'Góc Chụp Ảnh Kỷ Niệm HTV',
+                subtitle: 'Bước vào để chụp ảnh & để lại lời nhắn',
+                imageUrl: settings.heroImageUrl || DEFAULT_LOBBY_HISTORY_PAINTINGS[0]?.imageUrl || '',
+              },
+              {
+                title: 'Tường Lưu Bút Khách Tham Quan',
+                subtitle: 'Ảnh của bạn sẽ hiển thị cho khách kế tiếp',
+                imageUrl: DEFAULT_LOBBY_HISTORY_PAINTINGS[6]?.imageUrl || '',
+              },
+            ];
 
       const sideWingGroups: Array<{ group: THREE.Group; bays: number }> = [];
 
@@ -2841,8 +2906,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         })
       );
 
-      // Order the 13 lit rotunda wall bays so bays flanking the Gala Stage & side arches receive the first paintings
-      const litBaySequence = [7, 9, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15, 0];
+      // Order the 12 lit rotunda wall bays (bay 12 is dedicated to the Visitor Photo Room archway)
+      const litBaySequence = [7, 9, 5, 11, 4, 3, 13, 2, 14, 1, 15, 0];
       const litBaySlotMap = new Map<number, number>();
       litBaySequence.forEach((bayIdx, seqIdx) => {
         litBaySlotMap.set(bayIdx, seqIdx);
@@ -2856,6 +2921,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         const isLeftWingBay = i === 10;
         const isRightWingBay = i === 6;
+        const isGuestbookWingBay = i === 12;
         const isCenterPortalBay = i === 8;
 
         if (isLeftWingBay) {
@@ -2879,6 +2945,17 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             kicker: 'CÁNH PHẢI · DI SẢN TRUYỀN HÌNH',
             target: 'exhibits',
             items: rightWingItems,
+          });
+        } else if (isGuestbookWingBay) {
+          sideWingGroups.push({
+            group: wg,
+            bays: Math.max(3, Math.ceil(guestbookWingItems.length / 2)),
+          });
+          buildOpenGalleryWing(wg, {
+            title: guestbookWingTitle,
+            kicker: 'GÓC KỶ NIỆM · CHỤP ẢNH & LƯU BÚT',
+            target: 'guestbook',
+            items: guestbookWingItems,
           });
         } else {
           const upper = new THREE.Mesh(rotundaUpperGeo, lobbyStageWallMat);
@@ -4468,7 +4545,64 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       };
       clickTargets.set(tvHitbox, tvTargetInfo);
 
+      let tvFadeFrameId = 0;
+      cancelTvVolumeFadeFn = () => {
+        if (tvFadeFrameId) {
+          cancelAnimationFrame(tvFadeFrameId);
+          tvFadeFrameId = 0;
+        }
+      };
+
+      const startTvVolumeRamp = (
+        videoEl: HTMLVideoElement,
+        fromVol: number,
+        toVol: number,
+        durationMs: number,
+        onComplete?: () => void
+      ) => {
+        cancelTvVolumeFadeFn();
+        const safeFrom = THREE.MathUtils.clamp(fromVol, 0, 1);
+        const safeTo = THREE.MathUtils.clamp(toVol, 0, 1);
+        try {
+          videoEl.volume = safeFrom;
+        } catch {
+          // ignore read-only volume on some mobile OSes
+        }
+        if (durationMs <= 0) {
+          try {
+            videoEl.volume = safeTo;
+          } catch {
+            // ignore
+          }
+          onComplete?.();
+          return;
+        }
+        const startedAt = performance.now();
+        const step = () => {
+          if (disposed || tvVideoEl !== videoEl) {
+            tvFadeFrameId = 0;
+            return;
+          }
+          const rawT = Math.min(1, (performance.now() - startedAt) / durationMs);
+          const easedT = rawT * rawT * (3 - 2 * rawT);
+          const nextVol = THREE.MathUtils.lerp(safeFrom, safeTo, easedT);
+          try {
+            videoEl.volume = THREE.MathUtils.clamp(nextVol, 0, 1);
+          } catch {
+            // ignore
+          }
+          if (rawT < 1) {
+            tvFadeFrameId = requestAnimationFrame(step);
+          } else {
+            tvFadeFrameId = 0;
+            onComplete?.();
+          }
+        };
+        tvFadeFrameId = requestAnimationFrame(step);
+      };
+
       tvStopFn = (notifyParent = true) => {
+        cancelTvVolumeFadeFn();
         isTvAutoMutedPending = false;
         cleanupTvAutoUnmute();
         cleanupTvAutoUnmute = () => {};
@@ -4476,6 +4610,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           try {
             tvVideoEl.pause();
             tvVideoEl.currentTime = 0;
+            tvVideoEl.volume = 1;
           } catch {
             // ignore
           }
@@ -4496,20 +4631,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         requestRender();
       };
 
-      tvPauseForSideRoomFn = (notifyParent = true) => {
+      tvPauseForSideRoomFn = (notifyParent = true, smoothFadeMs = 1400) => {
         isTvAutoMutedPending = false;
         cleanupTvAutoUnmute();
         cleanupTvAutoUnmute = () => {};
-        if (tvVideoEl) {
-          try {
-            if (Number.isFinite(tvVideoEl.currentTime)) {
-              persistedLobbyTvState.currentTime = tvVideoEl.currentTime;
-            }
-            tvVideoEl.pause();
-          } catch {
-            // ignore
-          }
-        }
         persistedLobbyTvState.url = resolvedLobbyTvUrl;
         persistedLobbyTvState.pausedForSideRoom = true;
         persistedLobbyTvState.userStopped = false;
@@ -4522,6 +4647,35 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           onLobbyTvPlaybackChangeRef.current?.(false);
         }
         requestRender();
+
+        const activeVideo = tvVideoEl;
+        if (!activeVideo) return;
+
+        if (!activeVideo.paused && !activeVideo.muted && smoothFadeMs > 0) {
+          const initialVol = Number.isFinite(activeVideo.volume) ? activeVideo.volume : 1;
+          startTvVolumeRamp(activeVideo, initialVol, 0, smoothFadeMs, () => {
+            try {
+              if (Number.isFinite(activeVideo.currentTime)) {
+                persistedLobbyTvState.currentTime = activeVideo.currentTime;
+              }
+              activeVideo.pause();
+              activeVideo.volume = 1;
+            } catch {
+              // ignore
+            }
+          });
+        } else {
+          cancelTvVolumeFadeFn();
+          try {
+            if (Number.isFinite(activeVideo.currentTime)) {
+              persistedLobbyTvState.currentTime = activeVideo.currentTime;
+            }
+            activeVideo.pause();
+            activeVideo.volume = 1;
+          } catch {
+            // ignore
+          }
+        }
       };
 
       const startTvPlayback = (glideCamera: boolean, resumeFromSaved = false) => {
@@ -4534,6 +4688,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           return;
         }
 
+        cancelTvVolumeFadeFn();
         persistedLobbyTvState.url = resolvedLobbyTvUrl;
         persistedLobbyTvState.userStopped = false;
         persistedLobbyTvState.pausedForSideRoom = false;
@@ -4619,6 +4774,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         };
 
         tvVideoEl.muted = false;
+        try {
+          tvVideoEl.volume = resumeFromSaved ? 0.04 : 1;
+        } catch {
+          // ignore
+        }
         isTvAutoMutedPending = false;
         cleanupTvAutoUnmute();
         cleanupTvAutoUnmute = () => {};
@@ -4637,47 +4797,60 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         requestRender();
 
         const activeVideoEl = tvVideoEl;
-        void activeVideoEl.play().catch(() => {
-          if (disposed || !isTvPlaying || tvVideoEl !== activeVideoEl) return;
-          // Autoplay with sound blocked on initial load: play visually muted and unmute on first interaction
-          activeVideoEl.muted = true;
-          isTvAutoMutedPending = true;
-          tvTargetInfo.sublabel = 'Đang phát video (chạm màn hình để bật tiếng)';
-          void activeVideoEl
-            .play()
-            .then(() => {
-              if (disposed || !isTvPlaying || !isTvAutoMutedPending || tvVideoEl !== activeVideoEl) {
-                return;
-              }
-              const unlockSound = () => {
-                cleanupTvAutoUnmute();
-                cleanupTvAutoUnmute = () => {};
+        void activeVideoEl
+          .play()
+          .then(() => {
+            if (disposed || !isTvPlaying || tvVideoEl !== activeVideoEl) return;
+            if (resumeFromSaved) {
+              startTvVolumeRamp(activeVideoEl, 0.04, 1, 950);
+            }
+          })
+          .catch(() => {
+            if (disposed || !isTvPlaying || tvVideoEl !== activeVideoEl) return;
+            // Autoplay with sound blocked on initial load: play visually muted and unmute on first interaction
+            activeVideoEl.muted = true;
+            try {
+              activeVideoEl.volume = 1;
+            } catch {
+              // ignore
+            }
+            isTvAutoMutedPending = true;
+            tvTargetInfo.sublabel = 'Đang phát video (chạm màn hình để bật tiếng)';
+            void activeVideoEl
+              .play()
+              .then(() => {
                 if (disposed || !isTvPlaying || !isTvAutoMutedPending || tvVideoEl !== activeVideoEl) {
                   return;
                 }
-                activeVideoEl.muted = false;
-                isTvAutoMutedPending = false;
-                tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
-              };
-              window.addEventListener('pointerdown', unlockSound, { passive: true });
-              window.addEventListener('touchstart', unlockSound, { passive: true });
-              window.addEventListener('keydown', unlockSound, { passive: true });
-              cleanupTvAutoUnmute = () => {
-                window.removeEventListener('pointerdown', unlockSound);
-                window.removeEventListener('touchstart', unlockSound);
-                window.removeEventListener('keydown', unlockSound);
-              };
-            })
-            .catch(() => {
-              if (disposed) return;
-              tvStopFn(true);
-              if (glideCamera) {
-                setTvNotice(
-                  'Trình duyệt không thể phát video MP4. Vui lòng bấm lại vào màn hình tivi.'
-                );
-              }
-            });
-        });
+                const unlockSound = () => {
+                  cleanupTvAutoUnmute();
+                  cleanupTvAutoUnmute = () => {};
+                  if (disposed || !isTvPlaying || !isTvAutoMutedPending || tvVideoEl !== activeVideoEl) {
+                    return;
+                  }
+                  activeVideoEl.muted = false;
+                  isTvAutoMutedPending = false;
+                  tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
+                };
+                window.addEventListener('pointerdown', unlockSound, { passive: true });
+                window.addEventListener('touchstart', unlockSound, { passive: true });
+                window.addEventListener('keydown', unlockSound, { passive: true });
+                cleanupTvAutoUnmute = () => {
+                  window.removeEventListener('pointerdown', unlockSound);
+                  window.removeEventListener('touchstart', unlockSound);
+                  window.removeEventListener('keydown', unlockSound);
+                };
+              })
+              .catch(() => {
+                if (disposed) return;
+                tvStopFn(true);
+                if (glideCamera) {
+                  setTvNotice(
+                    'Trình duyệt không thể phát video MP4. Vui lòng bấm lại vào màn hình tivi.'
+                  );
+                }
+              });
+          });
       };
 
       tvToggleFn = () => {
@@ -4708,9 +4881,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
 
       // Setup Grand Lobby Camera & Full-360° OrbitControls (allowing walking right up to any rotunda wall painting)
-      camera.position.set(0, 3.65, 13.5);
+      const returningFromRoom = pendingLobbyReturnFromRef.current;
+      pendingLobbyReturnFromRef.current = null;
+      const returnPortalHit = returningFromRoom
+        ? Array.from(clickTargets.values()).find((t) => t.portal === returningFromRoom)
+        : null;
+
       controls = new OrbitControls(camera, renderer.domElement);
-      controls.target.set(0, 2.1, -2.5);
       controls.enablePan = false;
       controls.enableDamping = !isSoftwareGl;
       controls.dampingFactor = 0.06;
@@ -4720,6 +4897,52 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       controls.maxPolarAngle = 2.15;
       controls.minAzimuthAngle = -Infinity;
       controls.maxAzimuthAngle = Infinity;
+
+      if (returnPortalHit?.focusCamPos) {
+        const startCam = returnPortalHit.focusCamPos.clone();
+        const startLook = new THREE.Vector3(0, 2.2, -1.5);
+        const endCam = new THREE.Vector3(0, 3.65, 13.5);
+        const endLook = new THREE.Vector3(0, 2.1, -2.5);
+        const p1 = startCam.clone().lerp(endCam, 0.36);
+        const p2 = startCam.clone().lerp(endCam, 0.72);
+        const sideHint = startCam.x >= 0 ? 1 : -1;
+
+        const keepClear = (pt: THREE.Vector3) => {
+          const dxVit = pt.x;
+          const dzVit = pt.z + 1.4;
+          const vitDist = Math.hypot(dxVit, dzVit);
+          if (vitDist < 6.0) {
+            const sc = vitDist > 0.05 ? 6.0 / vitDist : 1;
+            pt.x = vitDist > 0.05 ? dxVit * sc : sideHint * 6.0;
+            pt.z = -1.4 + (vitDist > 0.05 ? dzVit * sc : 0);
+          }
+        };
+        keepClear(p1);
+        keepClear(p2);
+
+        camera.position.copy(startCam);
+        controls.target.copy(startLook);
+        controls.enabled = false;
+        controls.update();
+
+        const glideDist = startCam.distanceTo(p1) + p1.distanceTo(p2) + p2.distanceTo(endCam);
+        lobbyWalkAnim = {
+          elapsed: 0,
+          duration: THREE.MathUtils.clamp(glideDist / 7.2, 2.1, 3.1),
+          camP0: startCam,
+          camP1: p1,
+          camP2: p2,
+          camP3: endCam,
+          lookP0: startLook,
+          lookP1: startLook.clone().lerp(endLook, 0.55),
+          lookP2: endLook,
+          onArriveIndex: null,
+        };
+      } else {
+        camera.position.set(0, 3.65, 13.5);
+        controls.target.set(0, 2.1, -2.5);
+      }
+
       controls.addEventListener('start', () => {
         lobbyGlideGoal = null;
         lobbyWalkAnim = null;
@@ -4736,9 +4959,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       });
       controls.update();
     } else {
-      // ================= GRAND ROYAL RED-CARPET CORRIDOR (PAINTINGS OR EXHIBITS) =================
+      // ================= GRAND ROYAL RED-CARPET CORRIDOR (PAINTINGS, EXHIBITS, OR VISITOR GUESTBOOK) =================
       const isPaintingsRoom = room === 'paintings';
-      const itemsCount = isPaintingsRoom ? paintingsList.length : exhibits.length;
+      const isExhibitsRoom = room === 'exhibits';
+      const isGuestbookRoom = room === 'guestbook';
+      const itemsCount = isPaintingsRoom
+        ? paintingsList.length
+        : isExhibitsRoom
+        ? exhibits.length
+        : Math.max(2, guestbookEntries.length);
       const bays = Math.max(3, Math.ceil(itemsCount / 2));
       const baySpacing = 4.4;
       const corridorLength = bays * baySpacing + 7.2;
@@ -4959,12 +5188,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       const farSignTex = registerDisposable(
         createDoorSignTexture(
-          isPaintingsRoom ? settings.leftHallTitle : settings.rightHallTitle,
+          isPaintingsRoom
+            ? settings.leftHallTitle
+            : isExhibitsRoom
+            ? settings.rightHallTitle
+            : (settings.guestbookHallTitle || '').trim() || 'Phòng ảnh khách tham quan',
           settings.lobbyPlaqueTitle,
           canvasRedrawTasks,
           isPaintingsRoom
             ? settings.textStyles?.leftHallTitle
-            : settings.textStyles?.rightHallTitle
+            : isExhibitsRoom
+            ? settings.textStyles?.rightHallTitle
+            : settings.textStyles?.guestbookHallTitle
         )
       );
       farSignTex.anisotropy = maxAniso;
@@ -5178,7 +5413,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             subtitleStyle: { fontSize: p.metaFontSize, color: p.metaColor },
           });
         });
-      } else {
+      } else if (isExhibitsRoom) {
         exhibits.forEach((ex, idx) => {
           const metaParts = [ex.accessionCode, ex.era].filter(Boolean);
           hangFramedWallItem({
@@ -5191,6 +5426,137 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             subtitleStyle: ex.textStyles?.accessionCode || ex.textStyles?.meta,
           });
         });
+      } else if (isGuestbookRoom) {
+        // Ornate 3D Visitor Photobooth Kiosk right beside the front aisle (x = -2.35, z = 0.65)
+        const boothGroup = new THREE.Group();
+        boothGroup.position.set(-2.35, 0, 0.75);
+        boothGroup.rotation.y = 0.62;
+
+        const boothPedestal = new THREE.Mesh(
+          registerDisposable(new THREE.CylinderGeometry(0.46, 0.56, 1.05, 18)),
+          darkMarbleMat
+        );
+        boothPedestal.position.y = 0.525;
+        boothPedestal.castShadow = !isSoftwareGl;
+        boothPedestal.receiveShadow = true;
+        boothGroup.add(boothPedestal);
+
+        const boothTrim = new THREE.Mesh(
+          registerDisposable(new THREE.CylinderGeometry(0.5, 0.5, 0.06, 18)),
+          goldMat
+        );
+        boothTrim.position.y = 1.07;
+        boothGroup.add(boothTrim);
+
+        const boothPillar = new THREE.Mesh(
+          registerDisposable(new THREE.CylinderGeometry(0.055, 0.07, 0.85, 12)),
+          goldMat
+        );
+        boothPillar.position.y = 1.5;
+        boothGroup.add(boothPillar);
+
+        const camHeadFrame = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(0.95, 0.68, 0.14)),
+          goldMat
+        );
+        camHeadFrame.position.set(0, 2.02, 0);
+        camHeadFrame.castShadow = !isSoftwareGl;
+        boothGroup.add(camHeadFrame);
+
+        const boothSignTex = registerDisposable(
+          createDoorSignTexture(
+            'Chụp Ảnh Lưu Niệm',
+            'BẤM ĐỂ CHỤP ẢNH & ĐĂNG LỜI NHẮN',
+            canvasRedrawTasks
+          )
+        );
+        const camHeadScreen = new THREE.Mesh(
+          registerDisposable(new THREE.PlaneGeometry(0.84, 0.56)),
+          registerDisposable(
+            new THREE.MeshBasicMaterial({
+              map: boothSignTex,
+            })
+          )
+        );
+        camHeadScreen.position.set(0, 2.02, 0.075);
+        boothGroup.add(camHeadScreen);
+
+        const lensBarrel = new THREE.Mesh(
+          registerDisposable(new THREE.CylinderGeometry(0.09, 0.11, 0.12, 16)),
+          darkSteelMat
+        );
+        lensBarrel.rotation.x = Math.PI / 2;
+        lensBarrel.position.set(0, 2.46, 0.04);
+        boothGroup.add(lensBarrel);
+
+        const lensGlass = new THREE.Mesh(
+          registerDisposable(new THREE.CircleGeometry(0.075, 16)),
+          registerDisposable(
+            new THREE.MeshBasicMaterial({
+              color: 0x38bdf8,
+            })
+          )
+        );
+        lensGlass.position.set(0, 2.46, 0.105);
+        boothGroup.add(lensGlass);
+
+        const boothHitbox = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(1.3, 2.6, 0.9)),
+          registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
+        );
+        boothHitbox.position.set(0, 1.35, 0.05);
+        boothHitbox.layers.set(1);
+        boothGroup.add(boothHitbox);
+        scene.add(boothGroup);
+
+        clickTargets.set(boothHitbox, {
+          portal: 'photobooth-open',
+          label: 'Chụp Ảnh & Gửi Lời Nhắn',
+          sublabel: 'Nhấn để mở máy ảnh và treo ảnh kỷ niệm lên tường',
+        });
+
+        if (guestbookEntries.length === 0) {
+          const welcomeSamples = [
+            {
+              title: 'Bức Ảnh Đầu Tiên Chờ Bạn',
+              subtitle: 'Nhấn để chụp ảnh & để lại lời nhắn đầu tiên',
+              imageUrl: settings.heroImageUrl || DEFAULT_LOBBY_HISTORY_PAINTINGS[0]?.imageUrl || '',
+            },
+            {
+              title: 'Góc Lưu Bút Khách Tham Quan',
+              subtitle: 'Mọi khách ghé thăm sau sẽ thấy ảnh của bạn tại đây',
+              imageUrl: DEFAULT_LOBBY_HISTORY_PAINTINGS[6]?.imageUrl || '',
+            },
+          ];
+          welcomeSamples.forEach((sample, idx) => {
+            hangFramedWallItem({
+              index: idx,
+              title: sample.title,
+              subtitle: sample.subtitle,
+              imageUrl: sample.imageUrl,
+              hoverHint: 'Nhấn để mở máy ảnh và đăng bức ảnh đầu tiên',
+            });
+          });
+        } else {
+          guestbookEntries.forEach((entry, idx) => {
+            const dateLabel = new Date(entry.createdAtMs).toLocaleDateString('vi-VN', {
+              day: '2-digit',
+              month: '2-digit',
+              year: 'numeric',
+            });
+            const snippet =
+              entry.message.length > 34
+                ? `${entry.message.slice(0, 34)}…`
+                : entry.message;
+            hangFramedWallItem({
+              index: idx,
+              title: entry.visitorName,
+              subtitle: `${dateLabel} · "${snippet}"`,
+              imageUrl: entry.photoDataUrl,
+              hoverHint: 'Nhấn để phóng to ảnh & đọc trọn vẹn lời nhắn',
+            });
+          });
+        }
       }
 
       camera.position.set(0, 2.15, corridorCurrentZ);
@@ -5352,6 +5718,37 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             const changed = controls.update();
             if (changed) needsMoreFrames = true;
           }
+        } else if (returnAnim) {
+          returnAnim.elapsed += Math.min(0.1, rawDt);
+          const rawT = Math.min(1, returnAnim.elapsed / returnAnim.duration);
+          const easeT = rawT * rawT * (3 - 2 * rawT);
+
+          const nextFov = THREE.MathUtils.lerp(48, 52, easeT);
+          if (Math.abs(camera.fov - nextFov) > 0.02) {
+            camera.fov = nextFov;
+            camera.updateProjectionMatrix();
+          }
+          applyHallLighting(settingsRef.current, 1 - easeT);
+
+          const curZ = THREE.MathUtils.lerp(returnAnim.startZ, returnAnim.endZ, easeT);
+          const curYaw = THREE.MathUtils.lerp(returnAnim.startYaw, returnAnim.endYaw, easeT);
+          const curPitch = THREE.MathUtils.lerp(returnAnim.startPitch, 0, easeT);
+          camera.position.set(0, 2.18, curZ);
+          _camGoal.set(
+            Math.sin(curYaw) * 6.0,
+            2.38 + curPitch * 2.5,
+            curZ - Math.cos(curYaw) * 6.0
+          );
+          camera.lookAt(_camGoal);
+
+          if (rawT >= 1) {
+            const exitRoom = returnAnim.fromRoom;
+            returnAnim = null;
+            pendingLobbyReturnFromRef.current = exitRoom;
+            onRoomChangeRef.current('lobby', 1.8);
+          } else {
+            needsMoreFrames = true;
+          }
         } else {
           const camEyeY = 2.15;
           const camLookY = 2.4;
@@ -5491,10 +5888,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       requestRender();
     };
 
-    const startDoorTransition = (target: 'paintings' | 'exhibits') => {
+    const startDoorTransition = (target: SideRoom) => {
       if (room !== 'lobby' || doorAnim) return;
       if (isTvPlaying) {
-        tvPauseForSideRoomFn(true);
+        tvPauseForSideRoomFn(true, 1400);
       }
       onSideRoomEnterStartRef.current?.(target);
       lobbyGlideGoal = null;
@@ -5511,7 +5908,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const camP3 = targetHit.focusLookAt.clone();
       const camP1 = camP0.clone().lerp(camP2, 0.55);
 
-      avoidLobbyObstacles(camP1, target === 'paintings' ? -1 : 1);
+      avoidLobbyObstacles(camP1, target === 'exhibits' ? 1 : -1);
 
       const forwardDir = camP3.clone().sub(camP2).normalize();
       const lookP0 = controls ? controls.target.clone() : new THREE.Vector3(0, 2.2, -2.5);
@@ -5538,11 +5935,45 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       requestRender();
     };
 
+    const startReturnToLobbyTransition = () => {
+      if (room === 'lobby' || returnAnim) return;
+      corridorFocusCam = null;
+      corridorFocusLook = null;
+      setHoveredTarget(null);
+      setActivePaintingModal(null);
+      setPhotoBoothOpen(false);
+      setGuestbookListOpen(false);
+      onLobbyReturnStartRef.current?.();
+
+      const endZ = 4.05;
+      const targetReturnYaw = corridorCurrentYaw >= 0 ? Math.PI : -Math.PI;
+      const travelDist =
+        Math.abs(endZ - corridorCurrentZ) +
+        Math.abs(targetReturnYaw - corridorCurrentYaw) * 1.6;
+
+      returnAnim = {
+        fromRoom: room,
+        elapsed: 0,
+        duration: THREE.MathUtils.clamp(travelDist / 3.4, 1.8, 2.75),
+        startZ: corridorCurrentZ,
+        endZ,
+        startYaw: corridorCurrentYaw,
+        endYaw: targetReturnYaw,
+        startPitch: corridorCurrentPitch,
+      };
+      requestRender();
+    };
+
     if (hallActionsRef) {
       hallActionsRef.current = {
-        enterRoomSlowly: (target: 'paintings' | 'exhibits') => {
+        enterRoomSlowly: (target: SideRoom) => {
           if (room !== 'lobby' || doorAnim) return false;
           startDoorTransition(target);
+          return true;
+        },
+        returnToLobbySlowly: () => {
+          if (room === 'lobby' || returnAnim) return false;
+          startReturnToLobbyTransition();
           return true;
         },
       };
@@ -5550,6 +5981,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
     corridorControlRef.current = {
       moveStep: (deltaZ: number) => {
+        if (returnAnim) return;
         corridorFocusCam = null;
         corridorFocusLook = null;
         corridorTargetZ = Math.max(minCorridorZ, Math.min(maxCorridorZ, corridorTargetZ + deltaZ));
@@ -5557,6 +5989,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         requestRender();
       },
       lookStep: (deltaYaw: number) => {
+        if (returnAnim) return;
         corridorFocusCam = null;
         corridorFocusLook = null;
         corridorTargetYaw = Math.max(-1.45, Math.min(1.45, corridorTargetYaw + deltaYaw));
@@ -5564,6 +5997,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         requestRender();
       },
       focusItem: (index: number) => {
+        if (returnAnim) return;
         const pose = corridorItemPoses[index];
         if (!pose) return;
         corridorFocusCam = pose.camPos;
@@ -5580,6 +6014,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         startLobbyWalk(new THREE.Vector3(0, 3.65, 13.5), new THREE.Vector3(0, 2.1, -2.5), null);
       },
       triggerDoor: startDoorTransition,
+      triggerReturnToLobby: startReturnToLobbyTransition,
       toggleLobbyTv: () => tvToggleFn(),
       getCurrentZ: () => corridorTargetZ,
     };
@@ -5669,15 +6104,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const hit = getRaycastHit(e.clientX, e.clientY);
       if (!hit) return;
 
-      if (hit.portal === 'paintings' || hit.portal === 'exhibits') {
+      if (hit.portal === 'paintings' || hit.portal === 'exhibits' || hit.portal === 'guestbook') {
         setHoveredTarget(null);
         startDoorTransition(hit.portal);
       } else if (hit.portal === 'tv-toggle') {
         setFocusedLobbyPaintingIdx(null);
         tvToggleFn();
+      } else if (hit.portal === 'photobooth-open') {
+        setHoveredTarget(null);
+        setPhotoBoothOpen(true);
       } else if (hit.portal === 'back-lobby') {
         setHoveredTarget(null);
-        onRoomChangeRef.current('lobby', 1.8);
+        startReturnToLobbyTransition();
       } else if (typeof hit.lobbyHistoryIndex === 'number') {
         setHoveredTarget(null);
         const idx = hit.lobbyHistoryIndex;
@@ -5704,6 +6142,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           const selected = exhibits[hit.itemIndex];
           if (selected) {
             onSelectExhibitRef.current(selected, corridorTargetZ);
+          }
+        } else if (room === 'guestbook') {
+          if (guestbookEntries.length === 0) {
+            setPhotoBoothOpen(true);
+          } else {
+            const idx = hit.itemIndex;
+            corridorControlRef.current?.focusItem(idx);
+            setActivePaintingModal({ source: 'guestbook', index: idx });
           }
         }
       }
@@ -5784,10 +6230,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       if (hallActionsRef) {
         hallActionsRef.current = null;
       }
+      cancelTvVolumeFadeFn();
       cleanupTvAutoUnmute();
       if (tvVideoEl) {
         tvVideoEl.onerror = null;
-        if (isTvPlaying) {
+        if (isTvPlaying || !tvVideoEl.paused) {
           persistedLobbyTvState.url = lobbyResolvedTvUrlForCleanup;
           persistedLobbyTvState.currentTime = Number.isFinite(tvVideoEl.currentTime)
             ? tvVideoEl.currentTime
@@ -5796,6 +6243,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           persistedLobbyTvState.userStopped = false;
           try {
             tvVideoEl.pause();
+            tvVideoEl.volume = 1;
           } catch {
             // ignore
           }
@@ -5852,6 +6300,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     settings.lobbyPlaqueSubtitle,
     settings.leftHallTitle,
     settings.rightHallTitle,
+    settings.guestbookHallTitle,
     settings.lobbyTvVideoUrl,
     settings.lobbyTvVideoTitle,
     settings.lobbyTvIdleMessage,
@@ -5859,6 +6308,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     paintingsList,
     lobbyHistoryList,
     exhibits,
+    guestbookEntries,
   ]);
 
   useEffect(() => {
@@ -5872,8 +6322,31 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     settings.lightingWarmth,
   ]);
 
+  const guestbookAsPaintings: GalleryPainting[] = useMemo(
+    () =>
+      guestbookEntries.map((entry) => ({
+        title: entry.visitorName,
+        artist: new Date(entry.createdAtMs).toLocaleString('vi-VN', {
+          day: '2-digit',
+          month: '2-digit',
+          year: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        }),
+        year: '',
+        caption: entry.message,
+        imageUrl: entry.photoDataUrl,
+        driveFileId: '',
+      })),
+    [guestbookEntries]
+  );
+
   const modalCollection =
-    activePaintingModal?.source === 'lobby' ? lobbyHistoryList : paintingsList;
+    activePaintingModal?.source === 'lobby'
+      ? lobbyHistoryList
+      : activePaintingModal?.source === 'guestbook'
+      ? guestbookAsPaintings
+      : paintingsList;
   const activePainting =
     activePaintingModal !== null
       ? modalCollection[activePaintingModal.index] || null
@@ -5883,7 +6356,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     <div className="relative h-full w-full overflow-hidden bg-[#1b140f]">
       <div ref={containerRef} className="h-full w-full" />
 
-      {hoveredTarget && activePaintingModal === null && (
+      {hoveredTarget && activePaintingModal === null && !photoBoothOpen && !guestbookListOpen && (
         <div
           className="pointer-events-none fixed z-20 hidden sm:block max-w-xs -translate-x-1/2 -translate-y-full rounded-lg border border-amber-500/40 bg-[#14100d]/95 px-3.5 py-2 text-center shadow-2xl"
           style={{
@@ -5922,6 +6395,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               >
                 {settings.rightHallTitle}
               </button>
+              <button
+                type="button"
+                onClick={() => onRoomChange('guestbook', -0.6)}
+                className="rounded-lg border border-amber-500/40 bg-stone-900 px-4 py-2 text-xs font-semibold text-amber-100"
+              >
+                {(settings.guestbookHallTitle || '').trim() || 'Phòng ảnh khách tham quan'}
+              </button>
             </div>
           </div>
         </div>
@@ -5933,7 +6413,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             <button
               type="button"
               onClick={() => setActivePaintingModal(null)}
-              aria-label="Đóng khung tranh"
+              aria-label="Đóng khung ảnh"
               className="absolute right-3 top-3 z-10 rounded-full border border-amber-500/30 bg-black/75 p-2 text-amber-100 hover:bg-black"
             >
               <X className="h-4 w-4" />
@@ -5953,8 +6433,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 <p className="font-tabular text-[11px] uppercase tracking-widest text-amber-400">
                   {activePaintingModal.source === 'lobby'
                     ? 'Lịch sử Truyền hình · Đại sảnh HTV'
+                    : activePaintingModal.source === 'guestbook'
+                    ? (settings.guestbookHallTitle || '').trim() || 'Phòng ảnh khách tham quan'
                     : settings.leftHallTitle}{' '}
-                  · Bức số {activePaintingModal.index + 1}/{modalCollection.length}
+                  · {activePaintingModal.source === 'guestbook' ? 'Ảnh lưu niệm' : 'Bức số'}{' '}
+                  {activePaintingModal.index + 1}/{modalCollection.length}
                 </p>
                 <h3
                   className="font-editorial mt-2 font-semibold text-amber-100"
@@ -5982,7 +6465,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 )}
                 <div className="my-4 h-px bg-amber-500/20" />
                 <p
-                  className="leading-relaxed text-stone-200"
+                  className="whitespace-pre-line leading-relaxed text-stone-200"
                   style={{
                     fontSize: activePainting.captionFontSize
                       ? `${Math.max(11, Math.min(28, activePainting.captionFontSize))}px`
@@ -6001,7 +6484,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                     const prev =
                       (activePaintingModal.index - 1 + modalCollection.length) %
                       modalCollection.length;
-                    if (activePaintingModal.source === 'wing') {
+                    if (
+                      activePaintingModal.source === 'wing' ||
+                      activePaintingModal.source === 'guestbook'
+                    ) {
                       corridorControlRef.current?.focusItem(prev);
                     } else if (activePaintingModal.source === 'lobby') {
                       corridorControlRef.current?.focusLobbyPainting(prev);
@@ -6011,13 +6497,16 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                   className="flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 hover:bg-stone-800"
                 >
                   <ChevronLeft className="h-4 w-4" />
-                  <span>Tranh trước</span>
+                  <span>{activePaintingModal.source === 'guestbook' ? 'Ảnh trước' : 'Tranh trước'}</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => {
                     const next = (activePaintingModal.index + 1) % modalCollection.length;
-                    if (activePaintingModal.source === 'wing') {
+                    if (
+                      activePaintingModal.source === 'wing' ||
+                      activePaintingModal.source === 'guestbook'
+                    ) {
                       corridorControlRef.current?.focusItem(next);
                     } else if (activePaintingModal.source === 'lobby') {
                       corridorControlRef.current?.focusLobbyPainting(next);
@@ -6026,7 +6515,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                   }}
                   className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold text-stone-950"
                 >
-                  <span>Tranh tiếp</span>
+                  <span>{activePaintingModal.source === 'guestbook' ? 'Ảnh tiếp' : 'Tranh tiếp'}</span>
                   <ChevronRight className="h-4 w-4" />
                 </button>
               </div>
@@ -6034,6 +6523,107 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           </div>
         </div>
       )}
+
+      {guestbookListOpen && (
+        <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/80 p-3 sm:p-5">
+          <div className="relative flex max-h-[88vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-amber-500/35 bg-[#17120e] shadow-2xl">
+            <div className="flex items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">
+              <div>
+                <p className="font-tabular text-[11px] uppercase tracking-widest text-amber-400">
+                  {(settings.guestbookHallTitle || '').trim() || 'Phòng ảnh khách tham quan'}
+                </p>
+                <h3 className="font-editorial text-xl font-semibold text-amber-100">
+                  Tường Ảnh &amp; Lời Nhắn Khách Tham Quan ({guestbookEntries.length})
+                </h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setGuestbookListOpen(false);
+                    setPhotoBoothOpen(true);
+                  }}
+                  className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-stone-950"
+                >
+                  <Camera className="h-3.5 w-3.5" />
+                  <span>Chụp ảnh ngay</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGuestbookListOpen(false)}
+                  aria-label="Đóng tường lưu bút"
+                  className="rounded-full border border-stone-700 bg-stone-900 p-2 text-stone-200 hover:bg-stone-800"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-5">
+              {guestbookEntries.length === 0 ? (
+                <div className="flex flex-col items-center justify-center gap-3 py-14 text-center">
+                  <MessageSquareHeart className="h-10 w-10 text-amber-400/75" />
+                  <p className="font-editorial text-lg text-amber-100">
+                    Chưa có ảnh lưu niệm nào được đăng
+                  </p>
+                  <p className="max-w-md text-xs text-stone-400">
+                    Hãy bấm &ldquo;Chụp ảnh ngay&rdquo; để tự chụp khoảnh khắc kỷ niệm kèm lời nhắn gửi Bảo tàng Số HTV.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {guestbookEntries.map((entry, idx) => (
+                    <button
+                      key={entry.id}
+                      type="button"
+                      onClick={() => {
+                        setGuestbookListOpen(false);
+                        corridorControlRef.current?.focusItem(idx);
+                        setActivePaintingModal({ source: 'guestbook', index: idx });
+                      }}
+                      className="group flex flex-col overflow-hidden rounded-xl border border-amber-500/25 bg-black/40 text-left transition hover:border-amber-400/60"
+                    >
+                      <div className="aspect-[4/3] w-full overflow-hidden bg-black">
+                        <img
+                          src={entry.photoDataUrl}
+                          alt={entry.visitorName}
+                          className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                        />
+                      </div>
+                      <div className="flex flex-1 flex-col justify-between p-3.5">
+                        <div>
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate font-editorial text-base font-semibold text-amber-100">
+                              {entry.visitorName}
+                            </p>
+                            <span className="shrink-0 font-tabular text-[10px] text-amber-400/80">
+                              {new Date(entry.createdAtMs).toLocaleDateString('vi-VN')}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 line-clamp-3 text-xs leading-relaxed text-stone-300">
+                            {entry.message}
+                          </p>
+                        </div>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <VisitorPhotoBoothModal
+        open={photoBoothOpen}
+        onClose={() => setPhotoBoothOpen(false)}
+        onSubmitEntry={async (input) => {
+          await onCreateGuestbookEntry(input);
+          if (room === 'guestbook') {
+            corridorControlRef.current?.focusItem(0);
+          }
+        }}
+      />
 
       {room === 'lobby' &&
         focusedLobbyPaintingIdx !== null &&
@@ -6133,25 +6723,53 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       )}
 
       {room !== 'lobby' && (
-        <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 w-full max-w-4xl -translate-x-1/2 px-3">
+        <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 w-full max-w-5xl -translate-x-1/2 px-3">
           <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-[#14100d]/92 px-4 py-2.5 shadow-2xl">
             <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => onRoomChange('lobby', 1.8)}
+                onClick={() => {
+                  if (corridorControlRef.current) {
+                    corridorControlRef.current.triggerReturnToLobby();
+                  } else {
+                    onRoomChange('lobby', 1.8);
+                  }
+                }}
                 className="flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-stone-900 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-stone-800 whitespace-nowrap"
               >
                 <ArrowLeft className="h-3.5 w-3.5" />
                 <span>Quay lại Đại sảnh</span>
               </button>
-              <span className="hidden md:inline text-xs text-stone-400">
+              <span className="hidden lg:inline text-xs text-stone-400">
                 {room === 'paintings'
                   ? 'Lăn chuột / vuốt để đi trên thảm đỏ · Bấm vào tranh để xem chi tiết'
+                  : room === 'guestbook'
+                  ? 'Chụp ảnh & để lại lời nhắn kỷ niệm · Bấm vào khung ảnh để đọc lời nhắn'
                   : 'Lăn chuột / vuốt để đi trên thảm đỏ · Bấm vào khung hiện vật để xem thiết bị 3D xoay 360°'}
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {room === 'guestbook' && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoBoothOpen(true)}
+                    className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-stone-950 whitespace-nowrap"
+                  >
+                    <Camera className="h-3.5 w-3.5" />
+                    <span>Chụp ảnh &amp; Gửi lời nhắn</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setGuestbookListOpen(true)}
+                    className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-amber-100 hover:bg-stone-800 whitespace-nowrap"
+                  >
+                    <Images className="h-3.5 w-3.5" />
+                    <span>Tường ảnh ({guestbookEntries.length})</span>
+                  </button>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => corridorControlRef.current?.lookStep(-0.45)}

@@ -8,8 +8,14 @@ import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS } from './data/defaultMuseumD
 import { museumAudio } from './lib/ambientAudio';
 import { resolveDriveMediaUrl } from './lib/driveService';
 import { initAuth } from './lib/firebase';
-import { recordVisitEvent, subscribeMuseumSettings, subscribePublicExhibits } from './lib/museumStore';
-import { MuseumExhibit, MuseumSettings } from './types/museum';
+import {
+  createGuestbookEntry,
+  recordVisitEvent,
+  subscribeGuestbookEntries,
+  subscribeMuseumSettings,
+  subscribePublicExhibits,
+} from './lib/museumStore';
+import { MuseumExhibit, MuseumSettings, VisitorGuestbookEntry } from './types/museum';
 
 const MuseumHall3D = lazy(() =>
   import('./components/MuseumHall3D').then((m) => ({ default: m.MuseumHall3D }))
@@ -27,6 +33,7 @@ function MuseumApp() {
 
   const [exhibits, setExhibits] = useState<MuseumExhibit[]>(DEFAULT_EXHIBITS);
   const [exhibitsInCloud, setExhibitsInCloud] = useState(false);
+  const [guestbookEntries, setGuestbookEntries] = useState<VisitorGuestbookEntry[]>([]);
 
   const [currentRoom, setCurrentRoom] = useState<HallRoom>('lobby');
   const [corridorZ, setCorridorZ] = useState<number>(1.8);
@@ -69,6 +76,9 @@ function MuseumApp() {
       setExhibits(list);
       setExhibitsInCloud(fromCloud);
     });
+    const unsubGuestbook = subscribeGuestbookEntries((entries) => {
+      setGuestbookEntries(entries);
+    });
 
     void recordVisitEvent('visit');
 
@@ -77,6 +87,7 @@ function MuseumApp() {
       unsubAudio();
       unsubSettings();
       unsubExhibits();
+      unsubGuestbook();
       museumAudio.stop();
     };
   }, []);
@@ -111,7 +122,10 @@ function MuseumApp() {
   }, [isMaintenanceLocked]);
 
   const inSideRoom =
-    (currentRoom === 'paintings' || currentRoom === 'exhibits') && !isMaintenanceLocked;
+    (currentRoom === 'paintings' ||
+      currentRoom === 'exhibits' ||
+      currentRoom === 'guestbook') &&
+    !isMaintenanceLocked;
 
   const startRoomBackgroundMusic = () => {
     if (isMaintenanceLocked || userMutedRef.current) return;
@@ -246,6 +260,29 @@ function MuseumApp() {
     }
   };
 
+  const handleLobbyReturnStart = () => {
+    enteringSideRoomRef.current = false;
+    if (museumAudio.getPlaying()) {
+      museumAudio.fadeOutAndStop(1200);
+    }
+  };
+
+  const handleNavigateToLobby = () => {
+    enteringSideRoomRef.current = false;
+    if (selectedExhibit) {
+      setSelectedExhibit(null);
+      setCurrentRoom('lobby');
+      setCorridorZ(1.8);
+      return;
+    }
+    if (currentRoom !== 'lobby' && hallActionsRef.current) {
+      hallActionsRef.current.returnToLobbySlowly();
+      return;
+    }
+    setCurrentRoom('lobby');
+    setCorridorZ(1.8);
+  };
+
   return (
     <div className="relative flex h-screen w-screen flex-col overflow-hidden bg-[#12100E] text-stone-100">
       {/* Top Bar Contract: 3 zones separated by gap-8 */}
@@ -254,12 +291,7 @@ function MuseumApp() {
           {/* Zone 1: Single-line brand mark */}
           <button
             type="button"
-            onClick={() => {
-              enteringSideRoomRef.current = false;
-              setSelectedExhibit(null);
-              setCurrentRoom('lobby');
-              setCorridorZ(1.8);
-            }}
+            onClick={handleNavigateToLobby}
             className="flex min-w-0 items-center gap-2.5 text-left whitespace-nowrap"
           >
             {settings.logoUrl && (
@@ -288,12 +320,7 @@ function MuseumApp() {
             <nav className="hidden lg:flex items-center gap-5 text-sm font-medium text-stone-300">
               <button
                 type="button"
-                onClick={() => {
-                  enteringSideRoomRef.current = false;
-                  setSelectedExhibit(null);
-                  setCurrentRoom('lobby');
-                  setCorridorZ(1.8);
-                }}
+                onClick={handleNavigateToLobby}
                 className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 ${
                   currentRoom === 'lobby' && !selectedExhibit ? 'text-amber-300 underline' : ''
                 }`}
@@ -359,6 +386,34 @@ function MuseumApp() {
                 }}
               >
                 {settings.rightHallTitle}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  enteringSideRoomRef.current = true;
+                  startRoomBackgroundMusic();
+                  if (
+                    currentRoom === 'lobby' &&
+                    !selectedExhibit &&
+                    hallActionsRef.current?.enterRoomSlowly('guestbook')
+                  ) {
+                    return;
+                  }
+                  setSelectedExhibit(null);
+                  setCurrentRoom('guestbook');
+                  setCorridorZ(-0.6);
+                }}
+                className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[210px] truncate ${
+                  currentRoom === 'guestbook' && !selectedExhibit ? 'text-amber-300 underline' : ''
+                }`}
+                style={{
+                  color:
+                    currentRoom !== 'guestbook' && settings.textStyles?.guestbookHallTitle?.color
+                      ? settings.textStyles.guestbookHallTitle.color
+                      : undefined,
+                }}
+              >
+                {settings.guestbookHallTitle || 'Phòng ảnh khách tham quan'}
               </button>
             </nav>
           ) : (
@@ -485,6 +540,7 @@ function MuseumApp() {
                 <MuseumHall3D
                   settings={settings}
                   exhibits={exhibits}
+                  guestbookEntries={guestbookEntries}
                   room={currentRoom}
                   initialCorridorZ={corridorZ}
                   onRoomChange={(nextRoom, nextZ) => {
@@ -500,11 +556,15 @@ function MuseumApp() {
                     setSelectedExhibit(exhibit);
                     void recordVisitEvent('viewer360');
                   }}
+                  onCreateGuestbookEntry={async (input) => {
+                    await createGuestbookEntry(input);
+                  }}
                   onLobbyTvPlaybackChange={handleLobbyTvPlaybackChange}
                   onSideRoomEnterStart={() => {
                     enteringSideRoomRef.current = true;
                     startRoomBackgroundMusic();
                   }}
+                  onLobbyReturnStart={handleLobbyReturnStart}
                   hallActionsRef={hallActionsRef}
                 />
               </Suspense>
@@ -551,6 +611,7 @@ function MuseumApp() {
             settingsInCloud={settingsInCloud}
             exhibits={exhibits}
             exhibitsInCloud={exhibitsInCloud}
+            guestbookEntries={guestbookEntries}
             firebaseUser={firebaseUser}
             driveToken={driveToken}
             onDriveSessionUpdated={(u, t) => {

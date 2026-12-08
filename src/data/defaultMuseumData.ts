@@ -105,6 +105,7 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   lobbyPlaqueSubtitle: 'Đài Phát thanh & Truyền hình Thành phố Hồ Chí Minh',
   leftHallTitle: 'Phòng Triển lãm Tranh',
   rightHallTitle: 'Phòng Triển lãm Thiết bị Truyền hình Cổ',
+  guestbookHallTitle: 'Phòng ảnh khách tham quan',
   heroTitle: 'Lưu giữ ký ức phát thanh và truyền hình Sài Gòn',
   heroDescription:
     'Khám phá bộ sưu tập thiết bị ghi hình, thu thanh và truyền dẫn cổ điển của Đài Phát thanh & Truyền hình TP. Hồ Chí Minh trong phòng trưng bày 3D tương tác 360 độ.',

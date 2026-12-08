@@ -7,6 +7,7 @@ class MuseumAudioController {
   private audioCtx: AudioContext | null = null;
   private synthTimer: number | null = null;
   private masterGain: GainNode | null = null;
+  private fadeTimer: number | null = null;
   private isPlaying = false;
   private currentUrl = '';
   private listeners = new Set<(playing: boolean) => void>();
@@ -28,6 +29,13 @@ class MuseumAudioController {
     }
   }
 
+  private clearFade() {
+    if (this.fadeTimer !== null) {
+      window.clearInterval(this.fadeTimer);
+      this.fadeTimer = null;
+    }
+  }
+
   public setSourceUrl(url: string) {
     if (this.currentUrl === url) return;
     const wasPlaying = this.isPlaying;
@@ -46,7 +54,7 @@ class MuseumAudioController {
     return this.play(url);
   }
 
-  public async play(url: string): Promise<boolean> {
+  public async play(url: string, fadeInMs = 1400): Promise<boolean> {
     this.stop();
     this.currentUrl = url;
 
@@ -54,11 +62,28 @@ class MuseumAudioController {
       try {
         const audio = new Audio(url);
         audio.loop = true;
-        audio.volume = 0.35;
+        const targetVol = 0.35;
+        audio.volume = fadeInMs > 0 ? 0.01 : targetVol;
         await audio.play();
         this.audioEl = audio;
         this.isPlaying = true;
         this.notify();
+
+        if (fadeInMs > 0) {
+          const startedAt = performance.now();
+          this.fadeTimer = window.setInterval(() => {
+            if (!this.audioEl || this.audioEl !== audio || !this.isPlaying) {
+              this.clearFade();
+              return;
+            }
+            const t = Math.min(1, (performance.now() - startedAt) / fadeInMs);
+            const eased = t * t * (3 - 2 * t);
+            audio.volume = Math.max(0.01, Math.min(targetVol, targetVol * eased));
+            if (t >= 1) {
+              this.clearFade();
+            }
+          }, 40);
+        }
         return true;
       } catch (err) {
         const isAutoplayBlocked =
@@ -73,10 +98,10 @@ class MuseumAudioController {
       }
     }
 
-    return this.startClassicalSynth();
+    return this.startClassicalSynth(fadeInMs);
   }
 
-  private async startClassicalSynth(): Promise<boolean> {
+  private async startClassicalSynth(fadeInMs = 1400): Promise<boolean> {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
@@ -102,7 +127,14 @@ class MuseumAudioController {
     }
 
     const master = ctx.createGain();
-    master.gain.value = 0.08;
+    const targetGain = 0.08;
+    const nowCtx = ctx.currentTime;
+    if (fadeInMs > 0) {
+      master.gain.setValueAtTime(0.001, nowCtx);
+      master.gain.linearRampToValueAtTime(targetGain, nowCtx + fadeInMs / 1000);
+    } else {
+      master.gain.value = targetGain;
+    }
     master.connect(ctx.destination);
 
     this.audioCtx = ctx;
@@ -154,7 +186,54 @@ class MuseumAudioController {
     return true;
   }
 
+  public fadeOutAndStop(fadeOutMs = 1200) {
+    if (!this.isPlaying) {
+      this.stop();
+      return;
+    }
+    this.clearFade();
+    const audio = this.audioEl;
+    const ctx = this.audioCtx;
+    const master = this.masterGain;
+
+    if (audio) {
+      const startVol = audio.volume;
+      const startedAt = performance.now();
+      this.fadeTimer = window.setInterval(() => {
+        if (!this.audioEl || this.audioEl !== audio || !this.isPlaying) {
+          this.clearFade();
+          return;
+        }
+        const t = Math.min(1, (performance.now() - startedAt) / fadeOutMs);
+        const eased = 1 - t * t;
+        audio.volume = Math.max(0, startVol * eased);
+        if (t >= 1) {
+          this.stop();
+        }
+      }, 40);
+      return;
+    }
+
+    if (ctx && master) {
+      try {
+        const now = ctx.currentTime;
+        master.gain.cancelScheduledValues(now);
+        master.gain.setValueAtTime(master.gain.value, now);
+        master.gain.linearRampToValueAtTime(0.0001, now + fadeOutMs / 1000);
+        this.fadeTimer = window.setInterval(() => {
+          this.stop();
+        }, fadeOutMs + 40);
+        return;
+      } catch {
+        // Fallback to immediate stop below
+      }
+    }
+
+    this.stop();
+  }
+
   public stop() {
+    this.clearFade();
     const changed = this.isPlaying;
     this.isPlaying = false;
     if (this.audioEl) {

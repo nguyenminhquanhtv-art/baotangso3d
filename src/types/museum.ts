@@ -55,6 +55,7 @@ export interface MuseumSettings {
   lobbyPlaqueSubtitle: string;
   leftHallTitle: string;
   rightHallTitle: string;
+  guestbookHallTitle?: string;
   heroTitle: string;
   heroDescription: string;
   heroImageUrl: string;
@@ -154,4 +155,12 @@ export interface MuseumVisitStats {
   paintingsVisits: number;
   exhibitsVisits: number;
   viewer360Opens: number;
+}
+
+export interface VisitorGuestbookEntry {
+  id: string;
+  visitorName: string;
+  message: string;
+  photoDataUrl: string;
+  createdAtMs: number;
 }

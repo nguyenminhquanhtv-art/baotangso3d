@@ -5,6 +5,7 @@ import {
   ArrowUp,
   AudioLines,
   BarChart3,
+  Camera,
   Database,
   Frame,
   HardDrive,
@@ -13,6 +14,7 @@ import {
   Layers,
   Lock,
   LogOut,
+  MessageSquareHeart,
   Palette,
   Plus,
   RefreshCw,
@@ -50,6 +52,7 @@ import {
 import { googleLogout, googleSignInForDrive } from '../lib/firebase';
 import {
   deleteExhibitDoc,
+  deleteGuestbookEntry,
   getVietnamDateKey,
   saveExhibit,
   saveMuseumSettings,
@@ -66,6 +69,7 @@ import {
   MuseumSettings,
   MuseumVisitStats,
   TextStyleConfig,
+  VisitorGuestbookEntry,
 } from '../types/museum';
 import { ConfirmModal } from './ConfirmModal';
 import { TextStyleControl } from './TextStyleControl';
@@ -77,6 +81,7 @@ interface AdminPortalProps {
   settingsInCloud: boolean;
   exhibits: MuseumExhibit[];
   exhibitsInCloud: boolean;
+  guestbookEntries?: VisitorGuestbookEntry[];
   firebaseUser: User | null;
   driveToken: string | null;
   onDriveSessionUpdated: (user: User | null, token: string | null) => void;
@@ -144,6 +149,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   settingsInCloud,
   exhibits,
   exhibitsInCloud,
+  guestbookEntries = [],
   firebaseUser,
   driveToken,
   onDriveSessionUpdated,
@@ -158,7 +164,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [authLoading, setAuthLoading] = useState(false);
 
   const [activeTab, setActiveTab] = useState<AdminTab>('exhibits');
-  const [paintingsSubTab, setPaintingsSubTab] = useState<'wing' | 'lobby'>('wing');
+  const [paintingsSubTab, setPaintingsSubTab] = useState<'wing' | 'lobby' | 'guestbook'>('wing');
   const [statusMessage, setStatusMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Google Drive state
@@ -1171,7 +1177,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
               {(
                 [
                   { id: 'exhibits', label: 'Thiết bị & Mô hình 3D', icon: Layers },
-                  { id: 'paintings', label: 'Tranh Triển lãm & Đại sảnh', icon: Frame },
+                  { id: 'paintings', label: 'Tranh, Đại sảnh & Ảnh khách', icon: Frame },
                   { id: 'lighting', label: 'Đánh đèn & Ánh sáng 3D', icon: Sun },
                   { id: 'analytics', label: 'Lượt truy cập', icon: BarChart3 },
                   { id: 'drive', label: 'Dung lượng Google Drive', icon: HardDrive },
@@ -2213,6 +2219,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     >
                       Tranh Tường Đại sảnh (Lịch sử Truyền hình) · {(draftSettings.lobbyHistoryPaintings || []).length}/16
                     </button>
+                    <button
+                      type="button"
+                      onClick={() => setPaintingsSubTab('guestbook')}
+                      className={`flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold transition-colors ${
+                        paintingsSubTab === 'guestbook'
+                          ? 'museum-gold-sheen text-stone-950'
+                          : 'border border-stone-700 bg-stone-900 text-stone-300 hover:bg-stone-800'
+                      }`}
+                    >
+                      <Camera className="h-3.5 w-3.5" />
+                      <span>
+                        {draftSettings.guestbookHallTitle || 'Phòng ảnh khách tham quan'} · {guestbookEntries.length}
+                      </span>
+                    </button>
                   </div>
 
                   {paintingsSubTab === 'wing' ? (
@@ -2542,7 +2562,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </div>
                       )}
                     </div>
-                  ) : (
+                  ) : paintingsSubTab === 'lobby' ? (
                     <div className="space-y-6">
                       <div className="flex flex-wrap items-center justify-between gap-4">
                         <div>
@@ -2882,6 +2902,89 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                       }}
                                     />
                                   </div>
+                                </div>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="space-y-6">
+                      <div className="flex flex-wrap items-center justify-between gap-4">
+                        <div>
+                          <h3 className="font-editorial text-2xl font-semibold text-amber-100">
+                            Ảnh &amp; Lời nhắn Khách tham quan ({guestbookEntries.length})
+                          </h3>
+                          <p className="text-xs text-stone-400">
+                            Các bức ảnh chân dung và lời nhắn do khách chụp trực tiếp tại {draftSettings.guestbookHallTitle || 'Phòng ảnh khách tham quan'} được lưu công khai trên Đám mây. Quản trị viên có thể kiểm duyệt hoặc gỡ bỏ nếu cần.
+                          </p>
+                        </div>
+                      </div>
+
+                      {!firebaseUser && (
+                        <div className="rounded-xl border border-amber-500/35 bg-amber-950/35 p-4 text-xs text-amber-200">
+                          Vui lòng đăng nhập tài khoản Google chủ sở hữu (&ldquo;Sign in with Google&rdquo; ở thanh trên) nếu bạn muốn xóa bài đăng của khách tham quan.
+                        </div>
+                      )}
+
+                      {guestbookEntries.length === 0 ? (
+                        <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-stone-800 bg-black/25 p-10 text-center text-xs text-stone-400">
+                          <MessageSquareHeart className="h-8 w-8 text-amber-400/70" />
+                          <p>Chưa có ảnh lưu niệm nào từ khách tham quan.</p>
+                        </div>
+                      ) : (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                          {guestbookEntries.map((entry) => (
+                            <div
+                              key={entry.id}
+                              className="flex flex-col overflow-hidden rounded-xl border border-stone-800 bg-[#1a1613]"
+                            >
+                              <div className="aspect-[4/3] w-full overflow-hidden bg-black/60">
+                                <img
+                                  src={entry.photoDataUrl}
+                                  alt={entry.visitorName}
+                                  className="h-full w-full object-cover"
+                                />
+                              </div>
+                              <div className="flex flex-1 flex-col justify-between gap-3 p-4">
+                                <div>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <h4 className="truncate font-editorial text-base font-semibold text-amber-100">
+                                      {entry.visitorName}
+                                    </h4>
+                                    <span className="shrink-0 font-tabular text-[11px] text-stone-400">
+                                      {new Date(entry.createdAtMs).toLocaleDateString('vi-VN')}
+                                    </span>
+                                  </div>
+                                  <p className="mt-1.5 text-xs leading-relaxed text-stone-300">
+                                    {entry.message}
+                                  </p>
+                                </div>
+                                <div className="flex justify-end border-t border-stone-800 pt-2.5">
+                                  <button
+                                    type="button"
+                                    disabled={!firebaseUser}
+                                    onClick={() =>
+                                      setConfirmState({
+                                        open: true,
+                                        title: 'Xóa ảnh lưu niệm của khách?',
+                                        message: `Bạn có chắc muốn gỡ ảnh và lời nhắn của "${entry.visitorName}" khỏi tường trưng bày?`,
+                                        danger: true,
+                                        onConfirm: async () => {
+                                          await deleteGuestbookEntry(entry.id);
+                                          setStatusMessage({
+                                            type: 'ok',
+                                            text: `Đã xóa ảnh lưu niệm của ${entry.visitorName}.`,
+                                          });
+                                        },
+                                      })
+                                    }
+                                    className="flex items-center gap-1 rounded border border-red-500/35 px-2.5 py-1 text-xs text-red-300 hover:bg-red-950/60 disabled:opacity-40"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                    <span>Xóa ảnh</span>
+                                  </button>
                                 </div>
                               </div>
                             </div>
@@ -3359,6 +3462,32 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           minSize={16}
                           maxSize={54}
                           onChange={(next) => updateSettingTextStyle('rightHallTitle', next)}
+                        />
+                      </div>
+                      <div className="md:col-span-2">
+                        <label className="block text-xs font-medium text-stone-300">
+                          Tên Phòng Thứ 3 (Phòng ảnh khách tham quan &amp; Lưu bút)
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={120}
+                          value={draftSettings.guestbookHallTitle || ''}
+                          onChange={(e) =>
+                            setDraftSettings({
+                              ...draftSettings,
+                              guestbookHallTitle: e.target.value,
+                            })
+                          }
+                          placeholder="Phòng ảnh khách tham quan"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                        <TextStyleControl
+                          value={draftSettings.textStyles?.guestbookHallTitle}
+                          defaultSize={36}
+                          defaultColor="#FFF4D6"
+                          minSize={16}
+                          maxSize={54}
+                          onChange={(next) => updateSettingTextStyle('guestbookHallTitle', next)}
                         />
                       </div>
                     </div>

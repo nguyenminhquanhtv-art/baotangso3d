@@ -23,11 +23,13 @@ import {
   MuseumVisitStats,
   TextStyleConfig,
   TextStyleMap,
+  VisitorGuestbookEntry,
 } from '../types/museum';
 import { db, handleFirestoreError, OperationType } from './firebase';
 
 const SETTINGS_DOC_PATH = 'settings/museum';
 const EXHIBITS_COLLECTION = 'exhibits';
+const GUESTBOOK_COLLECTION = 'guestbook';
 
 function sanitizeString(val: unknown, maxLen: number, fallback = ''): string {
   if (typeof val !== 'string') return fallback.normalize('NFC');
@@ -105,6 +107,11 @@ export function subscribeMuseumSettings(
             raw.rightHallTitle,
             120,
             DEFAULT_MUSEUM_SETTINGS.rightHallTitle
+          ),
+          guestbookHallTitle: sanitizeString(
+            raw.guestbookHallTitle,
+            120,
+            DEFAULT_MUSEUM_SETTINGS.guestbookHallTitle || 'Phòng ảnh khách tham quan'
           ),
           heroTitle: sanitizeString(raw.heroTitle, 200, DEFAULT_MUSEUM_SETTINGS.heroTitle),
           heroDescription: sanitizeString(raw.heroDescription, 600, DEFAULT_MUSEUM_SETTINGS.heroDescription),
@@ -319,6 +326,11 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       settings.rightHallTitle.trim(),
       120,
       DEFAULT_MUSEUM_SETTINGS.rightHallTitle
+    ),
+    guestbookHallTitle: sanitizeString(
+      (settings.guestbookHallTitle || '').trim(),
+      120,
+      DEFAULT_MUSEUM_SETTINGS.guestbookHallTitle || 'Phòng ảnh khách tham quan'
     ),
     heroTitle: sanitizeString(settings.heroTitle.trim(), 200, DEFAULT_MUSEUM_SETTINGS.heroTitle),
     heroDescription: sanitizeString(settings.heroDescription.trim(), 600, DEFAULT_MUSEUM_SETTINGS.heroDescription),
@@ -679,3 +691,91 @@ export function subscribeVisitStats(
     }
   );
 }
+
+function mapGuestbookDoc(id: string, raw: Record<string, unknown>): VisitorGuestbookEntry {
+  const ts = raw.createdAt as { toMillis?: () => number } | undefined;
+  const createdAtMs =
+    ts && typeof ts.toMillis === 'function' ? ts.toMillis() : Date.now();
+  return {
+    id,
+    visitorName: sanitizeString(raw.visitorName, 60, 'Khách tham quan'),
+    message: sanitizeString(raw.message, 400, ''),
+    photoDataUrl: sanitizeString(raw.photoDataUrl, 240000, ''),
+    createdAtMs,
+  };
+}
+
+export function subscribeGuestbookEntries(
+  onData: (entries: VisitorGuestbookEntry[]) => void,
+  onError?: (err: Error) => void
+) {
+  const q = query(
+    collection(db, GUESTBOOK_COLLECTION),
+    orderBy('createdAt', 'desc'),
+    limit(36)
+  );
+  return onSnapshot(
+    q,
+    (snapshot) => {
+      const list: VisitorGuestbookEntry[] = snapshot.docs
+        .map((d) => mapGuestbookDoc(d.id, d.data()))
+        .filter((e) => e.photoDataUrl.startsWith('data:image/'));
+      onData(list);
+    },
+    (error) => {
+      try {
+        handleFirestoreError(error, OperationType.LIST, GUESTBOOK_COLLECTION);
+      } catch (wrapped) {
+        if (onError && wrapped instanceof Error) onError(wrapped);
+      }
+    }
+  );
+}
+
+export async function createGuestbookEntry(input: {
+  visitorName: string;
+  message: string;
+  photoDataUrl: string;
+}): Promise<string> {
+  const visitorName = sanitizeString(input.visitorName.trim(), 60);
+  const message = sanitizeString(input.message.trim(), 400);
+  const photoDataUrl = sanitizeString(input.photoDataUrl.trim(), 240000);
+
+  if (!visitorName) {
+    throw new Error('Vui lòng nhập tên của bạn.');
+  }
+  if (!message) {
+    throw new Error('Vui lòng nhập lời nhắn gửi bảo tàng.');
+  }
+  if (!/^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(photoDataUrl)) {
+    throw new Error('Ảnh chụp chưa đúng định dạng hợp lệ.');
+  }
+  if (photoDataUrl.length < 100 || photoDataUrl.length > 240000) {
+    throw new Error('Dung lượng ảnh vượt quá mức cho phép. Vui lòng chụp lại.');
+  }
+
+  const entryId = `gb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+  const path = `${GUESTBOOK_COLLECTION}/${entryId}`;
+  try {
+    await setDoc(doc(db, GUESTBOOK_COLLECTION, entryId), {
+      visitorName,
+      message,
+      photoDataUrl,
+      createdAt: serverTimestamp(),
+    });
+    return entryId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function deleteGuestbookEntry(entryId: string): Promise<void> {
+  const safeId = entryId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  const path = `${GUESTBOOK_COLLECTION}/${safeId}`;
+  try {
+    await deleteDoc(doc(db, GUESTBOOK_COLLECTION, safeId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
