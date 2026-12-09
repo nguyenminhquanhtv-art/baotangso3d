@@ -1082,64 +1082,88 @@ function createGuestbookPlaqueTexture(
   redrawTasks?: Array<() => void>
 ): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 768;
-  canvas.height = 300;
+  canvas.width = 920;
+  canvas.height = 240;
   const ctx = canvas.getContext('2d')!;
 
   const draw = () => {
-    const grad = ctx.createLinearGradient(0, 0, 768, 300);
+    const grad = ctx.createLinearGradient(0, 0, 920, 240);
     grad.addColorStop(0, '#966c26');
     grad.addColorStop(0.5, '#f0cc7a');
     grad.addColorStop(1, '#966c26');
     ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 768, 300);
+    ctx.fillRect(0, 0, 920, 240);
 
     ctx.fillStyle = '#19110b';
-    ctx.fillRect(10, 10, 748, 280);
+    ctx.fillRect(9, 9, 902, 222);
 
     ctx.strokeStyle = '#e1b55c';
     ctx.lineWidth = 2;
-    ctx.strokeRect(18, 18, 732, 264);
+    ctx.strokeRect(17, 17, 886, 206);
 
-    // Visitor Name
-    ctx.textAlign = 'center';
+    // Visitor Name + Date inline header
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#fff3d2';
-    ctx.font = `bold 32px ${MUSEUM_SERIF_FONT}`;
     const safeName = (visitorName || 'Khách tham quan').normalize('NFC');
-    const nameLines = wrapCanvasText(ctx, safeName, 690).slice(0, 1);
-    ctx.fillText(nameLines[0] || safeName, 384, 52);
+    const safeDate = (dateLabel || '').trim().normalize('NFC');
+    const nameFont = `bold 30px ${MUSEUM_SERIF_FONT}`;
+    const dateFont = `600 19px ${MUSEUM_SANS_FONT}`;
 
-    // Date subtitle
-    if (dateLabel) {
+    ctx.font = nameFont;
+    let displayName = safeName;
+    const maxNameW = safeDate ? 620 : 840;
+    while (ctx.measureText(displayName).width > maxNameW && displayName.length > 4) {
+      displayName = `${displayName.slice(0, -2)}…`;
+    }
+    const nameW = ctx.measureText(displayName).width;
+
+    if (safeDate) {
+      const sep = '  ·  ';
+      ctx.font = dateFont;
+      const dateStr = `${sep}${safeDate}`;
+      const dateW = ctx.measureText(dateStr).width;
+      const totalW = nameW + dateW;
+      const startX = 460 - totalW / 2;
+
+      ctx.textAlign = 'left';
+      ctx.font = nameFont;
+      ctx.fillStyle = '#fff3d2';
+      ctx.fillText(displayName, startX, 46);
+
+      ctx.font = dateFont;
       ctx.fillStyle = '#dfb25b';
-      ctx.font = `600 18px ${MUSEUM_SANS_FONT}`;
-      ctx.fillText(dateLabel.normalize('NFC'), 384, 86);
+      ctx.fillText(dateStr, startX + nameW, 47);
+    } else {
+      ctx.textAlign = 'center';
+      ctx.font = nameFont;
+      ctx.fillStyle = '#fff3d2';
+      ctx.fillText(displayName, 460, 46);
     }
 
     // Gold divider line
     ctx.strokeStyle = 'rgba(225, 181, 92, 0.45)';
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.moveTo(64, 108);
-    ctx.lineTo(704, 108);
+    ctx.moveTo(56, 78);
+    ctx.lineTo(864, 78);
     ctx.stroke();
 
-    // Visitor souvenir message (up to 4 wrapped lines clearly legible)
+    // Visitor souvenir message (up to 3 wrapped lines clearly legible above dado rail)
     const rawMsg = (message || '').trim().normalize('NFC');
     if (rawMsg) {
+      ctx.textAlign = 'center';
       ctx.fillStyle = '#f8f1e4';
-      ctx.font = `500 24px ${MUSEUM_SANS_FONT}`;
+      ctx.font = `500 25px ${MUSEUM_SANS_FONT}`;
       const quoted = `“${rawMsg}”`;
-      const msgLines = wrapCanvasText(ctx, quoted, 680).slice(0, 4);
-      if (msgLines.length === 4 && wrapCanvasText(ctx, quoted, 680).length > 4) {
-        msgLines[3] = `${msgLines[3].slice(0, Math.max(0, msgLines[3].length - 2))}…”`;
+      const allLines = wrapCanvasText(ctx, quoted, 824);
+      const msgLines = allLines.slice(0, 3);
+      if (allLines.length > 3) {
+        msgLines[2] = `${msgLines[2].slice(0, Math.max(0, msgLines[2].length - 2))}…”`;
       }
-      const lineStep = 36;
+      const lineStep = 38;
       const blockHeight = (msgLines.length - 1) * lineStep;
-      const firstY = 192 - blockHeight / 2;
+      const firstY = 152 - blockHeight / 2;
       msgLines.forEach((ln, idx) => {
-        ctx.fillText(ln, 384, firstY + idx * lineStep);
+        ctx.fillText(ln, 460, firstY + idx * lineStep);
       });
     }
   };
@@ -2586,7 +2610,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const wingLightStripGeo = registerDisposable(new THREE.BoxGeometry(1.02, 0.035, 0.06));
       const wingHaloGeo = registerDisposable(new THREE.PlaneGeometry(4.2, 3.4));
       const wingPlaqueGeo = registerDisposable(new THREE.PlaneGeometry(1.52, 0.38));
-      const wingGuestbookPlaqueGeo = registerDisposable(new THREE.PlaneGeometry(2.14, 0.84));
+      const wingGuestbookPlaqueGeo = registerDisposable(new THREE.PlaneGeometry(2.32, 0.6));
       const wingPilasterGeo = registerDisposable(new THREE.BoxGeometry(0.16, 5.2, 0.34));
       const wingPilasterCapGeo = registerDisposable(new THREE.BoxGeometry(0.24, 0.22, 0.42));
       const wingArchRibGeo = registerDisposable(
@@ -2952,7 +2976,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           const fx = isLeftWall ? -(wingHalfW - 0.06) : wingHalfW - 0.06;
 
           const fGroup = new THREE.Group();
-          fGroup.position.set(fx, 2.85, fz);
+          fGroup.position.set(fx, item.guestbookPlaque ? 3.24 : 2.85, fz);
           fGroup.rotation.y = isLeftWall ? Math.PI / 2 : -Math.PI / 2;
 
           const halo = new THREE.Mesh(wingHaloGeo, warmGlowMat);
@@ -3011,7 +3035,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               })
             )
           );
-          plaqueMesh.position.set(0, item.guestbookPlaque ? -1.58 : -1.36, 0.04);
+          plaqueMesh.position.set(0, item.guestbookPlaque ? -1.44 : -1.36, 0.055);
           fGroup.add(plaqueMesh);
 
           wing.add(fGroup);
@@ -5644,8 +5668,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         const wallX = isLeft ? -(halfWidth - 0.06) : halfWidth - 0.06;
         const rotY = isLeft ? Math.PI / 2 : -Math.PI / 2;
 
+        const isGuestbookPlaque = Boolean(opts.guestbookPlaque);
         const frameGroup = new THREE.Group();
-        frameGroup.position.set(wallX, 2.85, z);
+        frameGroup.position.set(wallX, isGuestbookPlaque ? 3.24 : 2.85, z);
         frameGroup.rotation.y = rotY;
 
         // Warm gallery light wash around the artwork on the wall
@@ -5712,8 +5737,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         lightStrip.position.set(0, 1.23, 0.28);
         frameGroup.add(lightStrip);
 
-        // Engraved museum plaque beneath frame (taller with full name + souvenir message for guestbook)
-        const isGuestbookPlaque = Boolean(opts.guestbookPlaque);
+        // Engraved museum plaque beneath frame (above the dado rail with clear margin)
         const plaqueTex = registerDisposable(
           opts.guestbookPlaque
             ? createGuestbookPlaqueTexture(
@@ -5733,7 +5757,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         plaqueTex.anisotropy = maxAniso;
         const plaqueMesh = new THREE.Mesh(
           registerDisposable(
-            new THREE.PlaneGeometry(isGuestbookPlaque ? 2.14 : 1.52, isGuestbookPlaque ? 0.84 : 0.38)
+            new THREE.PlaneGeometry(isGuestbookPlaque ? 2.32 : 1.52, isGuestbookPlaque ? 0.6 : 0.38)
           ),
           registerDisposable(
             new THREE.MeshStandardMaterial({
@@ -5743,25 +5767,25 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             })
           )
         );
-        plaqueMesh.position.set(0, isGuestbookPlaque ? -1.58 : -1.36, 0.04);
+        plaqueMesh.position.set(0, isGuestbookPlaque ? -1.44 : -1.36, 0.055);
         frameGroup.add(plaqueMesh);
 
         // Layer 1 clickable hitbox
         const hitbox = new THREE.Mesh(
           registerDisposable(
-            new THREE.BoxGeometry(3.0, isGuestbookPlaque ? 3.25 : 2.8, 0.4)
+            new THREE.BoxGeometry(3.0, isGuestbookPlaque ? 3.05 : 2.8, 0.4)
           ),
           registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
         );
-        hitbox.position.set(0, isGuestbookPlaque ? -0.35 : -0.15, 0.15);
+        hitbox.position.set(0, isGuestbookPlaque ? -0.25 : -0.15, 0.15);
         hitbox.layers.set(1);
         frameGroup.add(hitbox);
 
         scene.add(frameGroup);
 
         const camX = isLeft ? wallX + 3.25 : wallX - 3.25;
-        const camPose = new THREE.Vector3(camX, 2.45, z);
-        const lookPose = new THREE.Vector3(wallX, 2.7, z);
+        const camPose = new THREE.Vector3(camX, isGuestbookPlaque ? 2.68 : 2.45, z);
+        const lookPose = new THREE.Vector3(wallX, isGuestbookPlaque ? 2.95 : 2.7, z);
         corridorItemPoses[opts.index] = { camPos: camPose, lookAt: lookPose };
 
         clickTargets.set(hitbox, {
