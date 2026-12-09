@@ -416,6 +416,7 @@ service cloud.firestore {
         'lobbyVisits',
         'paintingsVisits',
         'exhibitsVisits',
+        'guestbookVisits',
         'viewer360Opens',
         'updatedAt'
       ]) &&
@@ -423,6 +424,7 @@ service cloud.firestore {
       data.lobbyVisits is int && data.lobbyVisits >= 0 && data.lobbyVisits <= 1 &&
       data.paintingsVisits is int && data.paintingsVisits >= 0 && data.paintingsVisits <= 1 &&
       data.exhibitsVisits is int && data.exhibitsVisits >= 0 && data.exhibitsVisits <= 1 &&
+      (!('guestbookVisits' in data) || (data.guestbookVisits is int && data.guestbookVisits >= 0 && data.guestbookVisits <= 1)) &&
       data.viewer360Opens is int && data.viewer360Opens >= 0 && data.viewer360Opens <= 1 &&
       data.updatedAt == request.time;
     }
@@ -445,6 +447,7 @@ service cloud.firestore {
         'lobbyVisits',
         'paintingsVisits',
         'exhibitsVisits',
+        'guestbookVisits',
         'viewer360Opens',
         'updatedAt'
       ]) &&
@@ -453,6 +456,7 @@ service cloud.firestore {
         'lobbyVisits',
         'paintingsVisits',
         'exhibitsVisits',
+        'guestbookVisits',
         'viewer360Opens',
         'updatedAt'
       ]) &&
@@ -460,16 +464,48 @@ service cloud.firestore {
       isValidStatStep(nextData.lobbyVisits, prevData.get('lobbyVisits', 0)) &&
       isValidStatStep(nextData.paintingsVisits, prevData.get('paintingsVisits', 0)) &&
       isValidStatStep(nextData.exhibitsVisits, prevData.get('exhibitsVisits', 0)) &&
+      (!('guestbookVisits' in nextData) || isValidStatStep(nextData.guestbookVisits, prevData.get('guestbookVisits', 0))) &&
       isValidStatStep(nextData.viewer360Opens, prevData.get('viewer360Opens', 0)) &&
       nextData.updatedAt == request.time;
     }
 
+    function isValidStatsReset(nextData) {
+      return nextData.keys().hasAll([
+        'totalVisits',
+        'lobbyVisits',
+        'paintingsVisits',
+        'exhibitsVisits',
+        'guestbookVisits',
+        'viewer360Opens',
+        'updatedAt'
+      ]) &&
+      nextData.keys().hasOnly([
+        'totalVisits',
+        'lobbyVisits',
+        'paintingsVisits',
+        'exhibitsVisits',
+        'guestbookVisits',
+        'viewer360Opens',
+        'updatedAt'
+      ]) &&
+      nextData.totalVisits is int && nextData.totalVisits == 0 &&
+      nextData.lobbyVisits is int && nextData.lobbyVisits == 0 &&
+      nextData.paintingsVisits is int && nextData.paintingsVisits == 0 &&
+      nextData.exhibitsVisits is int && nextData.exhibitsVisits == 0 &&
+      nextData.guestbookVisits is int && nextData.guestbookVisits == 0 &&
+      nextData.viewer360Opens is int && nextData.viewer360Opens == 0 &&
+      nextData.updatedAt == request.time;
+    }
+
     match /stats/{statId} {
-      allow get: if isValidStatId(statId) && isAdmin();
+      allow get: if isValidStatId(statId) && (statId == 'overview' || isAdmin());
       allow list: if isAdmin();
       allow create: if isValidStatId(statId) && isValidStatsCreate(incoming());
-      allow update: if isValidStatId(statId) && isValidStatsUpdate(incoming(), existing());
-      allow delete: if false;
+      allow update: if isValidStatId(statId) && (
+        isValidStatsUpdate(incoming(), existing()) ||
+        (isAdmin() && isValidStatsReset(incoming()))
+      );
+      allow delete: if isValidStatId(statId) && isAdmin();
     }
 
     match /admins/{adminId} {

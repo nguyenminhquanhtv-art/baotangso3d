@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -38,6 +39,39 @@ const DEFAULT_MAINTENANCE_CREDENTIAL: StoredCredential = {
   salt: '9b3c39b3044fc1f8e3d8a9c005aa0d4a',
   hash: '9892be22c2a241503cb25bf50a4e7c0ae087db59b974de4c7fd35b98a89c8a4ec4057d7ac3a78f76e6f62bc4752b98596163a45afbce087c464491b4b8c67775',
 };
+
+const MAINTENANCE_CRED_FILE = path.join(os.tmpdir(), 'htv-museum-maintenance-cred.json');
+
+function loadCustomMaintenanceCredential(): StoredCredential | null {
+  try {
+    if (!fs.existsSync(MAINTENANCE_CRED_FILE)) return null;
+    const raw = JSON.parse(fs.readFileSync(MAINTENANCE_CRED_FILE, 'utf8')) as Partial<StoredCredential>;
+    if (
+      typeof raw.salt === 'string' &&
+      /^[0-9a-f]{32}$/.test(raw.salt) &&
+      typeof raw.hash === 'string' &&
+      /^[0-9a-f]{128}$/.test(raw.hash)
+    ) {
+      return { salt: raw.salt, hash: raw.hash };
+    }
+  } catch {
+    // ignore malformed or unreadable temp credential cache
+  }
+  return null;
+}
+
+function saveCustomMaintenanceCredential(cred: StoredCredential): void {
+  try {
+    fs.writeFileSync(MAINTENANCE_CRED_FILE, JSON.stringify(cred), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+  } catch {
+    // keep in-memory credential active even if temp dir write fails
+  }
+}
+
+let customMaintenanceCredential: StoredCredential | null = loadCustomMaintenanceCredential();
 
 // Simple rate limiter for login attempts
 const loginAttempts = new Map<string, { count: number; resetAt: number }>();
@@ -317,9 +351,12 @@ async function startServer() {
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : '';
     const authenticated = token ? verifySessionToken(token) : false;
 
+    const envMaintSet = (process.env.MAINTENANCE_PASSCODE || '').trim().length > 0;
     res.json({
       requiresClaim: !envSet && !isClaimed,
       usingEnvPasscode: envSet,
+      usingEnvMaintenancePasscode: envMaintSet,
+      hasCustomMaintenancePasscode: customMaintenanceCredential !== null,
       authenticated,
     });
   });
@@ -441,6 +478,32 @@ async function startServer() {
     res.json({ ok: true });
   });
 
+  app.post(
+    '/api/admin/change-maintenance-password',
+    requireAdminSession,
+    (req: Request, res: Response) => {
+      if ((process.env.MAINTENANCE_PASSCODE || '').trim().length > 0) {
+        res.status(400).json({
+          error:
+            'Mật khẩu bảo trì đang được khóa theo biến môi trường MAINTENANCE_PASSCODE. Vui lòng cập nhật trong phần Secrets.',
+        });
+        return;
+      }
+      const newPasscode =
+        typeof req.body?.newPasscode === 'string' ? req.body.newPasscode.trim() : '';
+      if (newPasscode.length < 6 || newPasscode.length > 128) {
+        res.status(400).json({ error: 'Mật khẩu bảo trì mới phải có từ 6 đến 128 ký tự.' });
+        return;
+      }
+      const salt = crypto.randomBytes(16).toString('hex');
+      const nextCred: StoredCredential = { salt, hash: hashPasscode(newPasscode, salt) };
+      customMaintenanceCredential = nextCred;
+      saveCustomMaintenanceCredential(nextCred);
+      maintenanceAttempts.clear();
+      res.json({ ok: true, hasCustomMaintenancePasscode: true });
+    }
+  );
+
   app.post('/api/maintenance/verify', (req: Request, res: Response) => {
     const ip = req.ip || 'unknown';
     const now = Date.now();
@@ -463,7 +526,10 @@ async function startServer() {
       const b = Buffer.from(envMaint);
       valid = a.length === b.length && crypto.timingSafeEqual(a, b);
     } else {
-      valid = verifyPasscode(passcode, DEFAULT_MAINTENANCE_CREDENTIAL);
+      valid = verifyPasscode(
+        passcode,
+        customMaintenanceCredential || DEFAULT_MAINTENANCE_CREDENTIAL
+      );
     }
 
     if (!valid) {

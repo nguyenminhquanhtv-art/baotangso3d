@@ -196,6 +196,7 @@
         "lobbyVisits": { "type": "number" },
         "paintingsVisits": { "type": "number" },
         "exhibitsVisits": { "type": "number" },
+        "guestbookVisits": { "type": "number" },
         "viewer360Opens": { "type": "number" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   increment,
   limit,
   onSnapshot,
@@ -622,7 +623,7 @@ export function getVietnamDateKey(): string {
 }
 
 export async function recordVisitEvent(
-  eventType: 'visit' | 'paintings' | 'exhibits' | 'viewer360'
+  eventType: 'visit' | 'paintings' | 'exhibits' | 'guestbook' | 'viewer360'
 ): Promise<void> {
   const sessionKey = `htv_museum_stat_${eventType}`;
   try {
@@ -639,6 +640,7 @@ export async function recordVisitEvent(
     lobbyVisits: increment(eventType === 'visit' ? 1 : 0),
     paintingsVisits: increment(eventType === 'paintings' ? 1 : 0),
     exhibitsVisits: increment(eventType === 'exhibits' ? 1 : 0),
+    guestbookVisits: increment(eventType === 'guestbook' ? 1 : 0),
     viewer360Opens: increment(eventType === 'viewer360' ? 1 : 0),
     updatedAt: serverTimestamp(),
   };
@@ -661,8 +663,36 @@ function mapVisitStatDoc(id: string, raw: Record<string, unknown>): MuseumVisitS
     lobbyVisits: typeof raw.lobbyVisits === 'number' ? raw.lobbyVisits : 0,
     paintingsVisits: typeof raw.paintingsVisits === 'number' ? raw.paintingsVisits : 0,
     exhibitsVisits: typeof raw.exhibitsVisits === 'number' ? raw.exhibitsVisits : 0,
+    guestbookVisits: typeof raw.guestbookVisits === 'number' ? raw.guestbookVisits : 0,
     viewer360Opens: typeof raw.viewer360Opens === 'number' ? raw.viewer360Opens : 0,
   };
+}
+
+export function subscribePublicVisitOverview(
+  onData: (overview: MuseumVisitStats) => void
+) {
+  const ref = doc(db, STATS_COLLECTION, 'overview');
+  return onSnapshot(
+    ref,
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        onData({
+          id: 'overview',
+          totalVisits: 0,
+          lobbyVisits: 0,
+          paintingsVisits: 0,
+          exhibitsVisits: 0,
+          guestbookVisits: 0,
+          viewer360Opens: 0,
+        });
+        return;
+      }
+      onData(mapVisitStatDoc(snapshot.id, snapshot.data()));
+    },
+    (error) => {
+      console.warn('Public overview stats read warning:', error.message);
+    }
+  );
 }
 
 export function subscribeVisitStats(
@@ -679,6 +709,7 @@ export function subscribeVisitStats(
         lobbyVisits: 0,
         paintingsVisits: 0,
         exhibitsVisits: 0,
+        guestbookVisits: 0,
         viewer360Opens: 0,
       };
       const daily: MuseumVisitStats[] = [];
@@ -703,6 +734,50 @@ export function subscribeVisitStats(
       }
     }
   );
+}
+
+export async function resetAllVisitStats(): Promise<void> {
+  try {
+    await setDoc(
+      doc(db, STATS_COLLECTION, 'overview'),
+      {
+        totalVisits: 0,
+        lobbyVisits: 0,
+        paintingsVisits: 0,
+        exhibitsVisits: 0,
+        guestbookVisits: 0,
+        viewer360Opens: 0,
+        updatedAt: serverTimestamp(),
+      },
+      { merge: false }
+    );
+
+    const snap = await getDocs(query(collection(db, STATS_COLLECTION), limit(100)));
+    const dailyDeletes = snap.docs
+      .filter((d) => d.id.startsWith('day_'))
+      .map((d) => deleteDoc(doc(db, STATS_COLLECTION, d.id)));
+    if (dailyDeletes.length > 0) {
+      await Promise.all(dailyDeletes);
+    }
+
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        for (const key of [
+          'htv_museum_stat_visit',
+          'htv_museum_stat_paintings',
+          'htv_museum_stat_exhibits',
+          'htv_museum_stat_guestbook',
+          'htv_museum_stat_viewer360',
+        ]) {
+          sessionStorage.removeItem(key);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, STATS_COLLECTION);
+  }
 }
 
 function mapGuestbookDoc(id: string, raw: Record<string, unknown>): VisitorGuestbookEntry {

@@ -14,8 +14,14 @@ import {
   subscribeGuestbookEntries,
   subscribeMuseumSettings,
   subscribePublicExhibits,
+  subscribePublicVisitOverview,
 } from './lib/museumStore';
-import { MuseumExhibit, MuseumSettings, VisitorGuestbookEntry } from './types/museum';
+import {
+  MuseumExhibit,
+  MuseumSettings,
+  MuseumVisitStats,
+  VisitorGuestbookEntry,
+} from './types/museum';
 
 const MuseumHall3D = lazy(() =>
   import('./components/MuseumHall3D').then((m) => ({ default: m.MuseumHall3D }))
@@ -34,6 +40,15 @@ function MuseumApp() {
   const [exhibits, setExhibits] = useState<MuseumExhibit[]>(DEFAULT_EXHIBITS);
   const [exhibitsInCloud, setExhibitsInCloud] = useState(false);
   const [guestbookEntries, setGuestbookEntries] = useState<VisitorGuestbookEntry[]>([]);
+  const [visitOverview, setVisitOverview] = useState<MuseumVisitStats>({
+    id: 'overview',
+    totalVisits: 0,
+    lobbyVisits: 0,
+    paintingsVisits: 0,
+    exhibitsVisits: 0,
+    guestbookVisits: 0,
+    viewer360Opens: 0,
+  });
 
   const [currentRoom, setCurrentRoom] = useState<HallRoom>('lobby');
   const [corridorZ, setCorridorZ] = useState<number>(1.8);
@@ -84,6 +99,9 @@ function MuseumApp() {
         console.warn('Guestbook subscription error:', err.message);
       }
     );
+    const unsubVisitOverview = subscribePublicVisitOverview((overview) => {
+      setVisitOverview(overview);
+    });
 
     void recordVisitEvent('visit');
 
@@ -93,6 +111,7 @@ function MuseumApp() {
       unsubSettings();
       unsubExhibits();
       unsubGuestbook();
+      unsubVisitOverview();
       museumAudio.stop();
     };
   }, []);
@@ -407,6 +426,7 @@ function MuseumApp() {
                   setSelectedExhibit(null);
                   setCurrentRoom('guestbook');
                   setCorridorZ(-0.6);
+                  void recordVisitEvent('guestbook');
                 }}
                 className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[210px] truncate ${
                   currentRoom === 'guestbook' && !selectedExhibit ? 'text-amber-300 underline' : ''
@@ -546,13 +566,18 @@ function MuseumApp() {
                   settings={settings}
                   exhibits={exhibits}
                   guestbookEntries={guestbookEntries}
+                  visitOverview={visitOverview}
                   room={currentRoom}
                   initialCorridorZ={corridorZ}
                   onRoomChange={(nextRoom, nextZ) => {
                     enteringSideRoomRef.current = nextRoom !== 'lobby';
                     setCurrentRoom(nextRoom);
                     if (typeof nextZ === 'number') setCorridorZ(nextZ);
-                    if (nextRoom === 'paintings' || nextRoom === 'exhibits') {
+                    if (
+                      nextRoom === 'paintings' ||
+                      nextRoom === 'exhibits' ||
+                      nextRoom === 'guestbook'
+                    ) {
                       void recordVisitEvent(nextRoom);
                     }
                   }}

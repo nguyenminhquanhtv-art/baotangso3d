@@ -35,6 +35,7 @@ import {
   GalleryPainting,
   MuseumExhibit,
   MuseumSettings,
+  MuseumVisitStats,
   TextStyleConfig,
   VisitorGuestbookEntry,
 } from '../types/museum';
@@ -52,6 +53,7 @@ interface MuseumHall3DProps {
   settings: MuseumSettings;
   exhibits: MuseumExhibit[];
   guestbookEntries: VisitorGuestbookEntry[];
+  visitOverview?: MuseumVisitStats;
   room: HallRoom;
   initialCorridorZ: number;
   onRoomChange: (nextRoom: HallRoom, corridorZ?: number) => void;
@@ -1073,6 +1075,87 @@ function createItemPlaqueTexture(
   return tex;
 }
 
+function createGuestbookPlaqueTexture(
+  visitorName: string,
+  dateLabel: string,
+  message: string,
+  redrawTasks?: Array<() => void>
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 768;
+  canvas.height = 300;
+  const ctx = canvas.getContext('2d')!;
+
+  const draw = () => {
+    const grad = ctx.createLinearGradient(0, 0, 768, 300);
+    grad.addColorStop(0, '#966c26');
+    grad.addColorStop(0.5, '#f0cc7a');
+    grad.addColorStop(1, '#966c26');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 768, 300);
+
+    ctx.fillStyle = '#19110b';
+    ctx.fillRect(10, 10, 748, 280);
+
+    ctx.strokeStyle = '#e1b55c';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(18, 18, 732, 264);
+
+    // Visitor Name
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff3d2';
+    ctx.font = `bold 32px ${MUSEUM_SERIF_FONT}`;
+    const safeName = (visitorName || 'Khách tham quan').normalize('NFC');
+    const nameLines = wrapCanvasText(ctx, safeName, 690).slice(0, 1);
+    ctx.fillText(nameLines[0] || safeName, 384, 52);
+
+    // Date subtitle
+    if (dateLabel) {
+      ctx.fillStyle = '#dfb25b';
+      ctx.font = `600 18px ${MUSEUM_SANS_FONT}`;
+      ctx.fillText(dateLabel.normalize('NFC'), 384, 86);
+    }
+
+    // Gold divider line
+    ctx.strokeStyle = 'rgba(225, 181, 92, 0.45)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(64, 108);
+    ctx.lineTo(704, 108);
+    ctx.stroke();
+
+    // Visitor souvenir message (up to 4 wrapped lines clearly legible)
+    const rawMsg = (message || '').trim().normalize('NFC');
+    if (rawMsg) {
+      ctx.fillStyle = '#f8f1e4';
+      ctx.font = `500 24px ${MUSEUM_SANS_FONT}`;
+      const quoted = `“${rawMsg}”`;
+      const msgLines = wrapCanvasText(ctx, quoted, 680).slice(0, 4);
+      if (msgLines.length === 4 && wrapCanvasText(ctx, quoted, 680).length > 4) {
+        msgLines[3] = `${msgLines[3].slice(0, Math.max(0, msgLines[3].length - 2))}…”`;
+      }
+      const lineStep = 36;
+      const blockHeight = (msgLines.length - 1) * lineStep;
+      const firstY = 192 - blockHeight / 2;
+      msgLines.forEach((ln, idx) => {
+        ctx.fillText(ln, 384, firstY + idx * lineStep);
+      });
+    }
+  };
+
+  draw();
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  if (redrawTasks) {
+    redrawTasks.push(() => {
+      draw();
+      tex.needsUpdate = true;
+    });
+  }
+  return tex;
+}
+
 function createArtworkPlaceholderTexture(
   title: string,
   redrawTasks?: Array<() => void>
@@ -1351,6 +1434,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   settings,
   exhibits,
   guestbookEntries,
+  visitOverview,
   room,
   initialCorridorZ,
   onRoomChange,
@@ -1376,6 +1460,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   const [photoBoothOpen, setPhotoBoothOpen] = useState(false);
   const [guestbookListOpen, setGuestbookListOpen] = useState(false);
   const [lobbyGuideOpen, setLobbyGuideOpen] = useState(false);
+  const [ledExpanded, setLedExpanded] = useState(true);
   const [lobbyBackdropUrl, setLobbyBackdropUrl] = useState<string>(persistedLobbyBackdropUrl);
   const [webglLost, setWebglLost] = useState(false);
   const [tvNotice, setTvNotice] = useState<string | null>(null);
@@ -2501,6 +2586,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const wingLightStripGeo = registerDisposable(new THREE.BoxGeometry(1.02, 0.035, 0.06));
       const wingHaloGeo = registerDisposable(new THREE.PlaneGeometry(4.2, 3.4));
       const wingPlaqueGeo = registerDisposable(new THREE.PlaneGeometry(1.52, 0.38));
+      const wingGuestbookPlaqueGeo = registerDisposable(new THREE.PlaneGeometry(2.14, 0.84));
       const wingPilasterGeo = registerDisposable(new THREE.BoxGeometry(0.16, 5.2, 0.34));
       const wingPilasterCapGeo = registerDisposable(new THREE.BoxGeometry(0.24, 0.22, 0.42));
       const wingArchRibGeo = registerDisposable(
@@ -2528,7 +2614,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           title: string;
           kicker: string;
           target: SideRoom;
-          items: Array<{ title: string; subtitle: string; imageUrl: string }>;
+          items: Array<{
+            title: string;
+            subtitle: string;
+            imageUrl: string;
+            guestbookPlaque?: { visitorName: string; dateLabel: string; message: string };
+          }>;
         }
       ) => {
         const wingBays = Math.max(3, Math.ceil(opts.items.length / 2));
@@ -2900,20 +2991,27 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           fGroup.add(lStrip);
 
           const plaqueTex = registerDisposable(
-            createItemPlaqueTexture(item.title, item.subtitle, canvasRedrawTasks)
+            item.guestbookPlaque
+              ? createGuestbookPlaqueTexture(
+                  item.guestbookPlaque.visitorName,
+                  item.guestbookPlaque.dateLabel,
+                  item.guestbookPlaque.message,
+                  canvasRedrawTasks
+                )
+              : createItemPlaqueTexture(item.title, item.subtitle, canvasRedrawTasks)
           );
           plaqueTex.anisotropy = maxAniso;
           const plaqueMesh = new THREE.Mesh(
-            wingPlaqueGeo,
+            item.guestbookPlaque ? wingGuestbookPlaqueGeo : wingPlaqueGeo,
             registerDisposable(
               new THREE.MeshStandardMaterial({
                 map: plaqueTex,
-                metalness: 0.62,
-                roughness: 0.26,
+                metalness: item.guestbookPlaque ? 0.35 : 0.62,
+                roughness: item.guestbookPlaque ? 0.32 : 0.26,
               })
             )
           );
-          plaqueMesh.position.set(0, -1.36, 0.04);
+          plaqueMesh.position.set(0, item.guestbookPlaque ? -1.58 : -1.36, 0.04);
           fGroup.add(plaqueMesh);
 
           wing.add(fGroup);
@@ -3069,21 +3167,43 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         (settings.guestbookHallTitle || '').trim() || 'Phòng ảnh khách tham quan';
       const guestbookWingItems =
         guestbookEntries.length > 0
-          ? guestbookEntries.slice(0, 8).map((entry) => ({
-              title: entry.visitorName,
-              subtitle: entry.message.slice(0, 48) + (entry.message.length > 48 ? '…' : ''),
-              imageUrl: entry.photoDataUrl,
-            }))
+          ? guestbookEntries.slice(0, 8).map((entry) => {
+              const dateLabel = new Date(entry.createdAtMs).toLocaleDateString('vi-VN', {
+                day: '2-digit',
+                month: '2-digit',
+                year: 'numeric',
+              });
+              return {
+                title: entry.visitorName,
+                subtitle: entry.message,
+                imageUrl: entry.photoDataUrl,
+                guestbookPlaque: {
+                  visitorName: entry.visitorName,
+                  dateLabel,
+                  message: entry.message,
+                },
+              };
+            })
           : [
               {
                 title: 'Góc Chụp Ảnh Kỷ Niệm HTV',
                 subtitle: 'Bước vào để chụp ảnh & để lại lời nhắn',
                 imageUrl: settings.heroImageUrl || DEFAULT_LOBBY_HISTORY_PAINTINGS[0]?.imageUrl || '',
+                guestbookPlaque: {
+                  visitorName: 'Góc Chụp Ảnh Kỷ Niệm HTV',
+                  dateLabel: 'Sảnh Lưu Niệm',
+                  message: 'Bước vào để chụp ảnh & để lại lời nhắn kỷ niệm',
+                },
               },
               {
                 title: 'Tường Lưu Bút Khách Tham Quan',
                 subtitle: 'Ảnh của bạn sẽ hiển thị cho khách kế tiếp',
                 imageUrl: DEFAULT_LOBBY_HISTORY_PAINTINGS[6]?.imageUrl || '',
+                guestbookPlaque: {
+                  visitorName: 'Tường Lưu Bút Khách Tham Quan',
+                  dateLabel: 'Bảo tàng Số HTV',
+                  message: 'Ảnh của bạn kèm lời nhắn sẽ hiển thị cho khách kế tiếp',
+                },
               },
             ];
 
@@ -5512,6 +5632,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         hoverHint: string;
         titleStyle?: TextStyleConfig;
         subtitleStyle?: TextStyleConfig;
+        guestbookPlaque?: {
+          visitorName: string;
+          dateLabel: string;
+          message: string;
+        };
       }) => {
         const isLeft = opts.index % 2 === 0;
         const row = Math.floor(opts.index / 2);
@@ -5587,36 +5712,48 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         lightStrip.position.set(0, 1.23, 0.28);
         frameGroup.add(lightStrip);
 
-        // Engraved museum plaque beneath frame
+        // Engraved museum plaque beneath frame (taller with full name + souvenir message for guestbook)
+        const isGuestbookPlaque = Boolean(opts.guestbookPlaque);
         const plaqueTex = registerDisposable(
-          createItemPlaqueTexture(
-            opts.title,
-            opts.subtitle,
-            canvasRedrawTasks,
-            opts.titleStyle,
-            opts.subtitleStyle
-          )
+          opts.guestbookPlaque
+            ? createGuestbookPlaqueTexture(
+                opts.guestbookPlaque.visitorName,
+                opts.guestbookPlaque.dateLabel,
+                opts.guestbookPlaque.message,
+                canvasRedrawTasks
+              )
+            : createItemPlaqueTexture(
+                opts.title,
+                opts.subtitle,
+                canvasRedrawTasks,
+                opts.titleStyle,
+                opts.subtitleStyle
+              )
         );
         plaqueTex.anisotropy = maxAniso;
         const plaqueMesh = new THREE.Mesh(
-          registerDisposable(new THREE.PlaneGeometry(1.52, 0.38)),
+          registerDisposable(
+            new THREE.PlaneGeometry(isGuestbookPlaque ? 2.14 : 1.52, isGuestbookPlaque ? 0.84 : 0.38)
+          ),
           registerDisposable(
             new THREE.MeshStandardMaterial({
               map: plaqueTex,
-              metalness: 0.62,
-              roughness: 0.26,
+              metalness: isGuestbookPlaque ? 0.35 : 0.62,
+              roughness: isGuestbookPlaque ? 0.32 : 0.26,
             })
           )
         );
-        plaqueMesh.position.set(0, -1.36, 0.04);
+        plaqueMesh.position.set(0, isGuestbookPlaque ? -1.58 : -1.36, 0.04);
         frameGroup.add(plaqueMesh);
 
         // Layer 1 clickable hitbox
         const hitbox = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(3.0, 2.8, 0.4)),
+          registerDisposable(
+            new THREE.BoxGeometry(3.0, isGuestbookPlaque ? 3.25 : 2.8, 0.4)
+          ),
           registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
         );
-        hitbox.position.set(0, -0.15, 0.15);
+        hitbox.position.set(0, isGuestbookPlaque ? -0.35 : -0.15, 0.15);
         hitbox.layers.set(1);
         frameGroup.add(hitbox);
 
@@ -5756,11 +5893,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             {
               title: 'Bức Ảnh Đầu Tiên Chờ Bạn',
               subtitle: 'Nhấn để chụp ảnh & để lại lời nhắn đầu tiên',
+              dateLabel: 'Sảnh Lưu Niệm',
+              message: 'Bấm để tự chụp ảnh kỷ niệm & gửi lời nhắn đầu tiên tới Bảo tàng Số HTV',
               imageUrl: settings.heroImageUrl || DEFAULT_LOBBY_HISTORY_PAINTINGS[0]?.imageUrl || '',
             },
             {
               title: 'Góc Lưu Bút Khách Tham Quan',
               subtitle: 'Mọi khách ghé thăm sau sẽ thấy ảnh của bạn tại đây',
+              dateLabel: 'Bảo tàng Số HTV',
+              message: 'Mọi khách ghé thăm sau đều thấy ảnh kèm tên & lời nhắn của bạn trên tường',
               imageUrl: DEFAULT_LOBBY_HISTORY_PAINTINGS[6]?.imageUrl || '',
             },
           ];
@@ -5771,6 +5912,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               subtitle: sample.subtitle,
               imageUrl: sample.imageUrl,
               hoverHint: 'Nhấn để mở máy ảnh và đăng bức ảnh đầu tiên',
+              guestbookPlaque: {
+                visitorName: sample.title,
+                dateLabel: sample.dateLabel,
+                message: sample.message,
+              },
             });
           });
         } else {
@@ -5780,16 +5926,17 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               month: '2-digit',
               year: 'numeric',
             });
-            const snippet =
-              entry.message.length > 34
-                ? `${entry.message.slice(0, 34)}…`
-                : entry.message;
             hangFramedWallItem({
               index: idx,
               title: entry.visitorName,
-              subtitle: `${dateLabel} · "${snippet}"`,
+              subtitle: `${dateLabel} · "${entry.message}"`,
               imageUrl: entry.photoDataUrl,
               hoverHint: 'Nhấn để phóng to ảnh & đọc trọn vẹn lời nhắn',
+              guestbookPlaque: {
+                visitorName: entry.visitorName,
+                dateLabel,
+                message: entry.message,
+              },
             });
           });
         }
@@ -7132,6 +7279,83 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           )}
         </div>
       )}
+
+      {room === 'lobby' &&
+        activePaintingModal === null &&
+        !photoBoothOpen &&
+        !guestbookListOpen &&
+        !lobbyGuideOpen && (
+          <div className="fixed left-3 top-[68px] z-20 sm:left-5 sm:top-[76px]">
+            <div className="w-[186px] sm:w-[228px] overflow-hidden rounded-xl border border-amber-500/45 bg-[#0c0907]/92 shadow-[0_12px_30px_rgba(0,0,0,0.75)] backdrop-blur-sm">
+              <button
+                type="button"
+                onClick={() => setLedExpanded((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-2 border-b border-amber-500/20 bg-black/45 px-3 py-1.5 text-left transition hover:bg-black/65"
+                aria-expanded={ledExpanded}
+                aria-label="Thu gọn hoặc mở bảng LED lượt tham quan"
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse" />
+                  <span className="truncate font-tabular text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-300">
+                    Bảng LED Tham Quan
+                  </span>
+                </span>
+                {ledExpanded ? (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0 text-amber-300/80" />
+                ) : (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-amber-300/80" />
+                )}
+              </button>
+
+              {ledExpanded ? (
+                <div className="p-2.5 space-y-2">
+                  <div className="flex items-center justify-between rounded-lg border border-amber-500/25 bg-[#16100b] px-2.5 py-1.5">
+                    <span className="text-[10px] font-medium text-stone-300">
+                      Tổng lượt vào
+                    </span>
+                    <span className="font-tabular text-base font-bold tracking-wider text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.45)]">
+                      {(visitOverview?.totalVisits ?? 0).toLocaleString('vi-VN')}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <div className="rounded-lg border border-stone-800 bg-black/55 px-2 py-1.5">
+                      <p className="truncate text-[9px] text-stone-400">Phòng Tranh</p>
+                      <p className="font-tabular text-xs font-bold text-amber-200">
+                        {(visitOverview?.paintingsVisits ?? 0).toLocaleString('vi-VN')}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-stone-800 bg-black/55 px-2 py-1.5">
+                      <p className="truncate text-[9px] text-stone-400">Phòng Thiết bị</p>
+                      <p className="font-tabular text-xs font-bold text-amber-200">
+                        {(visitOverview?.exhibitsVisits ?? 0).toLocaleString('vi-VN')}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-stone-800 bg-black/55 px-2 py-1.5">
+                      <p className="truncate text-[9px] text-stone-400">Phòng Ảnh</p>
+                      <p className="font-tabular text-xs font-bold text-amber-200">
+                        {(visitOverview?.guestbookVisits ?? 0).toLocaleString('vi-VN')}
+                      </p>
+                    </div>
+                    <div className="rounded-lg border border-stone-800 bg-black/55 px-2 py-1.5">
+                      <p className="truncate text-[9px] text-stone-400">Xem 3D 360°</p>
+                      <p className="font-tabular text-xs font-bold text-emerald-300">
+                        {(visitOverview?.viewer360Opens ?? 0).toLocaleString('vi-VN')}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between px-3 py-1.5">
+                  <span className="text-[10px] text-stone-400">Tổng lượt</span>
+                  <span className="font-tabular text-xs font-bold text-amber-300">
+                    {(visitOverview?.totalVisits ?? 0).toLocaleString('vi-VN')}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
       {room === 'lobby' &&
         !lobbyGuideOpen &&

@@ -54,6 +54,7 @@ import {
   deleteExhibitDoc,
   deleteGuestbookEntry,
   getVietnamDateKey,
+  resetAllVisitStats,
   saveExhibit,
   saveMuseumSettings,
   seedDefaultCollectionToCloud,
@@ -159,6 +160,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [backendAvailable, setBackendAvailable] = useState<boolean>(true);
   const [requiresClaim, setRequiresClaim] = useState(false);
   const [usingEnvPasscode, setUsingEnvPasscode] = useState(false);
+  const [usingEnvMaintenancePasscode, setUsingEnvMaintenancePasscode] = useState(false);
+  const [hasCustomMaintenancePasscode, setHasCustomMaintenancePasscode] = useState(false);
   const [passcodeInput, setPasscodeInput] = useState('');
   const [confirmPasscodeInput, setConfirmPasscodeInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -194,11 +197,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   // Change password state
   const [currentPwd, setCurrentPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
+  const [newMaintPwd, setNewMaintPwd] = useState('');
+  const [confirmMaintPwd, setConfirmMaintPwd] = useState('');
+  const [savingMaintPwd, setSavingMaintPwd] = useState(false);
 
   // Visitor analytics state
   const [visitOverview, setVisitOverview] = useState<MuseumVisitStats | null>(null);
   const [dailyVisitStats, setDailyVisitStats] = useState<MuseumVisitStats[]>([]);
   const [statsError, setStatsError] = useState<string | null>(null);
+  const [resettingStats, setResettingStats] = useState(false);
 
   // Confirmation modal state
   const [confirmState, setConfirmState] = useState<{
@@ -206,6 +213,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     title: string;
     message: string;
     danger: boolean;
+    confirmLabel?: string;
     onConfirm: () => Promise<void>;
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
@@ -225,6 +233,8 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         setBackendAvailable(true);
         setRequiresClaim(Boolean(data.requiresClaim));
         setUsingEnvPasscode(Boolean(data.usingEnvPasscode));
+        setUsingEnvMaintenancePasscode(Boolean(data.usingEnvMaintenancePasscode));
+        setHasCustomMaintenancePasscode(Boolean(data.hasCustomMaintenancePasscode));
         if (!data.authenticated && adminToken) {
           setAdminToken(null);
         }
@@ -908,6 +918,88 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
+  const handleChangeMaintenancePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminToken) return;
+    const trimmed = newMaintPwd.trim();
+    const confirmed = confirmMaintPwd.trim();
+    if (trimmed.length < 6 || trimmed.length > 128) {
+      setStatusMessage({
+        type: 'err',
+        text: 'Mật khẩu bảo trì mới phải có từ 6 đến 128 ký tự.',
+      });
+      return;
+    }
+    if (trimmed !== confirmed) {
+      setStatusMessage({
+        type: 'err',
+        text: 'Mật khẩu bảo trì xác nhận không khớp.',
+      });
+      return;
+    }
+    setSavingMaintPwd(true);
+    setStatusMessage(null);
+    try {
+      const res = await fetch('/api/admin/change-maintenance-password', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ newPasscode: trimmed }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setStatusMessage({
+          type: 'err',
+          text: data.error || 'Đổi mật khẩu bảo trì thất bại.',
+        });
+        return;
+      }
+      setNewMaintPwd('');
+      setConfirmMaintPwd('');
+      setHasCustomMaintenancePasscode(true);
+      setStatusMessage({
+        type: 'ok',
+        text: 'Đã cập nhật mật khẩu bảo trì trang thành công!',
+      });
+    } catch {
+      setStatusMessage({ type: 'err', text: 'Lỗi kết nối máy chủ.' });
+    } finally {
+      setSavingMaintPwd(false);
+    }
+  };
+
+  const handleRequestResetVisitStats = () => {
+    if (!firebaseUser) {
+      setStatusMessage({
+        type: 'err',
+        text: 'Vui lòng đăng nhập tài khoản Google chủ sở hữu để reset lượt tham quan.',
+      });
+      return;
+    }
+    setConfirmState({
+      open: true,
+      title: 'Reset toàn bộ số lượng tham quan?',
+      message:
+        'Toàn bộ bộ đếm trên Bảng LED Đại sảnh (Tổng lượt vào, Phòng Tranh, Phòng Thiết bị, Phòng Ảnh, Xem 3D 360°) và thống kê từng ngày sẽ được đưa về 0. Bạn có chắc muốn tiếp tục?',
+      danger: true,
+      confirmLabel: 'Xác nhận reset',
+      onConfirm: async () => {
+        setResettingStats(true);
+        try {
+          await resetAllVisitStats();
+          setStatusMessage({
+            type: 'ok',
+            text: 'Đã reset toàn bộ số lượng tham quan trên Đại sảnh & Quản trị về 0.',
+          });
+        } finally {
+          setResettingStats(false);
+        }
+      },
+    });
+  };
+
   const handleExecuteConfirm = async () => {
     if (!confirmState) return;
     setConfirmBusy(true);
@@ -1376,6 +1468,42 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           Lưu nội dung thông báo
                         </button>
                       </div>
+                    )}
+
+                    {backendAvailable && !usingEnvMaintenancePasscode && (
+                      <form
+                        onSubmit={handleChangeMaintenancePassword}
+                        className="flex flex-wrap items-center gap-2 border-t border-stone-800/80 pt-3"
+                      >
+                        <span className="text-[11px] font-medium text-amber-200 whitespace-nowrap">
+                          Đổi mật khẩu bảo trì:
+                        </span>
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          value={newMaintPwd}
+                          onChange={(e) => setNewMaintPwd(e.target.value)}
+                          placeholder="Mật khẩu mới (≥ 6 ký tự)"
+                          className="min-w-[170px] flex-1 rounded-lg border border-stone-700 bg-black/50 px-3 py-1.5 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          value={confirmMaintPwd}
+                          onChange={(e) => setConfirmMaintPwd(e.target.value)}
+                          placeholder="Nhập lại mật khẩu bảo trì"
+                          className="min-w-[170px] flex-1 rounded-lg border border-stone-700 bg-black/50 px-3 py-1.5 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                        <button
+                          type="submit"
+                          disabled={savingMaintPwd}
+                          className="rounded-lg border border-amber-500/45 bg-amber-950/60 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-amber-900/70 disabled:opacity-60 whitespace-nowrap"
+                        >
+                          {savingMaintPwd ? 'Đang lưu...' : 'Lưu mật khẩu bảo trì'}
+                        </button>
+                      </form>
                     )}
                   </div>
 
@@ -4511,6 +4639,67 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </div>
                       </button>
                     </div>
+
+                    <div className="border-t border-stone-800 pt-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                          <h5 className="text-sm font-semibold text-amber-100">
+                            Đổi mật khẩu bảo trì trang
+                          </h5>
+                          <p className="text-xs text-stone-400">
+                            Mật khẩu dùng để khách mời / Ban quản lý mở khóa trang web khi đang bật chế độ Bảo trì.
+                          </p>
+                        </div>
+                        {hasCustomMaintenancePasscode && !usingEnvMaintenancePasscode && (
+                          <span className="rounded-full border border-emerald-500/35 bg-emerald-950/50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
+                            Đã dùng mật khẩu tùy chỉnh
+                          </span>
+                        )}
+                      </div>
+
+                      {!backendAvailable ? (
+                        <p className="text-xs text-stone-400">
+                          Đổi mật khẩu bảo trì qua giao diện cần máy chủ ứng dụng đang hoạt động (hoặc cấu hình biến{' '}
+                          <code className="text-amber-300">MAINTENANCE_PASSCODE</code>).
+                        </p>
+                      ) : usingEnvMaintenancePasscode ? (
+                        <p className="text-xs text-stone-400">
+                          Mật khẩu bảo trì đang được khóa theo biến môi trường{' '}
+                          <code className="text-amber-300">MAINTENANCE_PASSCODE</code>. Hãy cập nhật trong phần Settings → Secrets nếu cần đổi.
+                        </p>
+                      ) : (
+                        <form
+                          onSubmit={handleChangeMaintenancePassword}
+                          className="grid grid-cols-1 gap-3 sm:grid-cols-3"
+                        >
+                          <input
+                            type="password"
+                            required
+                            minLength={6}
+                            value={newMaintPwd}
+                            onChange={(e) => setNewMaintPwd(e.target.value)}
+                            placeholder="Mật khẩu bảo trì mới (≥ 6 ký tự)"
+                            className="w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                          />
+                          <input
+                            type="password"
+                            required
+                            minLength={6}
+                            value={confirmMaintPwd}
+                            onChange={(e) => setConfirmMaintPwd(e.target.value)}
+                            placeholder="Nhập lại mật khẩu bảo trì mới"
+                            className="w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
+                          />
+                          <button
+                            type="submit"
+                            disabled={savingMaintPwd}
+                            className="museum-gold-sheen rounded-lg px-4 py-2 text-xs font-semibold text-stone-950 disabled:opacity-60"
+                          >
+                            {savingMaintPwd ? 'Đang cập nhật...' : 'Lưu mật khẩu bảo trì'}
+                          </button>
+                        </form>
+                      )}
+                    </div>
                   </div>
                 </div>
               )}
@@ -4540,9 +4729,20 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           Thống kê lượt truy cập bảo tàng
                         </h3>
                         <p className="text-xs text-stone-400">
-                          Số liệu lưu trữ trực tiếp trên Firebase Firestore cho toàn bộ khách vào đường dẫn web (không phân biệt thiết bị).
+                          Số liệu lưu trữ trực tiếp trên Firebase Firestore cho toàn bộ khách vào đường dẫn web (hiển thị đồng bộ với Bảng LED tại Đại sảnh).
                         </p>
                       </div>
+                      {firebaseUser && (
+                        <button
+                          type="button"
+                          disabled={resettingStats}
+                          onClick={handleRequestResetVisitStats}
+                          className="flex items-center gap-1.5 rounded-lg border border-red-500/45 bg-red-950/50 px-3.5 py-2 text-xs font-semibold text-red-200 transition hover:bg-red-900/60 disabled:opacity-60 whitespace-nowrap"
+                        >
+                          <RefreshCw className={`h-3.5 w-3.5 ${resettingStats ? 'animate-spin' : ''}`} />
+                          <span>Reset số lượng tham quan</span>
+                        </button>
+                      )}
                     </div>
 
                     {!firebaseUser ? (
@@ -4568,7 +4768,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </div>
                     ) : (
                       <>
-                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                        <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
                           <div className="rounded-xl border border-amber-500/30 bg-[#1a1613] p-4">
                             <p className="text-[11px] uppercase tracking-wider text-stone-400">
                               Tổng lượt truy cập web
@@ -4599,6 +4799,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             </p>
                             <p className="font-tabular mt-1.5 text-3xl font-bold text-stone-100">
                               {(visitOverview?.exhibitsVisits ?? 0).toLocaleString('vi-VN')}
+                            </p>
+                          </div>
+                          <div className="rounded-xl border border-stone-800 bg-[#1a1613] p-4">
+                            <p className="text-[11px] uppercase tracking-wider text-stone-400">
+                              Vào Phòng Ảnh
+                            </p>
+                            <p className="font-tabular mt-1.5 text-3xl font-bold text-stone-100">
+                              {(visitOverview?.guestbookVisits ?? 0).toLocaleString('vi-VN')}
                             </p>
                           </div>
                           <div className="rounded-xl border border-stone-800 bg-[#1a1613] p-4">
@@ -4634,6 +4842,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                     <th className="px-4 py-3 text-right">Truy cập web</th>
                                     <th className="px-4 py-3 text-right">Phòng Tranh</th>
                                     <th className="px-4 py-3 text-right">Phòng Thiết bị</th>
+                                    <th className="px-4 py-3 text-right">Phòng Ảnh</th>
                                     <th className="px-4 py-3 text-right">Xem 3D 360°</th>
                                     <th className="hidden sm:table-cell px-5 py-3 w-40">Mức độ</th>
                                   </tr>
@@ -4657,6 +4866,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                         </td>
                                         <td className="px-4 py-3 text-right font-tabular text-stone-300">
                                           {day.exhibitsVisits.toLocaleString('vi-VN')}
+                                        </td>
+                                        <td className="px-4 py-3 text-right font-tabular text-stone-300">
+                                          {(day.guestbookVisits ?? 0).toLocaleString('vi-VN')}
                                         </td>
                                         <td className="px-4 py-3 text-right font-tabular text-amber-200">
                                           {day.viewer360Opens.toLocaleString('vi-VN')}
@@ -4693,7 +4905,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         message={confirmState?.message || ''}
         danger={confirmState?.danger}
         busy={confirmBusy}
-        confirmLabel="Xác nhận xóa"
+        confirmLabel={confirmState?.confirmLabel || 'Xác nhận xóa'}
         onConfirm={handleExecuteConfirm}
         onCancel={() => setConfirmState(null)}
       />

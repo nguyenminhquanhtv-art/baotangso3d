@@ -155,6 +155,7 @@ export interface MuseumVisitStats {
   lobbyVisits: number;
   paintingsVisits: number;
   exhibitsVisits: number;
+  guestbookVisits?: number;
   viewer360Opens: number;
 }
 
