@@ -12,9 +12,14 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Frame,
+  HelpCircle,
   Images,
   MessageSquareHeart,
+  Move,
   RotateCw,
+  Tv,
+  Volume2,
   X,
   ZoomIn,
 } from 'lucide-react';
@@ -1370,6 +1375,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   const [focusedLobbyPaintingIdx, setFocusedLobbyPaintingIdx] = useState<number | null>(null);
   const [photoBoothOpen, setPhotoBoothOpen] = useState(false);
   const [guestbookListOpen, setGuestbookListOpen] = useState(false);
+  const [lobbyGuideOpen, setLobbyGuideOpen] = useState(false);
   const [lobbyBackdropUrl, setLobbyBackdropUrl] = useState<string>(persistedLobbyBackdropUrl);
   const [webglLost, setWebglLost] = useState(false);
   const [tvNotice, setTvNotice] = useState<string | null>(null);
@@ -1445,6 +1451,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     setFocusedLobbyPaintingIdx(null);
     setPhotoBoothOpen(false);
     setGuestbookListOpen(false);
+    setLobbyGuideOpen(false);
     setTvNotice(null);
   }, [room]);
 
@@ -6626,7 +6633,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     <div className="relative h-full w-full overflow-hidden bg-[#1b140f]">
       <div ref={containerRef} className="h-full w-full" />
 
-      {hoveredTarget && activePaintingModal === null && !photoBoothOpen && !guestbookListOpen && (
+      {hoveredTarget &&
+        activePaintingModal === null &&
+        !photoBoothOpen &&
+        !guestbookListOpen &&
+        !lobbyGuideOpen && (
         <div
           className="pointer-events-none fixed z-20 hidden sm:block max-w-xs -translate-x-1/2 -translate-y-full rounded-lg border border-amber-500/40 bg-[#14100d]/95 px-3.5 py-2 text-center shadow-2xl"
           style={{
@@ -7119,6 +7130,186 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               {settings.footerText}
             </p>
           )}
+        </div>
+      )}
+
+      {room === 'lobby' &&
+        !lobbyGuideOpen &&
+        activePaintingModal === null &&
+        !photoBoothOpen &&
+        !guestbookListOpen && (
+          <button
+            type="button"
+            onClick={() => setLobbyGuideOpen(true)}
+            aria-label="Mở hướng dẫn tham quan bảo tàng"
+            className="fixed right-3 top-[68px] z-20 flex items-center gap-1.5 rounded-xl border border-amber-500/45 bg-[#16110d]/90 px-3 py-2 text-xs font-semibold text-amber-100 shadow-2xl backdrop-blur-sm transition hover:border-amber-400 hover:bg-[#231a13] sm:right-5 sm:top-[76px]"
+          >
+            <HelpCircle className="h-4 w-4 text-amber-300" />
+            <span>Hướng dẫn</span>
+          </button>
+        )}
+
+      {room === 'lobby' && lobbyGuideOpen && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-black/75 p-3 sm:p-5"
+          onClick={() => setLobbyGuideOpen(false)}
+        >
+          <div
+            className="relative flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-amber-500/40 bg-[#17120e] shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">
+              <div>
+                <p className="font-tabular text-[11px] uppercase tracking-widest text-amber-400">
+                  Bảo tàng Số HTV · Trợ giúp nhanh
+                </p>
+                <h3 className="font-editorial mt-0.5 text-xl font-semibold text-amber-100 sm:text-2xl">
+                  Hướng Dẫn Tham Quan Bảo Tàng
+                </h3>
+                <p className="mt-0.5 text-xs text-stone-400">
+                  Thao tác đơn giản để khám phá không gian 3D hoặc bấm nút bên dưới để vào thẳng từng khu vực.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLobbyGuideOpen(false)}
+                aria-label="Đóng hướng dẫn"
+                className="shrink-0 rounded-full border border-stone-700 bg-stone-900 p-2 text-stone-200 hover:bg-stone-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 overflow-y-auto p-4 sm:grid-cols-2 sm:p-5">
+              <div className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-black/35 p-3.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-500/35 bg-amber-950/50 text-amber-300">
+                  <Move className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-xs font-semibold text-amber-100">Xoay &amp; Phóng to sảnh 3D</h4>
+                  <p className="mt-1 text-[11px] leading-relaxed text-stone-300">
+                    Kéo chuột hoặc vuốt màn hình để xoay 360°; cuộn chuột hoặc chụm 2 ngón để phóng to, thu nhỏ.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-black/35 p-3.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-500/35 bg-amber-950/50 text-amber-300">
+                  <Tv className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-xs font-semibold text-amber-100">Xem Tivi Đại sảnh 16:9</h4>
+                  <p className="mt-1 text-[11px] leading-relaxed text-stone-300">
+                    Bấm thẳng vào màn hình Tivi bên phải sảnh để bật, dừng hoặc xem lại video tư liệu HTV.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLobbyGuideOpen(false);
+                      corridorControlRef.current?.toggleLobbyTv();
+                    }}
+                    className="mt-2 inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-900/50"
+                  >
+                    <span>Bật / Tạm dừng Tivi</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-black/35 p-3.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-500/35 bg-amber-950/50 text-amber-300">
+                  <Frame className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-xs font-semibold text-amber-100">Xem Tranh &amp; Hiện vật</h4>
+                  <p className="mt-1 text-[11px] leading-relaxed text-stone-300">
+                    Bấm vào tranh trên tường để đi lại gần xem rõ; bấm vào hiện vật trong lồng kính để xoay 3D.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-black/35 p-3.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-500/35 bg-amber-950/50 text-amber-300">
+                  <Images className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-xs font-semibold text-amber-100">{settings.leftHallTitle}</h4>
+                  <p className="mt-1 text-[11px] leading-relaxed text-stone-300">
+                    Bấm vào vòm cửa bên trái sảnh để dạo bước xem bộ sưu tập tranh &amp; tư liệu lịch sử.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLobbyGuideOpen(false);
+                      corridorControlRef.current?.triggerDoor('paintings');
+                    }}
+                    className="mt-2 inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-900/50"
+                  >
+                    <span>Vào phòng tranh</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-black/35 p-3.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-500/35 bg-amber-950/50 text-amber-300">
+                  <RotateCw className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-xs font-semibold text-amber-100">{settings.rightHallTitle}</h4>
+                  <p className="mt-1 text-[11px] leading-relaxed text-stone-300">
+                    Vào vòm cửa bên phải, bấm vào từng khung hiện vật để mở thiết bị 3D xoay 360° chi tiết.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLobbyGuideOpen(false);
+                      corridorControlRef.current?.triggerDoor('exhibits');
+                    }}
+                    className="mt-2 inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-900/50"
+                  >
+                    <span>Vào xem thiết bị</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex items-start gap-3 rounded-xl border border-amber-500/20 bg-black/35 p-3.5">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-amber-500/35 bg-amber-950/50 text-amber-300">
+                  <Camera className="h-4 w-4" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-xs font-semibold text-amber-100">
+                    {(settings.guestbookHallTitle || '').trim() || 'Phòng ảnh khách tham quan'}
+                  </h4>
+                  <p className="mt-1 text-[11px] leading-relaxed text-stone-300">
+                    Bấm bảng mời trước cửa để tự chụp ảnh ghép nền Đại sảnh 3D và treo lời nhắn lên tường.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLobbyGuideOpen(false);
+                      corridorControlRef.current?.triggerDoor('guestbook');
+                    }}
+                    className="mt-2 inline-flex items-center gap-1 rounded-md border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 text-[11px] font-medium text-amber-200 hover:bg-amber-900/50"
+                  >
+                    <span>Vào chụp ảnh lưu niệm</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-800 bg-black/30 px-5 py-3.5">
+              <div className="flex items-center gap-2 text-[11px] text-stone-400">
+                <Volume2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                <span>Nhạc nền tự phát khi vào các phòng bên trong · Bấm nút loa góc trên để bật/tắt.</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLobbyGuideOpen(false)}
+                className="museum-gold-sheen ml-auto rounded-lg px-4 py-2 text-xs font-semibold text-stone-950"
+              >
+                Đã hiểu · Tham quan ngay
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
