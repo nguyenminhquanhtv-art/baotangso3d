@@ -349,6 +349,21 @@ export function extractDriveFileId(input: string): string | null {
   return match ? match[1] : null;
 }
 
+function normalizeMediaProxyBase(raw: string): string {
+  const trimmed = raw.trim().replace(/\/+$/, '');
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  return `https://${trimmed}`;
+}
+
+const DRIVE_MEDIA_PROXY_BASE = normalizeMediaProxyBase(
+  String(import.meta.env.VITE_DRIVE_MEDIA_BASE || '')
+);
+
+function buildDriveMediaProxyUrl(pathAndQuery: string): string {
+  return DRIVE_MEDIA_PROXY_BASE ? `${DRIVE_MEDIA_PROXY_BASE}${pathAndQuery}` : pathAndQuery;
+}
+
 export function resolveDriveMediaUrl(
   rawUrl: string,
   kind: 'glb' | 'image' | 'audio' | 'video' = 'image'
@@ -356,7 +371,7 @@ export function resolveDriveMediaUrl(
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
   if (trimmed.startsWith('/api/drive-media/')) {
-    return trimmed;
+    return buildDriveMediaProxyUrl(trimmed);
   }
   const isDriveRef =
     trimmed.includes('drive.google.com') ||
@@ -367,7 +382,7 @@ export function resolveDriveMediaUrl(
   if (isDriveRef) {
     const fileId = extractDriveFileId(trimmed);
     if (fileId) {
-      return `/api/drive-media/${encodeURIComponent(fileId)}?kind=${kind}`;
+      return buildDriveMediaProxyUrl(`/api/drive-media/${encodeURIComponent(fileId)}?kind=${kind}`);
     }
   }
   return trimmed;
