@@ -87,6 +87,8 @@ export interface MuseumSettings {
   lightingWarmth: LightingWarmth;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
+  maintenancePasscodeSalt?: string;
+  maintenancePasscodeHash?: string;
   driveFolderId: string;
   customFieldDefs: CustomFieldDef[];
   defaultPaintings: GalleryPainting[];

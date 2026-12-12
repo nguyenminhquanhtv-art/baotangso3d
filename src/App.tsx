@@ -21,6 +21,7 @@ import {
   subscribePublicExhibits,
   subscribePublicVisitOverview,
 } from './lib/museumStore';
+import { verifyPbkdf2Passcode } from './lib/passcodeCrypto';
 import {
   MuseumExhibit,
   MuseumSettings,
@@ -260,6 +261,22 @@ function MuseumApp() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ passcode: trimmed }),
       });
+      if (res.status === 404 || res.status >= 500) {
+        if (settings.maintenancePasscodeSalt && settings.maintenancePasscodeHash) {
+          const ok = await verifyPbkdf2Passcode(
+            trimmed,
+            settings.maintenancePasscodeSalt,
+            settings.maintenancePasscodeHash
+          );
+          if (ok) {
+            setMaintenanceToken('cloud-verified');
+            setMaintenancePasscodeInput('');
+            return;
+          }
+          setMaintenanceAuthError('Mật khẩu bảo trì không chính xác.');
+          return;
+        }
+      }
       const data = (await res.json()) as { ok?: boolean; token?: string; error?: string };
       if (!res.ok || !data.token) {
         setMaintenanceAuthError(data.error || 'Mật khẩu bảo trì không chính xác.');
@@ -268,7 +285,21 @@ function MuseumApp() {
       setMaintenanceToken(data.token);
       setMaintenancePasscodeInput('');
     } catch {
-      setMaintenanceAuthError('Không thể kết nối máy chủ xác thực bảo trì.');
+      if (settings.maintenancePasscodeSalt && settings.maintenancePasscodeHash) {
+        const ok = await verifyPbkdf2Passcode(
+          trimmed,
+          settings.maintenancePasscodeSalt,
+          settings.maintenancePasscodeHash
+        );
+        if (ok) {
+          setMaintenanceToken('cloud-verified');
+          setMaintenancePasscodeInput('');
+          return;
+        }
+        setMaintenanceAuthError('Mật khẩu bảo trì không chính xác.');
+      } else {
+        setMaintenanceAuthError('Không thể kết nối máy chủ xác thực bảo trì.');
+      }
     } finally {
       setMaintenanceAuthBusy(false);
     }

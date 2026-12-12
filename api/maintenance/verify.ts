@@ -9,13 +9,46 @@ const MAINTENANCE_CREDENTIAL = {
 const EPHEMERAL_SECRET = process.env.SESSION_SECRET || crypto.randomBytes(32).toString('hex');
 const attemptsByIp = new Map<string, { count: number; resetAt: number }>();
 
-function verifyMaintenancePasscode(input: string): boolean {
+const FIREBASE_PROJECT_ID = 'gen-lang-client-0390842798';
+const FIRESTORE_DATABASE_ID = 'ai-studio-0e6eb50a-ae0e-4921-b751-6519ffede478';
+
+async function fetchFirestoreMaintenanceCredential(): Promise<{ salt: string; hash: string } | null> {
+  try {
+    const url = `https://firestore.googleapis.com/v1/projects/${FIREBASE_PROJECT_ID}/databases/${FIRESTORE_DATABASE_ID}/documents/settings/museum`;
+    const resp = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!resp.ok) return null;
+    const doc = (await resp.json()) as {
+      fields?: {
+        maintenancePasscodeSalt?: { stringValue?: string };
+        maintenancePasscodeHash?: { stringValue?: string };
+      };
+    };
+    const salt = String(doc.fields?.maintenancePasscodeSalt?.stringValue || '').trim().toLowerCase();
+    const hash = String(doc.fields?.maintenancePasscodeHash?.stringValue || '').trim().toLowerCase();
+    if (/^[0-9a-f]{32}$/.test(salt) && /^[0-9a-f]{64}$/.test(hash)) {
+      return { salt, hash };
+    }
+  } catch {
+    // Fall back cleanly to default/env credential if Firestore REST lookup is unavailable
+  }
+  return null;
+}
+
+async function verifyMaintenancePasscode(input: string): Promise<boolean> {
   const envPass = (process.env.MAINTENANCE_PASSCODE || '').trim();
   if (envPass.length > 0) {
     const a = Buffer.from(input);
     const b = Buffer.from(envPass);
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   }
+
+  const cloudCred = await fetchFirestoreMaintenanceCredential();
+  if (cloudCred) {
+    const derived = crypto.pbkdf2Sync(input, cloudCred.salt, 100000, 32, 'sha256');
+    const expected = Buffer.from(cloudCred.hash, 'hex');
+    return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+  }
+
   const derived = crypto.scryptSync(input, MAINTENANCE_CREDENTIAL.salt, 64);
   const expected = Buffer.from(MAINTENANCE_CREDENTIAL.hash, 'hex');
   return derived.length === expected.length && crypto.timingSafeEqual(derived, expected);

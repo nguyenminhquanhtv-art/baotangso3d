@@ -192,6 +192,12 @@ export function subscribeMuseumSettings(
             DEFAULT_MUSEUM_SETTINGS.maintenanceMessage ||
               'Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì'
           ),
+          maintenancePasscodeSalt: /^[0-9a-f]{32}$/i.test(String(raw.maintenancePasscodeSalt || ''))
+            ? String(raw.maintenancePasscodeSalt).toLowerCase()
+            : '',
+          maintenancePasscodeHash: /^[0-9a-f]{64}$/i.test(String(raw.maintenancePasscodeHash || ''))
+            ? String(raw.maintenancePasscodeHash).toLowerCase()
+            : '',
           driveFolderId: sanitizeString(raw.driveFolderId, 128, ''),
           customFieldDefs: Array.isArray(raw.customFieldDefs)
             ? raw.customFieldDefs.slice(0, 15)
@@ -420,6 +426,12 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       DEFAULT_MUSEUM_SETTINGS.maintenanceMessage ||
         'Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì'
     ),
+    ...(settings.maintenancePasscodeSalt && /^[0-9a-f]{32}$/i.test(settings.maintenancePasscodeSalt)
+      ? { maintenancePasscodeSalt: settings.maintenancePasscodeSalt.toLowerCase() }
+      : {}),
+    ...(settings.maintenancePasscodeHash && /^[0-9a-f]{64}$/i.test(settings.maintenancePasscodeHash)
+      ? { maintenancePasscodeHash: settings.maintenancePasscodeHash.toLowerCase() }
+      : {}),
     driveFolderId: sanitizeString(settings.driveFolderId.trim(), 128, ''),
     customFieldDefs: settings.customFieldDefs.slice(0, 15).map((f) => {
       const fs = sanitizeFontSize(f.fontSize);

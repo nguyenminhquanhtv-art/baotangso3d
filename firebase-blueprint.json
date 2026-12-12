@@ -53,6 +53,8 @@
         },
         "maintenanceMode": { "type": "boolean" },
         "maintenanceMessage": { "type": "string", "maxLength": 300 },
+        "maintenancePasscodeSalt": { "type": "string", "pattern": "^[0-9a-f]{32}$", "maxLength": 32 },
+        "maintenancePasscodeHash": { "type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64 },
         "driveFolderId": { "type": "string", "maxLength": 128 },
         "customFieldDefs": { "type": "array" },
         "defaultPaintings": { "type": "array" },

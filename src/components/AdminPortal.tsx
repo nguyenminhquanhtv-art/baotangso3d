@@ -60,6 +60,7 @@ import {
   seedDefaultCollectionToCloud,
   subscribeVisitStats,
 } from '../lib/museumStore';
+import { hashPasscodePbkdf2 } from '../lib/passcodeCrypto';
 import {
   CustomFieldDef,
   DriveAssetFile,
@@ -920,7 +921,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const handleChangeMaintenancePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!adminToken) return;
+    if (!firebaseUser && !(backendAvailable && adminToken)) {
+      setStatusMessage({
+        type: 'err',
+        text: 'Vui lòng đăng nhập tài khoản Google chủ sở hữu để đổi mật khẩu bảo trì.',
+      });
+      return;
+    }
     const trimmed = newMaintPwd.trim();
     const confirmed = confirmMaintPwd.trim();
     if (trimmed.length < 6 || trimmed.length > 128) {
@@ -940,22 +947,36 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     setSavingMaintPwd(true);
     setStatusMessage(null);
     try {
-      const res = await fetch('/api/admin/change-maintenance-password', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({ newPasscode: trimmed }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        setStatusMessage({
-          type: 'err',
-          text: data.error || 'Đổi mật khẩu bảo trì thất bại.',
-        });
-        return;
+      if (firebaseUser) {
+        const { salt, hash } = await hashPasscodePbkdf2(trimmed);
+        const nextSettings: MuseumSettings = {
+          ...draftSettings,
+          maintenancePasscodeSalt: salt,
+          maintenancePasscodeHash: hash,
+        };
+        await saveMuseumSettings(nextSettings, firebaseUser.uid);
+        setDraftSettings(nextSettings);
       }
+
+      if (backendAvailable && adminToken) {
+        const res = await fetch('/api/admin/change-maintenance-password', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${adminToken}`,
+          },
+          body: JSON.stringify({ newPasscode: trimmed }),
+        });
+        if (!res.ok && !firebaseUser) {
+          const data = await res.json().catch(() => ({}));
+          setStatusMessage({
+            type: 'err',
+            text: data.error || 'Đổi mật khẩu bảo trì thất bại.',
+          });
+          return;
+        }
+      }
+
       setNewMaintPwd('');
       setConfirmMaintPwd('');
       setHasCustomMaintenancePasscode(true);
@@ -963,8 +984,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         type: 'ok',
         text: 'Đã cập nhật mật khẩu bảo trì trang thành công!',
       });
-    } catch {
-      setStatusMessage({ type: 'err', text: 'Lỗi kết nối máy chủ.' });
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Không thể lưu mật khẩu bảo trì.',
+      });
     } finally {
       setSavingMaintPwd(false);
     }
@@ -4771,23 +4795,33 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             Mật khẩu dùng để khách mời / Ban quản lý mở khóa trang web khi đang bật chế độ Bảo trì.
                           </p>
                         </div>
-                        {hasCustomMaintenancePasscode && !usingEnvMaintenancePasscode && (
-                          <span className="rounded-full border border-emerald-500/35 bg-emerald-950/50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
-                            Đã dùng mật khẩu tùy chỉnh
-                          </span>
-                        )}
+                        {(hasCustomMaintenancePasscode ||
+                          Boolean(settings.maintenancePasscodeHash && settings.maintenancePasscodeSalt)) &&
+                          !usingEnvMaintenancePasscode && (
+                            <span className="rounded-full border border-emerald-500/35 bg-emerald-950/50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
+                              Đã dùng mật khẩu tùy chỉnh
+                            </span>
+                          )}
                       </div>
 
-                      {!backendAvailable ? (
-                        <p className="text-xs text-stone-400">
-                          Đổi mật khẩu bảo trì qua giao diện cần máy chủ ứng dụng đang hoạt động (hoặc cấu hình biến{' '}
-                          <code className="text-amber-300">MAINTENANCE_PASSCODE</code>).
-                        </p>
-                      ) : usingEnvMaintenancePasscode ? (
+                      {usingEnvMaintenancePasscode ? (
                         <p className="text-xs text-stone-400">
                           Mật khẩu bảo trì đang được khóa theo biến môi trường{' '}
                           <code className="text-amber-300">MAINTENANCE_PASSCODE</code>. Hãy cập nhật trong phần Settings → Secrets nếu cần đổi.
                         </p>
+                      ) : !firebaseUser && !backendAvailable ? (
+                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-950/25 p-3">
+                          <p className="text-xs text-stone-300">
+                            Cần đăng nhập tài khoản Google chủ sở hữu để lưu mật khẩu bảo trì mới lên hệ thống.
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void handleGoogleConnect()}
+                            className="museum-gold-sheen rounded-lg px-3.5 py-2 text-xs font-semibold text-stone-950"
+                          >
+                            Đăng nhập Google chủ sở hữu
+                          </button>
+                        </div>
                       ) : (
                         <form
                           onSubmit={handleChangeMaintenancePassword}

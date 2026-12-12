@@ -1787,15 +1787,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         entry.light.color.setHex(entry.tintHex ?? palette.spotColor);
       }
       if (lobbyVitrineInnerPoint) {
-        lobbyVitrineInnerPoint.intensity = THREE.MathUtils.clamp(1.45 * spotScale, 1.05, 3.2);
+        lobbyVitrineInnerPoint.intensity = THREE.MathUtils.clamp(0.55 * spotScale, 0.35, 1.05);
         lobbyVitrineInnerPoint.color.setHex(palette.keyColor);
       }
       if (lobbyBeamShaderMat) {
         lobbyBeamShaderMat.uniforms.uColor.value.setHex(palette.spotColor);
         lobbyBeamShaderMat.uniforms.uOpacity.value = THREE.MathUtils.clamp(
-          0.09 + keyVal * 0.04,
-          0.05,
-          0.16
+          0.055 + keyVal * 0.025,
+          0.035,
+          0.095
         );
       }
       if (carpetBeamShaderMat) {
@@ -2522,7 +2522,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                       const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
                       for (const m of mats) {
                         if ('envMapIntensity' in m) {
-                          (m as THREE.MeshStandardMaterial).envMapIntensity = 0.92;
+                          (m as THREE.MeshStandardMaterial).envMapIntensity = 0.52;
                         }
                       }
                     }
@@ -3026,7 +3026,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           const fx = isLeftWall ? -(wingHalfW - 0.06) : wingHalfW - 0.06;
 
           const fGroup = new THREE.Group();
-          fGroup.position.set(fx, item.guestbookPlaque ? 3.24 : 2.85, fz);
+          fGroup.position.set(fx, item.guestbookPlaque ? 3.24 : 3.0, fz);
           fGroup.rotation.y = isLeftWall ? Math.PI / 2 : -Math.PI / 2;
 
           const halo = new THREE.Mesh(wingHaloGeo, warmGlowMat);
@@ -3085,7 +3085,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               })
             )
           );
-          plaqueMesh.position.set(0, item.guestbookPlaque ? -1.44 : -1.36, 0.055);
+          plaqueMesh.position.set(0, item.guestbookPlaque ? -1.44 : -1.29, 0.075);
           fGroup.add(plaqueMesh);
 
           wing.add(fGroup);
@@ -4251,6 +4251,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         )
       );
       lobbyPlaqueTex.anisotropy = maxAniso;
+      const lobbyPlaqueBacking = new THREE.Mesh(
+        registerDisposable(new THREE.BoxGeometry(2.34, 0.56, 0.032)),
+        goldMat
+      );
+      lobbyPlaqueBacking.position.set(0, 0.49, 1.076);
+      vitrineGroup.add(lobbyPlaqueBacking);
+
       const lobbyPlaquePlate = new THREE.Mesh(
         registerDisposable(new THREE.PlaneGeometry(2.25, 0.5)),
         registerDisposable(
@@ -4261,7 +4268,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           })
         )
       );
-      lobbyPlaquePlate.position.set(0, 0.49, 1.068);
+      lobbyPlaquePlate.position.set(0, 0.49, 1.094);
       vitrineGroup.add(lobbyPlaquePlate);
 
       // Large Rectangular Museum Glass Hood (6.30m x 1.92m x 1.82m)
@@ -4338,7 +4345,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         vitrineGroup.add(microLens);
       }
 
-      lobbyVitrineInnerPoint = new THREE.PointLight(0xffe9c4, 1.35, 6.8, 1.45);
+      lobbyVitrineInnerPoint = new THREE.PointLight(0xffe4b8, 0.55, 4.8, 1.75);
       lobbyVitrineInnerPoint.position.set(0, vTopY - 0.16, vitrineZ);
       scene.add(lobbyVitrineInnerPoint);
 
@@ -4470,6 +4477,19 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const riserBaseGeo = registerDisposable(new THREE.CylinderGeometry(0.62, 0.68, 0.06, 36));
       const riserGoldGeo = registerDisposable(new THREE.TorusGeometry(0.64, 0.018, 8, 36));
 
+      const vitrineGlowMat = registerDisposable(
+        new THREE.MeshBasicMaterial({
+          map: warmGlowTex,
+          transparent: true,
+          opacity: 0.14,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        })
+      );
+      const miniPlaqueFootGeo = registerDisposable(new THREE.BoxGeometry(0.58, 0.024, 0.14));
+      const miniPlaqueBackingGeo = registerDisposable(new THREE.BoxGeometry(0.98, 0.25, 0.028));
+      const miniPlaqueFaceGeo = registerDisposable(new THREE.PlaneGeometry(0.94, 0.22));
+
       vitrineSlotsToRender.forEach(({ sx, yaw, exhibit: slotExhibit }) => {
         const riser = new THREE.Mesh(riserBaseGeo, darkMarbleMat);
         riser.position.set(sx, 0.975, 0);
@@ -4483,8 +4503,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         vitrineGroup.add(riserTrim);
 
         const riserGlow = new THREE.Mesh(
-          registerDisposable(new THREE.PlaneGeometry(1.52, 1.52)),
-          warmGlowMat
+          registerDisposable(new THREE.PlaneGeometry(1.34, 1.34)),
+          vitrineGlowMat
         );
         riserGlow.rotation.x = -Math.PI / 2;
         riserGlow.position.set(sx, 1.007, 0);
@@ -4513,19 +4533,32 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           )
         );
         miniPlaqueTex.anisotropy = maxAniso;
+
+        const plaqueFoot = new THREE.Mesh(miniPlaqueFootGeo, goldMat);
+        plaqueFoot.position.set(sx, 0.96, 0.785);
+        vitrineGroup.add(plaqueFoot);
+
+        const plaqueStand = new THREE.Group();
+        plaqueStand.position.set(sx, 1.062, 0.785);
+        plaqueStand.rotation.x = -0.54;
+
+        const plaqueBacking = new THREE.Mesh(miniPlaqueBackingGeo, goldMat);
+        plaqueBacking.castShadow = !isSoftwareGl;
+        plaqueStand.add(plaqueBacking);
+
         const miniPlaque = new THREE.Mesh(
-          registerDisposable(new THREE.PlaneGeometry(0.94, 0.23)),
+          miniPlaqueFaceGeo,
           registerDisposable(
             new THREE.MeshStandardMaterial({
               map: miniPlaqueTex,
-              metalness: 0.65,
-              roughness: 0.25,
+              metalness: 0.58,
+              roughness: 0.28,
             })
           )
         );
-        miniPlaque.position.set(sx, 1.01, 0.68);
-        miniPlaque.rotation.x = -0.52;
-        vitrineGroup.add(miniPlaque);
+        miniPlaque.position.set(0, 0, 0.016);
+        plaqueStand.add(miniPlaque);
+        vitrineGroup.add(plaqueStand);
 
         const slotHitbox = new THREE.Mesh(
           registerDisposable(new THREE.BoxGeometry(1.82, 1.95, 1.65)),
@@ -4599,7 +4632,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         withBeam?: boolean;
         castShadow?: boolean;
       }) => {
-        const spot = new THREE.SpotLight(0xffe4ad, opts.weight, opts.distance, opts.angle, 0.76, 1.65);
+        const spot = new THREE.SpotLight(0xffe4ad, opts.weight, opts.distance, opts.angle, 0.86, 1.75);
         spot.position.copy(opts.from);
         spot.target.position.copy(opts.to);
         if (opts.castShadow && !isSoftwareGl) {
@@ -4668,7 +4701,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         addMuseumArtSpot({
           from: cam,
           to: new THREE.Vector3(sx, 1.58, vitrineZ),
-          weight: isCenterSpot ? 2.65 : 2.35,
+          weight: isCenterSpot ? 1.32 : 1.15,
           angle: isCenterSpot ? Math.PI / 8.5 : Math.PI / 13,
           distance: 15,
           withBeam: true,
@@ -5656,7 +5689,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         const isGuestbookPlaque = Boolean(opts.guestbookPlaque);
         const frameGroup = new THREE.Group();
-        frameGroup.position.set(wallX, isGuestbookPlaque ? 3.24 : 2.85, z);
+        frameGroup.position.set(wallX, isGuestbookPlaque ? 3.24 : 3.0, z);
         frameGroup.rotation.y = rotY;
 
         // Warm gallery light wash around the artwork on the wall
@@ -5741,6 +5774,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               )
         );
         plaqueTex.anisotropy = maxAniso;
+        if (!isGuestbookPlaque) {
+          const plaqueBezel = new THREE.Mesh(
+            registerDisposable(new THREE.BoxGeometry(1.58, 0.44, 0.026)),
+            goldMat
+          );
+          plaqueBezel.position.set(0, -1.29, 0.056);
+          frameGroup.add(plaqueBezel);
+        }
         const plaqueMesh = new THREE.Mesh(
           registerDisposable(
             new THREE.PlaneGeometry(isGuestbookPlaque ? 2.32 : 1.52, isGuestbookPlaque ? 0.6 : 0.38)
@@ -5753,7 +5794,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             })
           )
         );
-        plaqueMesh.position.set(0, isGuestbookPlaque ? -1.44 : -1.36, 0.055);
+        plaqueMesh.position.set(0, isGuestbookPlaque ? -1.44 : -1.29, isGuestbookPlaque ? 0.068 : 0.072);
         frameGroup.add(plaqueMesh);
 
         // Layer 1 clickable hitbox
@@ -5770,8 +5811,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         scene.add(frameGroup);
 
         const camX = isLeft ? wallX + 3.25 : wallX - 3.25;
-        const camPose = new THREE.Vector3(camX, isGuestbookPlaque ? 2.68 : 2.45, z);
-        const lookPose = new THREE.Vector3(wallX, isGuestbookPlaque ? 2.95 : 2.7, z);
+        const camPose = new THREE.Vector3(camX, isGuestbookPlaque ? 2.68 : 2.6, z);
+        const lookPose = new THREE.Vector3(wallX, isGuestbookPlaque ? 2.95 : 2.85, z);
         corridorItemPoses[opts.index] = { camPos: camPose, lookAt: lookPose };
 
         clickTargets.set(hitbox, {

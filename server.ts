@@ -504,7 +504,7 @@ async function startServer() {
     }
   );
 
-  app.post('/api/maintenance/verify', (req: Request, res: Response) => {
+  app.post('/api/maintenance/verify', async (req: Request, res: Response) => {
     const ip = req.ip || 'unknown';
     const now = Date.now();
     const record = maintenanceAttempts.get(ip);
@@ -526,10 +526,41 @@ async function startServer() {
       const b = Buffer.from(envMaint);
       valid = a.length === b.length && crypto.timingSafeEqual(a, b);
     } else {
-      valid = verifyPasscode(
-        passcode,
-        customMaintenanceCredential || DEFAULT_MAINTENANCE_CREDENTIAL
-      );
+      let checkedCloud = false;
+      try {
+        const fsResp = await fetch(
+          'https://firestore.googleapis.com/v1/projects/gen-lang-client-0390842798/databases/ai-studio-0e6eb50a-ae0e-4921-b751-6519ffede478/documents/settings/museum',
+          { signal: AbortSignal.timeout(3500) }
+        );
+        if (fsResp.ok) {
+          const doc = (await fsResp.json()) as {
+            fields?: {
+              maintenancePasscodeSalt?: { stringValue?: string };
+              maintenancePasscodeHash?: { stringValue?: string };
+            };
+          };
+          const salt = String(doc.fields?.maintenancePasscodeSalt?.stringValue || '')
+            .trim()
+            .toLowerCase();
+          const hash = String(doc.fields?.maintenancePasscodeHash?.stringValue || '')
+            .trim()
+            .toLowerCase();
+          if (/^[0-9a-f]{32}$/.test(salt) && /^[0-9a-f]{64}$/.test(hash)) {
+            checkedCloud = true;
+            const derived = crypto.pbkdf2Sync(passcode, salt, 100000, 32, 'sha256');
+            const expected = Buffer.from(hash, 'hex');
+            valid = derived.length === expected.length && crypto.timingSafeEqual(derived, expected);
+          }
+        }
+      } catch {
+        // fall through to local credential if Firestore check is unavailable
+      }
+      if (!checkedCloud) {
+        valid = verifyPasscode(
+          passcode,
+          customMaintenanceCredential || DEFAULT_MAINTENANCE_CREDENTIAL
+        );
+      }
     }
 
     if (!valid) {

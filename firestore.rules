@@ -124,6 +124,8 @@ service cloud.firestore {
         'lightingWarmth',
         'maintenanceMode',
         'maintenanceMessage',
+        'maintenancePasscodeSalt',
+        'maintenancePasscodeHash',
         'driveFolderId',
         'customFieldDefs',
         'defaultPaintings',
@@ -174,6 +176,8 @@ service cloud.firestore {
       data.lightingWarmth in ['candle-amber', 'warm-tungsten', 'neutral-gallery'] &&
       (!('maintenanceMode' in data) || data.maintenanceMode is bool) &&
       (!('maintenanceMessage' in data) || (data.maintenanceMessage is string && data.maintenanceMessage.size() <= 300)) &&
+      (!('maintenancePasscodeSalt' in data) || (data.maintenancePasscodeSalt is string && data.maintenancePasscodeSalt.size() == 32 && data.maintenancePasscodeSalt.matches('^[0-9a-f]{32}$'))) &&
+      (!('maintenancePasscodeHash' in data) || (data.maintenancePasscodeHash is string && data.maintenancePasscodeHash.size() == 64 && data.maintenancePasscodeHash.matches('^[0-9a-f]{64}$'))) &&
       data.driveFolderId is string && data.driveFolderId.size() <= 128 &&
       data.customFieldDefs is list && data.customFieldDefs.size() <= 15 &&
       (data.customFieldDefs.size() == 0 || data.customFieldDefs[0] is map) &&
@@ -338,6 +342,8 @@ service cloud.firestore {
           'lightingWarmth',
           'maintenanceMode',
           'maintenanceMessage',
+          'maintenancePasscodeSalt',
+          'maintenancePasscodeHash',
           'driveFolderId',
           'customFieldDefs',
           'defaultPaintings',
