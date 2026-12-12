@@ -216,11 +216,11 @@ function drawExhibitInfoBoardCanvas(
   exhibit: MuseumExhibit
 ) {
   const W = 2048;
-  const H = 1600;
+  const H = 2240;
 
   // Brushed gilded gold plate background
   const bgGrad = ctx.createLinearGradient(0, 0, W, H);
-  bgGrad.addColorStop(0, '#f2d98e');
+  bgGrad.addColorStop(0, '#f3da91');
   bgGrad.addColorStop(0.28, '#e3be66');
   bgGrad.addColorStop(0.55, '#efd386');
   bgGrad.addColorStop(0.82, '#cfa045');
@@ -230,7 +230,7 @@ function drawExhibitInfoBoardCanvas(
 
   // Subtle soft highlight glow near center-top
   const radialGlow = ctx.createRadialGradient(W * 0.45, H * 0.25, 80, W * 0.5, H * 0.45, W * 0.72);
-  radialGlow.addColorStop(0, 'rgba(255, 248, 214, 0.34)');
+  radialGlow.addColorStop(0, 'rgba(255, 248, 214, 0.36)');
   radialGlow.addColorStop(0.6, 'rgba(255, 242, 196, 0.08)');
   radialGlow.addColorStop(1, 'rgba(90, 55, 10, 0.16)');
   ctx.fillStyle = radialGlow;
@@ -244,11 +244,11 @@ function drawExhibitInfoBoardCanvas(
 
   // Engraved museum double border
   ctx.strokeStyle = '#3d2409';
-  ctx.lineWidth = 12;
-  ctx.strokeRect(42, 42, W - 84, H - 84);
+  ctx.lineWidth = 14;
+  ctx.strokeRect(40, 40, W - 80, H - 80);
 
   ctx.strokeStyle = '#6c4516';
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 5;
   ctx.strokeRect(68, 68, W - 136, H - 136);
 
   // Corner engraved diamonds
@@ -263,50 +263,50 @@ function drawExhibitInfoBoardCanvas(
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(Math.PI / 4);
-    ctx.fillRect(-10, -10, 20, 20);
+    ctx.fillRect(-11, -11, 22, 22);
     ctx.restore();
   }
 
-  const padX = 128;
+  const padX = 116;
   const contentW = W - padX * 2;
-  let cursorY = 148;
+  let cursorY = 128;
 
   // Accession code & category tag
   const tagText = `${(exhibit.accessionCode || 'HIỆN VẬT').normalize('NFC')}  ·  ${(
     exhibit.category || 'BẢO TÀNG SỐ'
   ).normalize('NFC')}`.toUpperCase();
   ctx.fillStyle = '#4e2f0b';
-  ctx.font = '700 31px "JetBrains Mono", monospace';
+  ctx.font = '700 40px "JetBrains Mono", monospace';
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   ctx.fillText(truncateCanvasText(ctx, tagText, contentW), padX, cursorY);
-  cursorY += 56;
+  cursorY += 68;
 
-  // Exhibit Title (1-2 lines)
+  // Exhibit Title (1-3 lines, large high-legibility serif)
   const titleText = (exhibit.title || 'Hiện vật trưng bày').normalize('NFC');
-  let titleFontSize = 72;
+  let titleFontSize = 96;
   ctx.font = `700 ${titleFontSize}px "Cormorant Garamond", "Times New Roman", Georgia, serif`;
   let titleLines = wrapCanvasLines(ctx, titleText, contentW);
   if (titleLines.length > 2) {
-    titleFontSize = 58;
+    titleFontSize = 78;
     ctx.font = `700 ${titleFontSize}px "Cormorant Garamond", "Times New Roman", Georgia, serif`;
-    titleLines = wrapCanvasLines(ctx, titleText, contentW).slice(0, 2);
+    titleLines = wrapCanvasLines(ctx, titleText, contentW).slice(0, 3);
   }
-  ctx.fillStyle = '#180e03';
-  const titleLineH = Math.round(titleFontSize * 1.18);
+  ctx.fillStyle = '#150b02';
+  const titleLineH = Math.round(titleFontSize * 1.15);
   for (const line of titleLines) {
     ctx.fillText(line, padX, cursorY);
     cursorY += titleLineH;
   }
-  cursorY += 22;
+  cursorY += 24;
 
   // Ornamental engraved rule with center diamond
   ctx.strokeStyle = '#5f3b12';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.moveTo(padX, cursorY);
-  ctx.lineTo(W / 2 - 26, cursorY);
-  ctx.moveTo(W / 2 + 26, cursorY);
+  ctx.lineTo(W / 2 - 30, cursorY);
+  ctx.moveTo(W / 2 + 30, cursorY);
   ctx.lineTo(W - padX, cursorY);
   ctx.stroke();
 
@@ -314,9 +314,9 @@ function drawExhibitInfoBoardCanvas(
   ctx.translate(W / 2, cursorY);
   ctx.rotate(Math.PI / 4);
   ctx.fillStyle = '#4e2f0b';
-  ctx.fillRect(-9, -9, 18, 18);
+  ctx.fillRect(-10, -10, 20, 20);
   ctx.restore();
-  cursorY += 42;
+  cursorY += 48;
 
   // Collect metadata specifications (bottom-up reservation)
   const specs: Array<{ label: string; value: string }> = [
@@ -334,23 +334,23 @@ function drawExhibitInfoBoardCanvas(
   const visibleSpecs = specs.slice(0, 6);
   const cols = visibleSpecs.length <= 2 ? Math.max(1, visibleSpecs.length) : 2;
   const rows = Math.ceil(visibleSpecs.length / cols);
-  const rowH = 110;
-  const specPanelPadY = 28;
+  const rowH = 148;
+  const specPanelPadY = 30;
   const specPanelH = rows * rowH + specPanelPadY * 2;
-  const specPanelBottom = H - 104;
+  const specPanelBottom = H - 102;
   const specPanelTop = specPanelBottom - specPanelH;
 
-  // Auto-fit description inside remaining vertical region
-  const descAvailH = Math.max(160, specPanelTop - 32 - cursorY);
+  // Auto-fit description inside remaining vertical region with bold, large fonts
+  const descAvailH = Math.max(240, specPanelTop - 40 - cursorY);
   const descText = (exhibit.description || '').normalize('NFC');
-  const candidateSizes = [42, 38, 34, 31, 28];
-  let chosenFont = 28;
+  const candidateSizes = [62, 56, 50, 44, 38];
+  let chosenFont = 38;
   let descLines: string[] = [];
 
   for (const size of candidateSizes) {
     ctx.font = `500 ${size}px "Be Vietnam Pro", "Inter", system-ui, sans-serif`;
     const wrapped = wrapCanvasLines(ctx, descText, contentW);
-    const lineH = Math.round(size * 1.44);
+    const lineH = Math.round(size * 1.42);
     if (wrapped.length * lineH <= descAvailH) {
       chosenFont = size;
       descLines = wrapped;
@@ -358,7 +358,7 @@ function drawExhibitInfoBoardCanvas(
     }
     if (size === candidateSizes[candidateSizes.length - 1]) {
       chosenFont = size;
-      const maxLines = Math.max(2, Math.floor(descAvailH / lineH));
+      const maxLines = Math.max(3, Math.floor(descAvailH / lineH));
       descLines = wrapped.slice(0, maxLines);
       if (wrapped.length > maxLines && descLines.length > 0) {
         descLines[descLines.length - 1] = truncateCanvasText(
@@ -370,20 +370,20 @@ function drawExhibitInfoBoardCanvas(
     }
   }
 
-  ctx.fillStyle = '#241606';
+  ctx.fillStyle = '#201304';
   ctx.font = `500 ${chosenFont}px "Be Vietnam Pro", "Inter", system-ui, sans-serif`;
-  const descLineH = Math.round(chosenFont * 1.44);
+  const descLineH = Math.round(chosenFont * 1.42);
   for (const line of descLines) {
     ctx.fillText(line, padX, cursorY);
     cursorY += descLineH;
   }
 
   // Draw bottom recessed gold/bronze specifications plate
-  ctx.fillStyle = 'rgba(62, 37, 8, 0.09)';
+  ctx.fillStyle = 'rgba(62, 37, 8, 0.095)';
   ctx.fillRect(padX, specPanelTop, contentW, specPanelH);
 
   ctx.strokeStyle = '#654014';
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 4;
   ctx.beginPath();
   ctx.moveTo(padX, specPanelTop);
   ctx.lineTo(padX + contentW, specPanelTop);
@@ -391,10 +391,10 @@ function drawExhibitInfoBoardCanvas(
 
   if (cols === 2) {
     ctx.strokeStyle = 'rgba(95, 59, 18, 0.35)';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(padX + contentW / 2, specPanelTop + 20);
-    ctx.lineTo(padX + contentW / 2, specPanelBottom - 20);
+    ctx.moveTo(padX + contentW / 2, specPanelTop + 22);
+    ctx.lineTo(padX + contentW / 2, specPanelBottom - 22);
     ctx.stroke();
   }
 
@@ -402,24 +402,24 @@ function drawExhibitInfoBoardCanvas(
   visibleSpecs.forEach((item, idx) => {
     const col = idx % cols;
     const row = Math.floor(idx / cols);
-    const cellX = padX + col * colW + (col === 1 ? 34 : 24);
+    const cellX = padX + col * colW + (col === 1 ? 36 : 26);
     const cellY = specPanelTop + specPanelPadY + row * rowH;
-    const maxCellW = colW - 60;
+    const maxCellW = colW - 62;
 
-    ctx.fillStyle = '#5a380f';
-    ctx.font = '700 26px "JetBrains Mono", monospace';
+    ctx.fillStyle = '#4f300b';
+    ctx.font = '700 34px "JetBrains Mono", monospace';
     ctx.fillText(
       truncateCanvasText(ctx, item.label.normalize('NFC').toUpperCase(), maxCellW),
       cellX,
       cellY
     );
 
-    ctx.fillStyle = '#180e03';
-    ctx.font = '700 35px "Be Vietnam Pro", "Inter", system-ui, sans-serif';
+    ctx.fillStyle = '#150b02';
+    ctx.font = '700 48px "Be Vietnam Pro", "Inter", system-ui, sans-serif';
     ctx.fillText(
       truncateCanvasText(ctx, item.value.normalize('NFC'), maxCellW),
       cellX,
-      cellY + 38
+      cellY + 48
     );
   });
 }
@@ -429,7 +429,7 @@ function createExhibitInfoBoardTexture(
 ): { texture: THREE.CanvasTexture; redraw: () => void } {
   const canvas = document.createElement('canvas');
   canvas.width = 2048;
-  canvas.height = 1600;
+  canvas.height = 2240;
   const ctx = canvas.getContext('2d')!;
   drawExhibitInfoBoardCanvas(ctx, exhibit);
 
@@ -638,9 +638,9 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     scene.fog = new THREE.FogExp2(0x110e0c, 0.032);
 
     const computeOverviewFraming = (aspect: number) => {
-      const target = new THREE.Vector3(1.3, 1.56, 0.14);
-      const baseOffset = new THREE.Vector3(0.12, 0.52, 5.35);
-      const scale = aspect < 1.38 ? THREE.MathUtils.clamp(1.38 / Math.max(0.55, aspect), 1.0, 1.82) : 1.0;
+      const target = new THREE.Vector3(1.36, 1.7, 0.14);
+      const baseOffset = new THREE.Vector3(0.12, 0.44, 5.15);
+      const scale = aspect < 1.38 ? THREE.MathUtils.clamp(1.38 / Math.max(0.55, aspect), 1.0, 1.85) : 1.0;
       const camPos = target.clone().addScaledVector(baseOffset, scale);
       return { target, camPos };
     };
@@ -960,68 +960,68 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     frontPlaque.position.set(0, 0.54, 0.96);
     roomGroup.add(frontPlaque);
 
-    // Standing Gilded Gold Museum Information Board next to the exhibit pedestal
+    // Standing Gilded Gold Museum Information Board next to the exhibit pedestal (tall portrait profile)
     const infoBoardData = createExhibitInfoBoardTexture(exhibit);
     infoBoardData.texture.anisotropy = maxAniso;
 
-    const infoBoardPos = new THREE.Vector3(2.74, 0, 0.28);
-    const infoBoardRotY = -0.26;
+    const infoBoardPos = new THREE.Vector3(2.82, 0, 0.26);
+    const infoBoardRotY = -0.24;
     const infoBoardGroup = new THREE.Group();
     infoBoardGroup.position.copy(infoBoardPos);
     infoBoardGroup.rotation.y = infoBoardRotY;
 
     // Stepped dark marble & gilded brass floor base
-    const boardPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.1, 0.52), marbleMat);
+    const boardPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.1, 0.54), marbleMat);
     boardPlinth.position.y = 0.05;
     boardPlinth.castShadow = !isSoftwareGl;
     boardPlinth.receiveShadow = true;
     infoBoardGroup.add(boardPlinth);
 
-    const boardBrassStep = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.055, 0.38), goldTrimMat);
+    const boardBrassStep = new THREE.Mesh(new THREE.BoxGeometry(1.54, 0.055, 0.4), goldTrimMat);
     boardBrassStep.position.y = 0.125;
     boardBrassStep.receiveShadow = true;
     infoBoardGroup.add(boardBrassStep);
 
-    // Twin vertical polished brass stanchion posts supporting the gold board
-    for (const postX of [-0.66, 0.66]) {
-      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.078, 0.08, 24), goldTrimMat);
+    // Twin vertical polished brass stanchion posts supporting the tall gold board
+    for (const postX of [-0.72, 0.72]) {
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.082, 0.08, 24), goldTrimMat);
       collar.position.set(postX, 0.185, 0);
       infoBoardGroup.add(collar);
 
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 2.34, 24), goldTrimMat);
-      post.position.set(postX, 1.33, 0);
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.044, 2.9, 24), goldTrimMat);
+      post.position.set(postX, 1.61, 0);
       post.castShadow = !isSoftwareGl;
       infoBoardGroup.add(post);
 
-      const midRing = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.011, 10, 20), goldTrimMat);
+      const midRing = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.011, 10, 20), goldTrimMat);
       midRing.rotation.x = Math.PI / 2;
-      midRing.position.set(postX, 0.8, 0);
+      midRing.position.set(postX, 0.58, 0);
       infoBoardGroup.add(midRing);
 
-      const topRing = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.011, 10, 20), goldTrimMat);
+      const topRing = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.011, 10, 20), goldTrimMat);
       topRing.rotation.x = Math.PI / 2;
-      topRing.position.set(postX, 2.46, 0);
+      topRing.position.set(postX, 3.0, 0);
       infoBoardGroup.add(topRing);
 
-      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.06, 20, 16), goldTrimMat);
-      finial.position.set(postX, 2.55, 0);
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.062, 20, 16), goldTrimMat);
+      finial.position.set(postX, 3.1, 0);
       infoBoardGroup.add(finial);
     }
 
     // Crossbar supporting bottom of frame
-    const lowerCrossbar = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.055, 0.06), goldTrimMat);
-    lowerCrossbar.position.set(0, 0.78, 0);
+    const lowerCrossbar = new THREE.Mesh(new THREE.BoxGeometry(1.56, 0.06, 0.065), goldTrimMat);
+    lowerCrossbar.position.set(0, 0.56, 0);
     infoBoardGroup.add(lowerCrossbar);
 
-    // Ornate Gilded Frame & Brushed Gold Engraved Plaque Face (centered at y = 1.63)
-    const boardCenterY = 1.63;
-    const boardOuterFrame = new THREE.Mesh(new THREE.BoxGeometry(2.06, 1.62, 0.11), goldTrimMat);
+    // Ornate Gilded Frame & Brushed Gold Engraved Plaque Face (2.02m x 2.21m tall, centered at y = 1.77)
+    const boardCenterY = 1.77;
+    const boardOuterFrame = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.38, 0.115), goldTrimMat);
     boardOuterFrame.position.set(0, boardCenterY, 0);
     boardOuterFrame.castShadow = !isSoftwareGl;
     boardOuterFrame.receiveShadow = true;
     infoBoardGroup.add(boardOuterFrame);
 
-    const boardWalnutBevel = new THREE.Mesh(new THREE.BoxGeometry(1.94, 1.5, 0.122), wainscotMat);
+    const boardWalnutBevel = new THREE.Mesh(new THREE.BoxGeometry(2.08, 2.26, 0.128), wainscotMat);
     boardWalnutBevel.position.set(0, boardCenterY, 0);
     infoBoardGroup.add(boardWalnutBevel);
 
@@ -1029,12 +1029,12 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       map: infoBoardData.texture,
       emissiveMap: infoBoardData.texture,
       emissive: new THREE.Color(0xffe6ad),
-      emissiveIntensity: 0.3,
-      metalness: 0.34,
+      emissiveIntensity: 0.34,
+      metalness: 0.32,
       roughness: 0.32,
     });
-    const boardFace = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 1.468), boardFaceMat);
-    boardFace.position.set(0, boardCenterY, 0.066);
+    const boardFace = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 2.21), boardFaceMat);
+    boardFace.position.set(0, boardCenterY, 0.068);
     infoBoardGroup.add(boardFace);
 
     const boardBackMat = new THREE.MeshStandardMaterial({
@@ -1042,38 +1042,38 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       metalness: 0.72,
       roughness: 0.32,
     });
-    const boardBack = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 1.468), boardBackMat);
-    boardBack.position.set(0, boardCenterY, -0.066);
+    const boardBack = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 2.21), boardBackMat);
+    boardBack.position.set(0, boardCenterY, -0.068);
     boardBack.rotation.y = Math.PI;
     infoBoardGroup.add(boardBack);
 
-    // Overhead gallery brass picture lamp illuminating the standing gold board
-    for (const armX of [-0.42, 0.42]) {
-      const armStem = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.14, 12), goldTrimMat);
-      armStem.position.set(armX, boardCenterY + 0.87, 0.02);
+    // Overhead gallery brass picture lamp illuminating the tall standing gold board
+    for (const armX of [-0.48, 0.48]) {
+      const armStem = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.019, 0.14, 12), goldTrimMat);
+      armStem.position.set(armX, boardCenterY + 1.25, 0.02);
       infoBoardGroup.add(armStem);
 
-      const armReach = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.28, 12), goldTrimMat);
+      const armReach = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.32, 12), goldTrimMat);
       armReach.rotation.x = Math.PI / 2;
-      armReach.position.set(armX, boardCenterY + 0.93, 0.15);
+      armReach.position.set(armX, boardCenterY + 1.31, 0.17);
       infoBoardGroup.add(armReach);
     }
-    const boardLampHood = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 1.18, 18), goldTrimMat);
+    const boardLampHood = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.038, 1.42, 18), goldTrimMat);
     boardLampHood.rotation.z = Math.PI / 2;
-    boardLampHood.position.set(0, boardCenterY + 0.92, 0.28);
+    boardLampHood.position.set(0, boardCenterY + 1.3, 0.31);
     infoBoardGroup.add(boardLampHood);
 
     const boardLampGlow = new THREE.Mesh(
-      new THREE.PlaneGeometry(1.08, 0.035),
+      new THREE.PlaneGeometry(1.3, 0.038),
       new THREE.MeshBasicMaterial({ color: 0xffefc2 })
     );
     boardLampGlow.rotation.x = Math.PI / 2;
-    boardLampGlow.position.set(0, boardCenterY + 0.883, 0.28);
+    boardLampGlow.position.set(0, boardCenterY + 1.261, 0.31);
     infoBoardGroup.add(boardLampGlow);
 
     // Layer 1 raycast hitbox for clicking the gold info board
     const infoBoardHitbox = new THREE.Mesh(
-      new THREE.BoxGeometry(2.14, 1.72, 0.32),
+      new THREE.BoxGeometry(2.3, 2.48, 0.34),
       new THREE.MeshBasicMaterial({ visible: false })
     );
     infoBoardHitbox.position.set(0, boardCenterY, 0.03);
@@ -1659,9 +1659,9 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         } else if (preset === 'gallery') {
           startTransition(new THREE.Vector3(4.9, 3.05, 5.45), galleryTarget);
         } else if (preset === 'info') {
-          const dist = Math.max(2.38, 1.48 / Math.max(0.45, curAspect * 0.4142));
+          const dist = Math.max(3.08, 1.32 / Math.max(0.42, curAspect * 0.4142));
           const infoCam = boardFocusTarget.clone().addScaledVector(boardNormal, dist);
-          infoCam.y = boardCenterY + 0.04;
+          infoCam.y = boardCenterY + 0.03;
           startTransition(infoCam, boardFocusTarget);
         } else {
           const framing = computeOverviewFraming(curAspect);
