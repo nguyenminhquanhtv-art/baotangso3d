@@ -17,6 +17,7 @@ interface TurntableVideoStageProps {
   >;
   usePresetDefaults: boolean;
   title: string;
+  transparentBackground?: boolean;
 }
 
 const TARGET_FRAME_COUNT = 36;
@@ -608,6 +609,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   lightingSettings,
   usePresetDefaults,
   title,
+  transparentBackground = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const framesRef = useRef<HTMLCanvasElement[]>([]);
@@ -847,6 +849,13 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     };
 
     resize();
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' && canvas.parentElement
+        ? new ResizeObserver(() => resize())
+        : null;
+    if (resizeObserver && canvas.parentElement) {
+      resizeObserver.observe(canvas.parentElement);
+    }
     window.addEventListener('resize', resize);
 
     const tick = (now: number) => {
@@ -873,9 +882,10 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         const idx =
           frames.length === 1 ? 0 : Math.floor(progressRef.current * frames.length) % frames.length;
         const frame = frames[idx] || frames[0];
-        const topSafe = 84 * dpr;
-        const bottomSafe = 112 * dpr;
-        const availW = cw * 0.88;
+        const cssH = ch / dpr;
+        const topSafe = Math.min(88, Math.max(24, Math.round(cssH * 0.14))) * dpr;
+        const bottomSafe = Math.min(108, Math.max(28, Math.round(cssH * 0.16))) * dpr;
+        const availW = cw * 0.9;
         const availH = Math.max(120, ch - topSafe - bottomSafe);
         const baseScale = Math.min(availW / frame.width, availH / frame.height);
         const drawW = frame.width * baseScale * zoomRef.current;
@@ -930,6 +940,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
 
     return () => {
       cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
       window.removeEventListener('resize', resize);
     };
   }, [fallbackVideoMode, chromaRemove]);
@@ -998,18 +1009,24 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       onPointerCancel={handlePointerUp}
       onWheel={handleWheel}
       className="relative h-full w-full cursor-grab active:cursor-grabbing overflow-hidden touch-none select-none"
-      style={{
-        background: `radial-gradient(circle at 50% 44%, #261d15 0%, ${bgColorHex} 72%, #080605 100%)`,
-      }}
+      style={
+        transparentBackground
+          ? undefined
+          : {
+              background: `radial-gradient(circle at 50% 44%, #261d15 0%, ${bgColorHex} 72%, #080605 100%)`,
+            }
+      }
       aria-label={`Trình xoay 360 độ cho ${title}`}
     >
-      <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-[55%] opacity-55"
-        style={{
-          background:
-            'radial-gradient(ellipse 46% 70% at 50% 0%, rgba(255, 224, 166, 0.16) 0%, transparent 75%)',
-        }}
-      />
+      {!transparentBackground && (
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-[55%] opacity-55"
+          style={{
+            background:
+              'radial-gradient(ellipse 46% 70% at 50% 0%, rgba(255, 224, 166, 0.16) 0%, transparent 75%)',
+          }}
+        />
+      )}
 
       {!fallbackVideoMode ? (
         <canvas
@@ -1018,7 +1035,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
           style={{ filter: `brightness(${exposureFilter}) contrast(1.06) saturate(1.04)` }}
         />
       ) : (
-        <div className="flex h-full w-full items-center justify-center px-4 pb-24 pt-20">
+        <div className="flex h-full w-full items-center justify-center px-4 pb-16 pt-16">
           <div
             className="overflow-hidden rounded-2xl border border-amber-500/30 bg-black shadow-2xl transition-transform duration-150"
             style={{ transform: `scale(${zoomLevel})` }}
@@ -1037,7 +1054,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
                   'Không thể tải video xoay 360°. Vui lòng kiểm tra quyền chia sẻ Google Drive hoặc định dạng .MP4.'
                 )
               }
-              className="max-h-[68vh] max-w-[88vw] object-contain pointer-events-none"
+              className="max-h-[62vh] max-w-full object-contain pointer-events-none"
               style={{ filter: `brightness(${exposureFilter})` }}
             />
           </div>
@@ -1045,7 +1062,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       )}
 
       {loadingState !== null && (
-        <div className="pointer-events-none fixed left-1/2 top-24 z-20 -translate-x-1/2 rounded-xl border border-amber-500/35 bg-[#171310]/95 px-6 py-3 text-center shadow-2xl">
+        <div className="pointer-events-none absolute left-1/2 top-24 z-20 -translate-x-1/2 rounded-xl border border-amber-500/35 bg-[#171310]/95 px-5 py-3 text-center shadow-2xl whitespace-nowrap">
           <p className="text-xs font-medium text-amber-200">
             Bạn đợi tí, thiết bị đang phục dựng…{' '}
             <span className="font-tabular">{loadingState.percent}%</span>
@@ -1069,7 +1086,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       )}
 
       {errorMsg && (
-        <div className="fixed left-1/2 top-24 z-20 -translate-x-1/2 rounded-xl border border-red-500/40 bg-red-950/90 px-5 py-2.5 text-xs text-red-100">
+        <div className="absolute left-1/2 top-24 z-20 -translate-x-1/2 rounded-xl border border-red-500/40 bg-red-950/90 px-5 py-2.5 text-xs text-red-100">
           {errorMsg}
         </div>
       )}

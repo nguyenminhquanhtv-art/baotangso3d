@@ -1811,22 +1811,127 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     setUsePresetDefaults(!isAdminConfigured);
   };
 
+  const turntableLight = hasTurntableVideo
+    ? computeViewerLighting(activePreset, lightingSettings, usePresetDefaults)
+    : null;
+  const turntableBgHex = turntableLight
+    ? `#${turntableLight.bgHex.toString(16).padStart(6, '0')}`
+    : '#110e0c';
+
   return (
     <div className="fixed inset-0 z-50 bg-[#110e0c] text-stone-100 select-none">
-      {/* Isolated WebGL Mount Container or 360° Turntable Video Stage */}
+      {/* Isolated WebGL Mount Container or Balanced Side-by-Side 360° Turntable Video + Gold Board */}
       {hasTurntableVideo ? (
-        <TurntableVideoStage
-          videoUrl={exhibit.turntableVideoUrl!}
-          chromaRemove={Boolean(exhibit.turntableChromaRemove)}
-          cropMargin={exhibit.turntableCropMargin || 0}
-          autoRotate={autoRotate}
-          zoomLevel={turntableZoom}
-          onZoomChange={setTurntableZoom}
-          activePreset={activePreset}
-          lightingSettings={lightingSettings}
-          usePresetDefaults={usePresetDefaults}
-          title={exhibit.title}
-        />
+        <div
+          className="relative flex h-full w-full flex-col md:flex-row overflow-hidden"
+          style={{
+            background: `radial-gradient(circle at 34% 46%, #261d15 0%, ${turntableBgHex} 72%, #080605 100%)`,
+          }}
+        >
+          <div
+            className="pointer-events-none absolute inset-y-0 left-0 w-full md:w-[62%] opacity-60"
+            style={{
+              background:
+                'radial-gradient(ellipse 56% 52% at 50% 0%, rgba(255, 224, 166, 0.16) 0%, transparent 75%)',
+            }}
+          />
+
+          {/* Left / Top Stage: 360° Turntable Video Model (unobstructed) */}
+          <div className="relative h-[52%] md:h-full md:flex-1 min-w-0 pt-16 md:pt-0">
+            <TurntableVideoStage
+              videoUrl={exhibit.turntableVideoUrl!}
+              chromaRemove={Boolean(exhibit.turntableChromaRemove)}
+              cropMargin={exhibit.turntableCropMargin || 0}
+              autoRotate={autoRotate}
+              zoomLevel={turntableZoom}
+              onZoomChange={setTurntableZoom}
+              activePreset={activePreset}
+              lightingSettings={lightingSettings}
+              usePresetDefaults={usePresetDefaults}
+              title={exhibit.title}
+              transparentBackground
+            />
+          </div>
+
+          {/* Right / Bottom Stage: Framed Standing Gilded Gold Information Board */}
+          <div className="relative z-10 flex h-[48%] md:h-full w-full md:w-[440px] lg:w-[500px] xl:w-[550px] shrink-0 items-start md:items-center justify-center px-3 pb-16 pt-1 md:pt-24 md:pb-20 md:pl-0 md:pr-8 overflow-y-auto">
+            <div className="w-full max-w-[520px] flex flex-col items-center">
+              {/* Brass Gallery Picture Lamp above Gold Board */}
+              <div className="hidden md:flex flex-col items-center">
+                <div className="h-1.5 w-36 rounded-full bg-gradient-to-r from-[#8f6722] via-[#f0cf7b] to-[#8f6722] shadow-[0_6px_18px_rgba(255,224,148,0.55)]" />
+                <div className="flex w-24 justify-between">
+                  <div className="h-2.5 w-1.5 bg-[#b88933]" />
+                  <div className="h-2.5 w-1.5 bg-[#b88933]" />
+                </div>
+              </div>
+
+              {/* Outer Gilded Frame + Walnut Inner Bevel + Brushed Gold Plate */}
+              <aside className="w-full max-h-full md:max-h-[calc(100vh-12.5rem)] overflow-y-auto rounded-xl border-[5px] border-[#c89a45] bg-[#3b2214] p-[5px] shadow-[0_24px_60px_rgba(0,0,0,0.8)] ring-1 ring-[#3d2409]">
+                <div className="rounded-md bg-gradient-to-br from-[#f3da91] via-[#e4bf67] to-[#cfa044] p-3.5 sm:p-5 text-[#180e03]">
+                  <div className="border-2 border-[#3d2409]/80 p-3.5 sm:p-5 ring-1 ring-inset ring-[#6c4516]/45">
+                    <p className="font-tabular text-xs sm:text-[13px] font-bold uppercase tracking-widest text-[#4e2f0b]">
+                      {exhibit.accessionCode} · {exhibit.category}
+                    </p>
+                    <h3 className="font-editorial mt-1.5 text-2xl sm:text-[32px] font-bold leading-tight text-[#150b02]">
+                      {exhibit.title}
+                    </h3>
+
+                    <div className="my-3.5 flex items-center gap-2">
+                      <div className="h-px flex-1 bg-[#5f3b12]/65" />
+                      <div className="h-2 w-2 rotate-45 bg-[#4e2f0b]" />
+                      <div className="h-px flex-1 bg-[#5f3b12]/65" />
+                    </div>
+
+                    <p className="text-base sm:text-[18px] font-medium leading-relaxed text-[#201304]">
+                      {exhibit.description}
+                    </p>
+
+                    <dl className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-x-5 gap-y-3 border-t border-[#654014]/70 bg-[#3e2508]/[0.09] px-3.5 py-3">
+                      <div>
+                        <dt className="font-tabular text-[11px] font-bold uppercase tracking-wider text-[#4f300b]">
+                          Phân loại
+                        </dt>
+                        <dd className="mt-0.5 text-sm sm:text-base font-bold text-[#150b02]">
+                          {exhibit.category}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="font-tabular text-[11px] font-bold uppercase tracking-wider text-[#4f300b]">
+                          Niên đại
+                        </dt>
+                        <dd className="mt-0.5 text-sm sm:text-base font-bold text-[#150b02]">
+                          {exhibit.era}
+                        </dd>
+                      </div>
+                      {exhibit.manufacturer && (
+                        <div>
+                          <dt className="font-tabular text-[11px] font-bold uppercase tracking-wider text-[#4f300b]">
+                            Hãng chế tạo
+                          </dt>
+                          <dd className="mt-0.5 text-sm sm:text-base font-bold text-[#150b02]">
+                            {exhibit.manufacturer}
+                          </dd>
+                        </div>
+                      )}
+                      {exhibit.customFields.map((cf) =>
+                        cf.value ? (
+                          <div key={cf.key}>
+                            <dt className="font-tabular text-[11px] font-bold uppercase tracking-wider text-[#4f300b]">
+                              {cf.label}
+                            </dt>
+                            <dd className="mt-0.5 text-sm sm:text-base font-bold text-[#150b02]">
+                              {cf.value}
+                            </dd>
+                          </div>
+                        ) : null
+                      )}
+                    </dl>
+                  </div>
+                </div>
+              </aside>
+            </div>
+          </div>
+        </div>
       ) : (
         <div ref={mountRef} className="h-full w-full" />
       )}
@@ -1964,46 +2069,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         </div>
       )}
 
-      {/* Gilded Gold Information Card only when rendering 2D Turntable Video (3D scenes display the standing Gold Board in-scene) */}
-      {hasTurntableVideo && (
-        <aside className="fixed top-24 left-3 right-3 sm:left-4 sm:right-auto z-20 max-h-[30vh] sm:max-h-[calc(100vh-11.5rem)] sm:w-[390px] md:w-[420px] overflow-y-auto rounded-2xl border-2 border-amber-700/70 bg-gradient-to-br from-[#f2d98e] via-[#e4bf67] to-[#cfa044] p-5 sm:p-6 text-[#1d1205] shadow-2xl">
-          <div className="border-b border-[#5f3b12]/35 pb-3">
-            <p className="font-tabular text-xs font-bold uppercase tracking-widest text-[#4e2f0b]">
-              {exhibit.accessionCode} · {exhibit.category}
-            </p>
-            <h3 className="font-editorial mt-1 text-2xl sm:text-[28px] font-bold leading-snug text-[#180e03]">
-              {exhibit.title}
-            </h3>
-          </div>
-
-          <p className="mt-3.5 text-base leading-relaxed text-[#241606]">{exhibit.description}</p>
-
-          <dl className="mt-4 divide-y divide-[#5f3b12]/25 border-t border-[#5f3b12]/35 text-sm">
-            <div className="flex justify-between gap-4 py-2">
-              <dt className="font-semibold text-[#5a380f] shrink-0">Phân loại</dt>
-              <dd className="text-right font-bold text-[#180e03]">{exhibit.category}</dd>
-            </div>
-            <div className="flex justify-between gap-4 py-2">
-              <dt className="font-semibold text-[#5a380f] shrink-0">Niên đại</dt>
-              <dd className="text-right font-bold text-[#180e03]">{exhibit.era}</dd>
-            </div>
-            {exhibit.manufacturer && (
-              <div className="flex justify-between gap-4 py-2">
-                <dt className="font-semibold text-[#5a380f] shrink-0">Hãng chế tạo</dt>
-                <dd className="text-right font-bold text-[#180e03]">{exhibit.manufacturer}</dd>
-              </div>
-            )}
-            {exhibit.customFields.map((cf) =>
-              cf.value ? (
-                <div key={cf.key} className="flex justify-between gap-4 py-2">
-                  <dt className="font-semibold text-[#5a380f] shrink-0">{cf.label}</dt>
-                  <dd className="text-right font-bold text-[#180e03]">{cf.value}</dd>
-                </div>
-              ) : null
-            )}
-          </dl>
-        </aside>
-      )}
+      {/* 3D WebGL displays the standing Gold Board in-scene; Turntable Video displays its Gold Board side-by-side above */}
 
       {/* Collapsible Unified Bottom Control Dock */}
       <div className="fixed bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center">
