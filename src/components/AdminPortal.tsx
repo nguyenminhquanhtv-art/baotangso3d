@@ -37,6 +37,8 @@ import {
   LIGHTING_PRESETS,
   LIGHTING_PRESET_ORDER,
   LIGHTING_WARMTH_OPTIONS,
+  VITRINE_LIGHTING_PRESETS,
+  VITRINE_LIGHTING_PRESET_ORDER,
 } from '../lib/lightingPresets';
 import {
   DriveApiDisabledError,
@@ -3208,14 +3210,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
               {/* TAB: 3D LIGHTING RIG / CÁCH ĐÁNH ĐÈN */}
               {activeTab === 'lighting' && (
-                <div className="space-y-6">
+                <div className="space-y-8">
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
                       <h3 className="font-editorial text-2xl font-semibold text-amber-100">
-                        Cách đánh đèn &amp; Ánh sáng Trưng bày Đồ cổ
+                        Đèn Bảo tàng &amp; Đèn Lồng kính Trưng bày
                       </h3>
                       <p className="text-xs text-stone-400">
-                        Giảm phản chiếu môi trường và độ phơi sáng để thiết bị cổ giữ được chất kim loại cũ, sơn mài và bóng đổ tự nhiên, không bị sáng gắt hay giả nhựa.
+                        Chỉnh riêng ánh sáng tổng thể cho toàn bộ bảo tàng và bộ đèn rọi cho 3 thiết bị bên trong lồng kính Đại sảnh với các kiểu đèn trưng bày hay dùng.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -3223,6 +3225,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         type="button"
                         onClick={() => {
                           const rec = LIGHTING_PRESETS['antique-spot'].recommended;
+                          const vRec = VITRINE_LIGHTING_PRESETS['vitrine-pinspot'].recommended;
                           setDraftSettings((prev) => ({
                             ...prev,
                             lightingPreset: 'antique-spot',
@@ -3230,6 +3233,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             lightingKeyIntensity: rec.keyIntensity,
                             lightingAmbientIntensity: rec.ambientIntensity,
                             lightingWarmth: rec.warmth,
+                            vitrineLightingPreset: 'vitrine-pinspot',
+                            vitrineSpotIntensity: vRec.spotIntensity,
+                            vitrineModelReflection: vRec.modelReflection,
+                            vitrineInnerFill: vRec.innerFill,
+                            vitrineWarmth: vRec.warmth,
                           }));
                         }}
                         className="rounded-lg border border-stone-700 bg-stone-900 px-3.5 py-2 text-xs font-medium text-stone-200 hover:bg-stone-800"
@@ -3248,203 +3256,452 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     </div>
                   </div>
 
-                  {/* 5 Lighting Style Cards */}
-                  <div className="space-y-2.5">
-                    <h4 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
-                      1. Chọn kiểu đánh đèn (Preset)
-                    </h4>
-                    <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-                      {LIGHTING_PRESET_ORDER.map((presetId) => {
-                        const preset = LIGHTING_PRESETS[presetId];
-                        const selected = draftSettings.lightingPreset === presetId;
-                        return (
-                          <button
-                            key={presetId}
-                            type="button"
-                            onClick={() =>
-                              setDraftSettings((prev) => ({
-                                ...prev,
-                                lightingPreset: presetId,
-                                lightingExposure: preset.recommended.exposure,
-                                lightingKeyIntensity: preset.recommended.keyIntensity,
-                                lightingAmbientIntensity: preset.recommended.ambientIntensity,
-                                lightingWarmth: preset.recommended.warmth,
-                              }))
-                            }
-                            className={`flex flex-col rounded-xl border p-4 text-left transition-all ${
-                              selected
-                                ? 'border-amber-400 bg-amber-950/35 shadow-lg'
-                                : 'border-stone-800 bg-[#1a1613] hover:border-amber-500/40'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="font-editorial text-lg font-semibold text-amber-100">
-                                {preset.label}
-                              </span>
-                              <span
-                                className={`shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold ${
-                                  selected
-                                    ? 'bg-amber-400 text-stone-950'
-                                    : 'bg-stone-800 text-amber-300/90'
-                                }`}
-                              >
-                                {selected ? 'Đang chọn' : preset.badge}
-                              </span>
-                            </div>
-                            <p className="mt-2 text-xs leading-relaxed text-stone-300">
-                              {preset.description}
-                            </p>
-                            <div className="mt-3 flex flex-wrap gap-3 border-t border-stone-800/80 pt-2.5 font-tabular text-[11px] text-stone-400">
-                              <span>Phơi sáng: {preset.recommended.exposure.toFixed(2)}</span>
-                              <span>Rọi: {preset.recommended.keyIntensity.toFixed(2)}</span>
-                              <span>Nền: {preset.recommended.ambientIntensity.toFixed(2)}</span>
-                            </div>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Fine-tuning Sliders & Color Temperature */}
-                  <div className="grid grid-cols-1 gap-5 rounded-xl border border-stone-800 bg-black/30 p-5 md:grid-cols-2">
-                    <div className="space-y-4">
-                      <h4 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
-                        2. Tinh chỉnh cường độ nguồn sáng
-                      </h4>
-
+                  {/* SECTION A: MUSEUM HALL LIGHTING */}
+                  <div className="space-y-5 rounded-2xl border border-stone-800/90 bg-black/20 p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800 pb-3">
                       <div>
-                        <div className="flex items-center justify-between text-xs">
-                          <label className="font-medium text-stone-200">
-                            Độ phơi sáng tổng thể (Exposure)
-                          </label>
-                          <span className="font-tabular font-semibold text-amber-300">
-                            {draftSettings.lightingExposure.toFixed(2)}
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0.45}
-                          max={1.35}
-                          step={0.02}
-                          value={draftSettings.lightingExposure}
-                          onChange={(e) =>
-                            setDraftSettings({
-                              ...draftSettings,
-                              lightingExposure: parseFloat(e.target.value),
-                            })
-                          }
-                          className="mt-2 w-full accent-amber-400"
-                        />
-                        <p className="mt-1 text-[11px] text-stone-400">
-                          Mức 0.68 – 0.86 giúp đồ đồng, sắt và vỏ máy cũ trầm thật, tránh bị cháy sáng.
-                        </p>
-                      </div>
-
-                      <div>
-                        <div className="flex items-center justify-between text-xs">
-                          <label className="font-medium text-stone-200">
-                            Cường độ đèn rọi chính (Spot &amp; Key)
-                          </label>
-                          <span className="font-tabular font-semibold text-amber-300">
-                            {draftSettings.lightingKeyIntensity.toFixed(2)}
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0.2}
-                          max={2.2}
-                          step={0.05}
-                          value={draftSettings.lightingKeyIntensity}
-                          onChange={(e) =>
-                            setDraftSettings({
-                              ...draftSettings,
-                              lightingKeyIntensity: parseFloat(e.target.value),
-                            })
-                          }
-                          className="mt-2 w-full accent-amber-400"
-                        />
-                        <p className="mt-1 text-[11px] text-stone-400">
-                          Điều chỉnh độ mạnh của chùm đèn rọi từ trên cao và đèn hướng chính vào hiện vật.
-                        </p>
-                      </div>
-
-                      <div>
-                        <div className="flex items-center justify-between text-xs">
-                          <label className="font-medium text-stone-200">
-                            Ánh sáng môi trường &amp; Phản chiếu (Chống bóng giả)
-                          </label>
-                          <span className="font-tabular font-semibold text-amber-300">
-                            {draftSettings.lightingAmbientIntensity.toFixed(2)}
-                          </span>
-                        </div>
-                        <input
-                          type="range"
-                          min={0.05}
-                          max={1.1}
-                          step={0.02}
-                          value={draftSettings.lightingAmbientIntensity}
-                          onChange={(e) =>
-                            setDraftSettings({
-                              ...draftSettings,
-                              lightingAmbientIntensity: parseFloat(e.target.value),
-                            })
-                          }
-                          className="mt-2 w-full accent-amber-400"
-                        />
-                        <p className="mt-1 text-[11px] text-stone-400">
-                          Giữ ở mức thấp (0.14 – 0.30) giúp khe rãnh sâu và bề mặt cổ không bị phủ lớp bóng trắng giả.
+                        <h4 className="font-editorial text-lg font-semibold text-amber-100">
+                          Phần 1 · Ánh sáng Tổng thể Bảo tàng (Đại sảnh, Phòng Tranh, Thiết bị &amp; 360°)
+                        </h4>
+                        <p className="text-xs text-stone-400">
+                          Chọn kiểu đánh đèn không gian chung và điều chỉnh phơi sáng, đèn rọi chính, ánh sáng môi trường.
                         </p>
                       </div>
                     </div>
 
-                    <div className="space-y-4">
-                      <h4 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
-                        3. Nhiệt màu đèn trưng bày
-                      </h4>
-                      <div className="space-y-2.5">
-                        {LIGHTING_WARMTH_OPTIONS.map((opt) => {
-                          const active = draftSettings.lightingWarmth === opt.id;
+                    {/* 5 Museum Lighting Style Cards */}
+                    <div className="space-y-2.5">
+                      <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+                        1. Kiểu đánh đèn Bảo tàng hay dùng
+                      </h5>
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                        {LIGHTING_PRESET_ORDER.map((presetId) => {
+                          const preset = LIGHTING_PRESETS[presetId];
+                          const selected = draftSettings.lightingPreset === presetId;
                           return (
                             <button
-                              key={opt.id}
+                              key={presetId}
                               type="button"
                               onClick={() =>
-                                setDraftSettings({ ...draftSettings, lightingWarmth: opt.id })
+                                setDraftSettings((prev) => ({
+                                  ...prev,
+                                  lightingPreset: presetId,
+                                  lightingExposure: preset.recommended.exposure,
+                                  lightingKeyIntensity: preset.recommended.keyIntensity,
+                                  lightingAmbientIntensity: preset.recommended.ambientIntensity,
+                                  lightingWarmth: preset.recommended.warmth,
+                                }))
                               }
-                              className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${
-                                active
-                                  ? 'border-amber-400 bg-amber-950/35'
+                              className={`flex flex-col rounded-xl border p-4 text-left transition-all ${
+                                selected
+                                  ? 'border-amber-400 bg-amber-950/35 shadow-lg'
                                   : 'border-stone-800 bg-[#1a1613] hover:border-amber-500/40'
                               }`}
                             >
-                              <div className="flex items-center gap-3">
-                                <span
-                                  className="h-5 w-5 rounded-full border border-white/25 shrink-0"
-                                  style={{ backgroundColor: opt.swatch }}
-                                />
-                                <div>
-                                  <p className="text-xs font-semibold text-stone-100">{opt.label}</p>
-                                  <p className="font-tabular text-[11px] text-stone-400">
-                                    Nhiệt màu {opt.kelvin}
-                                  </p>
-                                </div>
-                              </div>
-                              {active && (
-                                <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-semibold text-stone-950">
-                                  Đang bật
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="font-editorial text-lg font-semibold text-amber-100">
+                                  {preset.label}
                                 </span>
-                              )}
+                                <span
+                                  className={`shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold ${
+                                    selected
+                                      ? 'bg-amber-400 text-stone-950'
+                                      : 'bg-stone-800 text-amber-300/90'
+                                  }`}
+                                >
+                                  {selected ? 'Đang chọn' : preset.badge}
+                                </span>
+                              </div>
+                              <p className="mt-2 text-xs leading-relaxed text-stone-300">
+                                {preset.description}
+                              </p>
+                              <div className="mt-3 flex flex-wrap gap-3 border-t border-stone-800/80 pt-2.5 font-tabular text-[11px] text-stone-400">
+                                <span>Phơi sáng: {preset.recommended.exposure.toFixed(2)}</span>
+                                <span>Rọi: {preset.recommended.keyIntensity.toFixed(2)}</span>
+                                <span>Nền: {preset.recommended.ambientIntensity.toFixed(2)}</span>
+                              </div>
                             </button>
                           );
                         })}
                       </div>
+                    </div>
 
-                      <div className="rounded-lg border border-amber-500/20 bg-amber-950/20 p-3 text-xs text-stone-300 leading-relaxed">
-                        <strong className="text-amber-200">Mẹo trưng bày đồ cổ:</strong> Chọn kiểu{' '}
-                        <em>Đèn rọi Cổ vật</em> hoặc <em>Đánh khối Trầm sâu</em>, đặt Ánh sáng môi trường khoảng{' '}
-                        <span className="font-tabular text-amber-200">0.18 – 0.26</span> và nhiệt màu{' '}
-                        <em>2700K – 3200K</em> để đồ cổ lên khối dày dặn và chân thực nhất.
+                    {/* Museum Fine-tuning Sliders & Color Temperature */}
+                    <div className="grid grid-cols-1 gap-5 rounded-xl border border-stone-800 bg-black/30 p-5 md:grid-cols-2">
+                      <div className="space-y-4">
+                        <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+                          2. Tinh chỉnh cường độ nguồn sáng Bảo tàng
+                        </h5>
+
+                        <div>
+                          <div className="flex items-center justify-between text-xs">
+                            <label className="font-medium text-stone-200">
+                              Độ phơi sáng tổng thể (Exposure)
+                            </label>
+                            <span className="font-tabular font-semibold text-amber-300">
+                              {draftSettings.lightingExposure.toFixed(2)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.45}
+                            max={1.35}
+                            step={0.02}
+                            value={draftSettings.lightingExposure}
+                            onChange={(e) =>
+                              setDraftSettings({
+                                ...draftSettings,
+                                lightingExposure: parseFloat(e.target.value),
+                              })
+                            }
+                            className="mt-2 w-full accent-amber-400"
+                          />
+                          <p className="mt-1 text-[11px] text-stone-400">
+                            Mức 0.65 – 0.84 giúp không gian và hiện vật trầm thật, tránh bị cháy sáng.
+                          </p>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between text-xs">
+                            <label className="font-medium text-stone-200">
+                              Cường độ đèn rọi chính (Spot &amp; Key)
+                            </label>
+                            <span className="font-tabular font-semibold text-amber-300">
+                              {draftSettings.lightingKeyIntensity.toFixed(2)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.2}
+                            max={2.2}
+                            step={0.05}
+                            value={draftSettings.lightingKeyIntensity}
+                            onChange={(e) =>
+                              setDraftSettings({
+                                ...draftSettings,
+                                lightingKeyIntensity: parseFloat(e.target.value),
+                              })
+                            }
+                            className="mt-2 w-full accent-amber-400"
+                          />
+                          <p className="mt-1 text-[11px] text-stone-400">
+                            Điều chỉnh độ mạnh của chùm đèn rọi từ trên cao và đèn hướng chính vào hiện vật.
+                          </p>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between text-xs">
+                            <label className="font-medium text-stone-200">
+                              Ánh sáng môi trường &amp; Phản chiếu (Chống bóng giả)
+                            </label>
+                            <span className="font-tabular font-semibold text-amber-300">
+                              {draftSettings.lightingAmbientIntensity.toFixed(2)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.05}
+                            max={1.1}
+                            step={0.02}
+                            value={draftSettings.lightingAmbientIntensity}
+                            onChange={(e) =>
+                              setDraftSettings({
+                                ...draftSettings,
+                                lightingAmbientIntensity: parseFloat(e.target.value),
+                              })
+                            }
+                            className="mt-2 w-full accent-amber-400"
+                          />
+                          <p className="mt-1 text-[11px] text-stone-400">
+                            Giữ ở mức thấp (0.12 – 0.26) giúp khe rãnh sâu và bề mặt cổ không bị phủ lớp bóng trắng giả.
+                          </p>
+                        </div>
                       </div>
+
+                      <div className="space-y-4">
+                        <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+                          3. Nhiệt màu đèn Bảo tàng
+                        </h5>
+                        <div className="space-y-2.5">
+                          {LIGHTING_WARMTH_OPTIONS.map((opt) => {
+                            const active = draftSettings.lightingWarmth === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  setDraftSettings({ ...draftSettings, lightingWarmth: opt.id })
+                                }
+                                className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${
+                                  active
+                                    ? 'border-amber-400 bg-amber-950/35'
+                                    : 'border-stone-800 bg-[#1a1613] hover:border-amber-500/40'
+                                }`}
+                              >
+                                <div className="flex items-center gap-3">
+                                  <span
+                                    className="h-5 w-5 shrink-0 rounded-full border border-white/25"
+                                    style={{ backgroundColor: opt.swatch }}
+                                  />
+                                  <div>
+                                    <p className="text-xs font-semibold text-stone-100">{opt.label}</p>
+                                    <p className="font-tabular text-[11px] text-stone-400">
+                                      Nhiệt màu {opt.kelvin}
+                                    </p>
+                                  </div>
+                                </div>
+                                {active && (
+                                  <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-semibold text-stone-950">
+                                    Đang bật
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* SECTION B: LOBBY GLASS VITRINE LIGHTING */}
+                  <div className="space-y-5 rounded-2xl border border-amber-500/30 bg-amber-950/10 p-5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/20 pb-3">
+                      <div>
+                        <h4 className="font-editorial text-lg font-semibold text-amber-100">
+                          Phần 2 · Đèn Lồng kính 3 Thiết bị Đại sảnh
+                        </h4>
+                        <p className="text-xs text-stone-400">
+                          Điều chỉnh riêng ánh sáng và độ phản chiếu trên 3 mô hình 3D trong tủ kính trung tâm để đạt độ chân thực tối đa, không bị lóa hay giả nhựa.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const vRec = VITRINE_LIGHTING_PRESETS['vitrine-pinspot'].recommended;
+                          setDraftSettings((prev) => ({
+                            ...prev,
+                            vitrineLightingPreset: 'vitrine-pinspot',
+                            vitrineSpotIntensity: vRec.spotIntensity,
+                            vitrineModelReflection: vRec.modelReflection,
+                            vitrineInnerFill: vRec.innerFill,
+                            vitrineWarmth: vRec.warmth,
+                          }));
+                        }}
+                        className="rounded-lg border border-amber-500/35 bg-black/40 px-3 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-950/50"
+                      >
+                        Đặt lại chuẩn tủ kính chân thực
+                      </button>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+                        1. Chọn kiểu đèn lồng kính hay dùng
+                      </h5>
+                      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                        {VITRINE_LIGHTING_PRESET_ORDER.map((presetId) => {
+                          const preset = VITRINE_LIGHTING_PRESETS[presetId];
+                          const currentPreset = draftSettings.vitrineLightingPreset || 'vitrine-pinspot';
+                          const selected = currentPreset === presetId;
+                          return (
+                            <button
+                              key={presetId}
+                              type="button"
+                              onClick={() =>
+                                setDraftSettings((prev) => ({
+                                  ...prev,
+                                  vitrineLightingPreset: presetId,
+                                  vitrineSpotIntensity: preset.recommended.spotIntensity,
+                                  vitrineModelReflection: preset.recommended.modelReflection,
+                                  vitrineInnerFill: preset.recommended.innerFill,
+                                  vitrineWarmth: preset.recommended.warmth,
+                                }))
+                              }
+                              className={`flex flex-col rounded-xl border p-4 text-left transition-all ${
+                                selected
+                                  ? 'border-amber-400 bg-amber-950/40 shadow-lg'
+                                  : 'border-stone-800 bg-[#1a1613] hover:border-amber-500/40'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <span className="font-editorial text-base font-semibold text-amber-100">
+                                  {preset.label}
+                                </span>
+                                <span
+                                  className={`shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold ${
+                                    selected
+                                      ? 'bg-amber-400 text-stone-950'
+                                      : 'bg-stone-800 text-amber-300/90'
+                                  }`}
+                                >
+                                  {selected ? 'Đang chọn' : preset.badge}
+                                </span>
+                              </div>
+                              <p className="mt-2 text-xs leading-relaxed text-stone-300">
+                                {preset.description}
+                              </p>
+                              <div className="mt-3 flex flex-wrap gap-3 border-t border-stone-800/80 pt-2.5 font-tabular text-[11px] text-stone-400">
+                                <span>Rọi: {preset.recommended.spotIntensity.toFixed(2)}</span>
+                                <span>Phản chiếu: {preset.recommended.modelReflection.toFixed(2)}</span>
+                                <span>Trong kính: {preset.recommended.innerFill.toFixed(2)}</span>
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-5 rounded-xl border border-stone-800 bg-black/30 p-5 md:grid-cols-2">
+                      <div className="space-y-4">
+                        <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+                          2. Tinh chỉnh đèn 3 thiết bị trong lồng kính
+                        </h5>
+
+                        <div>
+                          <div className="flex items-center justify-between text-xs">
+                            <label className="font-medium text-stone-200">
+                              Cường độ 3 đèn rọi lồng kính
+                            </label>
+                            <span className="font-tabular font-semibold text-amber-300">
+                              {(draftSettings.vitrineSpotIntensity ?? 0.55).toFixed(2)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.1}
+                            max={1.8}
+                            step={0.05}
+                            value={draftSettings.vitrineSpotIntensity ?? 0.55}
+                            onChange={(e) =>
+                              setDraftSettings({
+                                ...draftSettings,
+                                vitrineSpotIntensity: parseFloat(e.target.value),
+                              })
+                            }
+                            className="mt-2 w-full accent-amber-400"
+                          />
+                          <p className="mt-1 text-[11px] text-stone-400">
+                            Mức 0.40 – 0.65 cho ánh sáng tập trung vừa đủ nổi khối, không bị cháy gắt bề mặt máy.
+                          </p>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between text-xs">
+                            <label className="font-medium text-stone-200">
+                              Độ phản chiếu bề mặt 3D (Chống sáng giả nhựa)
+                            </label>
+                            <span className="font-tabular font-semibold text-amber-300">
+                              {(draftSettings.vitrineModelReflection ?? 0.18).toFixed(2)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.04}
+                            max={0.8}
+                            step={0.02}
+                            value={draftSettings.vitrineModelReflection ?? 0.18}
+                            onChange={(e) =>
+                              setDraftSettings({
+                                ...draftSettings,
+                                vitrineModelReflection: parseFloat(e.target.value),
+                              })
+                            }
+                            className="mt-2 w-full accent-amber-400"
+                          />
+                          <p className="mt-1 text-[11px] text-stone-400">
+                            Hạ xuống 0.10 – 0.22 giúp vật liệu kim loại tối, sơn mờ và nhựa cổ nhìn thật như hiện vật ngoài đời.
+                          </p>
+                        </div>
+
+                        <div>
+                          <div className="flex items-center justify-between text-xs">
+                            <label className="font-medium text-stone-200">
+                              Đèn trần &amp; Ánh sáng nền bên trong kính
+                            </label>
+                            <span className="font-tabular font-semibold text-amber-300">
+                              {(draftSettings.vitrineInnerFill ?? 0.14).toFixed(2)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0}
+                            max={0.8}
+                            step={0.02}
+                            value={draftSettings.vitrineInnerFill ?? 0.14}
+                            onChange={(e) =>
+                              setDraftSettings({
+                                ...draftSettings,
+                                vitrineInnerFill: parseFloat(e.target.value),
+                              })
+                            }
+                            className="mt-2 w-full accent-amber-400"
+                          />
+                          <p className="mt-1 text-[11px] text-stone-400">
+                            Giữ thấp (0.06 – 0.18) để bóng đổ dưới chân thiết bị đậm nét và không làm bạc màu lớp nhung.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-4">
+                        <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+                          3. Nhiệt màu đèn lồng kính
+                        </h5>
+                        <div className="space-y-2.5">
+                          {LIGHTING_WARMTH_OPTIONS.map((opt) => {
+                            const active = (draftSettings.vitrineWarmth || 'warm-tungsten') === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  setDraftSettings({ ...draftSettings, vitrineWarmth: opt.id })
+                                }
+                                className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${
+                                  active
+                                    ? 'border-amber-400 bg-amber-950/35'
+                                    : 'border-stone-800 bg-[#1a1613] hover:border-amber-500/40'
+                                }`}
+                              >
+                                <div className="flex items-center gap-3">
+                                  <span
+                                    className="h-5 w-5 shrink-0 rounded-full border border-white/25"
+                                    style={{ backgroundColor: opt.swatch }}
+                                  />
+                                  <div>
+                                    <p className="text-xs font-semibold text-stone-100">{opt.label}</p>
+                                    <p className="font-tabular text-[11px] text-stone-400">
+                                      Nhiệt màu {opt.kelvin}
+                                    </p>
+                                  </div>
+                                </div>
+                                {active && (
+                                  <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-semibold text-stone-950">
+                                    Đang bật
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div className="rounded-lg border border-amber-500/20 bg-amber-950/20 p-3 text-xs leading-relaxed text-stone-300">
+                          <strong className="text-amber-200">Gợi ý để lồng kính nhìn thật nhất:</strong> Dùng{' '}
+                          <em>Đèn rọi Tủ kính Cổ vật</em> hoặc <em>Trầm sâu Tương phản</em>, giữ Phản chiếu 3D quanh{' '}
+                          <span className="font-tabular text-amber-200">0.10 – 0.18</span> và Đèn nền trong kính{' '}
+                          <span className="font-tabular text-amber-200">0.08 – 0.16</span>.
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex justify-end pt-1">
+                      <button
+                        type="button"
+                        onClick={handleSaveSettings}
+                        disabled={savingSettings}
+                        className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-5 py-2.5 text-xs font-semibold text-stone-950 disabled:opacity-60"
+                      >
+                        <Save className="h-4 w-4" />
+                        <span>{savingSettings ? 'Đang lưu...' : 'Lưu toàn bộ cấu hình đèn'}</span>
+                      </button>
                     </div>
                   </div>
                 </div>

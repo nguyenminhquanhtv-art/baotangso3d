@@ -1,4 +1,9 @@
-import { ExhibitLightingPreset, LightingWarmth, MuseumSettings } from '../types/museum';
+import {
+  ExhibitLightingPreset,
+  LightingWarmth,
+  MuseumSettings,
+  VitrineLightingPreset,
+} from '../types/museum';
 
 export interface LightingPresetConfig {
   id: ExhibitLightingPreset;
@@ -328,5 +333,190 @@ export function computeViewerLighting(
     miniSpotColor: palette.spotColor,
     miniSpotLensEmissive: palette.lensEmissive,
     bgHex: preset.bgHex,
+  };
+}
+
+export interface VitrineLightingPresetConfig {
+  id: VitrineLightingPreset;
+  label: string;
+  shortLabel: string;
+  badge: string;
+  description: string;
+  recommended: {
+    spotIntensity: number;
+    modelReflection: number;
+    innerFill: number;
+    warmth: LightingWarmth;
+  };
+  beamOpacity: number;
+  angleScale: number;
+}
+
+export const VITRINE_LIGHTING_PRESETS: Record<VitrineLightingPreset, VitrineLightingPresetConfig> = {
+  'vitrine-pinspot': {
+    id: 'vitrine-pinspot',
+    label: 'Đèn rọi Tủ kính Cổ vật',
+    shortLabel: 'Rọi Tủ kính',
+    badge: 'Mặc định chân thực',
+    description:
+      'Chùm rọi hẹp dịu từ trần kính, giảm phản chiếu môi trường để vỏ máy, kim loại và gỗ trong tủ kính trầm thật, không bị sáng giả.',
+    recommended: {
+      spotIntensity: 0.55,
+      modelReflection: 0.18,
+      innerFill: 0.14,
+      warmth: 'warm-tungsten',
+    },
+    beamOpacity: 0.032,
+    angleScale: 0.9,
+  },
+  'vitrine-dramatic': {
+    id: 'vitrine-dramatic',
+    label: 'Trầm sâu Tương phản (Sân khấu)',
+    shortLabel: 'Trầm sâu Tủ kính',
+    badge: 'Sang trọng chiều sâu',
+    description:
+      'Tắt gần hết ánh sáng phụ bên trong lồng kính, chỉ giữ điểm rọi hẹp tạo khối sáng tối rõ nét trên 3 hiện vật trung tâm.',
+    recommended: {
+      spotIntensity: 0.68,
+      modelReflection: 0.1,
+      innerFill: 0.06,
+      warmth: 'candle-amber',
+    },
+    beamOpacity: 0.04,
+    angleScale: 0.78,
+  },
+  'vitrine-warm-halo': {
+    id: 'vitrine-warm-halo',
+    label: 'Đèn Chùm Vàng ấm Hào quang',
+    shortLabel: 'Vàng ấm Tủ kính',
+    badge: 'Hoài cổ ấm áp',
+    description:
+      'Ánh sáng vàng nến 2700K êm dịu phủ đều quanh bệ nhung đỏ trong lồng kính, vừa giữ chất cổ điển vừa dễ nhìn chi tiết.',
+    recommended: {
+      spotIntensity: 0.74,
+      modelReflection: 0.24,
+      innerFill: 0.24,
+      warmth: 'candle-amber',
+    },
+    beamOpacity: 0.038,
+    angleScale: 1.04,
+  },
+  'vitrine-anti-glare': {
+    id: 'vitrine-anti-glare',
+    label: 'Tản sáng Dịu Chống lóa Kính',
+    shortLabel: 'Chống lóa Kính',
+    badge: 'Hạn chế bóng lóa',
+    description:
+      'Làm mềm tia rọi và hạn chế quầng sáng gắt trên vỏ máy bóng hoặc mặt kính trước, phù hợp khi quay phim / chụp ảnh màn hình.',
+    recommended: {
+      spotIntensity: 0.46,
+      modelReflection: 0.15,
+      innerFill: 0.2,
+      warmth: 'warm-tungsten',
+    },
+    beamOpacity: 0.015,
+    angleScale: 1.15,
+  },
+  'vitrine-inspection': {
+    id: 'vitrine-inspection',
+    label: 'Soi rõ Chi tiết Kỹ thuật',
+    shortLabel: 'Soi chi tiết Kính',
+    badge: 'Sáng rõ sắc nét',
+    description:
+      'Ánh sáng trắng trung tính 4800K giúp nhìn rõ bảng tên đồng, nút vặn, ống kính và cấu trúc máy ngay từ ngoài đại sảnh.',
+    recommended: {
+      spotIntensity: 1.02,
+      modelReflection: 0.34,
+      innerFill: 0.34,
+      warmth: 'neutral-gallery',
+    },
+    beamOpacity: 0.042,
+    angleScale: 1.08,
+  },
+};
+
+export const VITRINE_LIGHTING_PRESET_ORDER: VitrineLightingPreset[] = [
+  'vitrine-pinspot',
+  'vitrine-dramatic',
+  'vitrine-warm-halo',
+  'vitrine-anti-glare',
+  'vitrine-inspection',
+];
+
+export function sanitizeVitrineLightingPreset(
+  value: unknown,
+  fallback: VitrineLightingPreset = 'vitrine-pinspot'
+): VitrineLightingPreset {
+  if (
+    value === 'vitrine-pinspot' ||
+    value === 'vitrine-dramatic' ||
+    value === 'vitrine-warm-halo' ||
+    value === 'vitrine-anti-glare' ||
+    value === 'vitrine-inspection'
+  ) {
+    return value;
+  }
+  return fallback;
+}
+
+export interface ComputedVitrineLighting {
+  presetId: VitrineLightingPreset;
+  spotIntensity: number;
+  modelReflection: number;
+  innerPointIntensity: number;
+  bulbEmissiveIntensity: number;
+  riserGlowOpacity: number;
+  beamOpacity: number;
+  angleScale: number;
+  spotColor: number;
+  innerColor: number;
+  bulbColor: number;
+}
+
+export function computeVitrineLighting(
+  settings?: Pick<
+    MuseumSettings,
+    | 'vitrineLightingPreset'
+    | 'vitrineSpotIntensity'
+    | 'vitrineModelReflection'
+    | 'vitrineInnerFill'
+    | 'vitrineWarmth'
+  >
+): ComputedVitrineLighting {
+  const presetId = sanitizeVitrineLightingPreset(settings?.vitrineLightingPreset, 'vitrine-pinspot');
+  const preset = VITRINE_LIGHTING_PRESETS[presetId];
+  const spotIntensity = clampLightingNumber(
+    settings?.vitrineSpotIntensity,
+    0.1,
+    1.8,
+    preset.recommended.spotIntensity
+  );
+  const modelReflection = clampLightingNumber(
+    settings?.vitrineModelReflection,
+    0.04,
+    0.8,
+    preset.recommended.modelReflection
+  );
+  const innerFill = clampLightingNumber(
+    settings?.vitrineInnerFill,
+    0,
+    0.8,
+    preset.recommended.innerFill
+  );
+  const warmth = sanitizeLightingWarmth(settings?.vitrineWarmth, preset.recommended.warmth);
+  const palette = getWarmthPalette(warmth);
+
+  return {
+    presetId,
+    spotIntensity,
+    modelReflection,
+    innerPointIntensity: Math.round(innerFill * 1.15 * 100) / 100,
+    bulbEmissiveIntensity: Math.round((0.18 + innerFill * 1.15) * 100) / 100,
+    riserGlowOpacity: Math.round(Math.min(0.18, 0.02 + innerFill * 0.22) * 1000) / 1000,
+    beamOpacity: Math.round(Math.min(0.085, preset.beamOpacity * (0.45 + spotIntensity * 0.75)) * 1000) / 1000,
+    angleScale: preset.angleScale,
+    spotColor: palette.spotColor,
+    innerColor: palette.keyColor,
+    bulbColor: palette.lensEmissive,
   };
 }

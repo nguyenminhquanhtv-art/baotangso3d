@@ -19,6 +19,7 @@ import {
   clampLightingNumber,
   sanitizeLightingPreset,
   sanitizeLightingWarmth,
+  sanitizeVitrineLightingPreset,
 } from './lightingPresets';
 import {
   MuseumExhibit,
@@ -91,6 +92,24 @@ export function subscribeMuseumSettings(
         return;
       }
       const raw = snapshot.data();
+      const rawTextStyles =
+        raw.textStyles && typeof raw.textStyles === 'object' && !Array.isArray(raw.textStyles)
+          ? (raw.textStyles as Record<string, unknown>)
+          : {};
+      const rawMaintAuth =
+        rawTextStyles._maintAuth &&
+        typeof rawTextStyles._maintAuth === 'object' &&
+        !Array.isArray(rawTextStyles._maintAuth)
+          ? (rawTextStyles._maintAuth as Record<string, unknown>)
+          : null;
+      const rawVitrineLighting =
+        rawTextStyles._vitrineLighting &&
+        typeof rawTextStyles._vitrineLighting === 'object' &&
+        !Array.isArray(rawTextStyles._vitrineLighting)
+          ? (rawTextStyles._vitrineLighting as Record<string, unknown>)
+          : null;
+      const rawSalt = String(rawMaintAuth?.salt || raw.maintenancePasscodeSalt || '').trim();
+      const rawHash = String(rawMaintAuth?.hash || raw.maintenancePasscodeHash || '').trim();
       onData(
         {
           siteTitle: sanitizeString(raw.siteTitle, 120, DEFAULT_MUSEUM_SETTINGS.siteTitle),
@@ -186,6 +205,32 @@ export function subscribeMuseumSettings(
             raw.lightingWarmth,
             DEFAULT_MUSEUM_SETTINGS.lightingWarmth
           ),
+          vitrineLightingPreset: sanitizeVitrineLightingPreset(
+            rawVitrineLighting?.preset,
+            DEFAULT_MUSEUM_SETTINGS.vitrineLightingPreset || 'vitrine-pinspot'
+          ),
+          vitrineSpotIntensity: clampLightingNumber(
+            rawVitrineLighting?.spotIntensity,
+            0.1,
+            1.8,
+            DEFAULT_MUSEUM_SETTINGS.vitrineSpotIntensity ?? 0.55
+          ),
+          vitrineModelReflection: clampLightingNumber(
+            rawVitrineLighting?.modelReflection,
+            0.04,
+            0.8,
+            DEFAULT_MUSEUM_SETTINGS.vitrineModelReflection ?? 0.18
+          ),
+          vitrineInnerFill: clampLightingNumber(
+            rawVitrineLighting?.innerFill,
+            0,
+            0.8,
+            DEFAULT_MUSEUM_SETTINGS.vitrineInnerFill ?? 0.14
+          ),
+          vitrineWarmth: sanitizeLightingWarmth(
+            rawVitrineLighting?.warmth,
+            DEFAULT_MUSEUM_SETTINGS.vitrineWarmth || 'warm-tungsten'
+          ),
           maintenanceMode: Boolean(raw.maintenanceMode),
           maintenanceMessage: sanitizeString(
             raw.maintenanceMessage,
@@ -193,12 +238,8 @@ export function subscribeMuseumSettings(
             DEFAULT_MUSEUM_SETTINGS.maintenanceMessage ||
               'Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì'
           ),
-          maintenancePasscodeSalt: /^[0-9a-f]{32}$/i.test(String(raw.maintenancePasscodeSalt || ''))
-            ? String(raw.maintenancePasscodeSalt).toLowerCase()
-            : '',
-          maintenancePasscodeHash: /^[0-9a-f]{64}$/i.test(String(raw.maintenancePasscodeHash || ''))
-            ? String(raw.maintenancePasscodeHash).toLowerCase()
-            : '',
+          maintenancePasscodeSalt: /^[0-9a-f]{32}$/i.test(rawSalt) ? rawSalt.toLowerCase() : '',
+          maintenancePasscodeHash: /^[0-9a-f]{64}$/i.test(rawHash) ? rawHash.toLowerCase() : '',
           driveFolderId: sanitizeString(raw.driveFolderId, 128, ''),
           customFieldDefs: Array.isArray(raw.customFieldDefs)
             ? raw.customFieldDefs.slice(0, 15)
@@ -214,7 +255,7 @@ export function subscribeMuseumSettings(
               ? raw.lobbyHistoryPaintings.slice(0, 16)
               : DEFAULT_MUSEUM_SETTINGS.lobbyHistoryPaintings,
           lobbyVitrineExhibitIds: sanitizeLobbyVitrineIds(raw.lobbyVitrineExhibitIds),
-          textStyles: sanitizeTextStyleMap(raw.textStyles, 40),
+          textStyles: sanitizeTextStyleMap(raw.textStyles, 38),
         },
         true
       );
@@ -427,12 +468,6 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       DEFAULT_MUSEUM_SETTINGS.maintenanceMessage ||
         'Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì'
     ),
-    ...(settings.maintenancePasscodeSalt && /^[0-9a-f]{32}$/i.test(settings.maintenancePasscodeSalt)
-      ? { maintenancePasscodeSalt: settings.maintenancePasscodeSalt.toLowerCase() }
-      : {}),
-    ...(settings.maintenancePasscodeHash && /^[0-9a-f]{64}$/i.test(settings.maintenancePasscodeHash)
-      ? { maintenancePasscodeHash: settings.maintenancePasscodeHash.toLowerCase() }
-      : {}),
     driveFolderId: sanitizeString(settings.driveFolderId.trim(), 128, ''),
     customFieldDefs: settings.customFieldDefs.slice(0, 15).map((f) => {
       const fs = sanitizeFontSize(f.fontSize);
@@ -507,7 +542,28 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
         };
       }),
     lobbyVitrineExhibitIds: sanitizeLobbyVitrineIds(settings.lobbyVitrineExhibitIds),
-    textStyles: sanitizeTextStyleMap(settings.textStyles, 40),
+    textStyles: (() => {
+      const nextStyles = sanitizeTextStyleMap(settings.textStyles, 38) as Record<string, unknown>;
+      if (
+        settings.maintenancePasscodeSalt &&
+        settings.maintenancePasscodeHash &&
+        /^[0-9a-f]{32}$/i.test(settings.maintenancePasscodeSalt) &&
+        /^[0-9a-f]{64}$/i.test(settings.maintenancePasscodeHash)
+      ) {
+        nextStyles._maintAuth = {
+          salt: settings.maintenancePasscodeSalt.toLowerCase(),
+          hash: settings.maintenancePasscodeHash.toLowerCase(),
+        };
+      }
+      nextStyles._vitrineLighting = {
+        preset: sanitizeVitrineLightingPreset(settings.vitrineLightingPreset, 'vitrine-pinspot'),
+        spotIntensity: clampLightingNumber(settings.vitrineSpotIntensity, 0.1, 1.8, 0.55),
+        modelReflection: clampLightingNumber(settings.vitrineModelReflection, 0.04, 0.8, 0.18),
+        innerFill: clampLightingNumber(settings.vitrineInnerFill, 0, 0.8, 0.14),
+        warmth: sanitizeLightingWarmth(settings.vitrineWarmth, 'warm-tungsten'),
+      };
+      return nextStyles;
+    })(),
     updatedBy: uid,
     updatedAt: serverTimestamp(),
   };
@@ -531,8 +587,10 @@ export async function saveMaintenancePasscodeToCloud(
   }
   try {
     await updateDoc(doc(db, 'settings', 'museum'), {
-      maintenancePasscodeSalt: cleanSalt,
-      maintenancePasscodeHash: cleanHash,
+      'textStyles._maintAuth': {
+        salt: cleanSalt,
+        hash: cleanHash,
+      },
       updatedBy: uid,
       updatedAt: serverTimestamp(),
     });

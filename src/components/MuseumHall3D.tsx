@@ -28,6 +28,7 @@ import { resolveDriveMediaUrl } from '../lib/driveService';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
 import {
   clampLightingNumber,
+  computeVitrineLighting,
   getWarmthPalette,
   sanitizeLightingWarmth,
 } from '../lib/lightingPresets';
@@ -1725,9 +1726,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       weight: number;
       tintHex?: number;
     }> = [];
+    const vitrineSpotEntries: Array<{
+      light: THREE.SpotLight;
+      baseWeight: number;
+      baseAngle: number;
+    }> = [];
+    const vitrineModelMaterials: THREE.MeshStandardMaterial[] = [];
     let lobbyVitrineInnerPoint: THREE.PointLight | null = null;
+    let vitrineBulbMat: THREE.MeshStandardMaterial | null = null;
+    let vitrineGlowMatRef: THREE.MeshBasicMaterial | null = null;
     let lobbyBeamShaderMat: THREE.ShaderMaterial | null = null;
     let carpetBeamShaderMat: THREE.ShaderMaterial | null = null;
+    let currentVitrineReflection = computeVitrineLighting(settingsRef.current).modelReflection;
 
     const applyHallLighting = (s: MuseumSettings, corridorBlend = room === 'lobby' ? 0 : 1) => {
       const exp = clampLightingNumber(s.lightingExposure, 0.45, 1.35, 0.78);
@@ -1735,15 +1745,17 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const ambVal = clampLightingNumber(s.lightingAmbientIntensity, 0.05, 1.1, 0.24);
       const warmth = sanitizeLightingWarmth(s.lightingWarmth, 'warm-tungsten');
       const palette = getWarmthPalette(warmth);
+      const vitrineCfg = computeVitrineLighting(s);
+      currentVitrineReflection = vitrineCfg.modelReflection;
 
       const presetEnvBoost =
         s.lightingPreset === 'chiaroscuro'
-          ? 0.84
+          ? 0.8
           : s.lightingPreset === 'studio-restoration'
           ? 1.15
           : 1.0;
 
-      const lobbyAmbientScale = THREE.MathUtils.lerp(0.96, 1.0, corridorBlend);
+      const lobbyAmbientScale = THREE.MathUtils.lerp(0.94, 1.0, corridorBlend);
 
       if (scene.background instanceof THREE.Color) {
         scene.background.copy(_lobbyBgColor).lerp(_corridorBgColor, corridorBlend);
@@ -1753,55 +1765,70 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         scene.fog.density = THREE.MathUtils.lerp(0.0115, 0.013, corridorBlend);
       }
 
-      renderer.toneMappingExposure = THREE.MathUtils.clamp(exp * 1.18, 0.86, 1.38);
+      renderer.toneMappingExposure = THREE.MathUtils.clamp(exp * 1.06, 0.5, 1.36);
       scene.environmentIntensity = THREE.MathUtils.clamp(
-        (0.28 + ambVal * 0.76) * presetEnvBoost * THREE.MathUtils.lerp(0.95, 1.0, corridorBlend),
-        0.36,
+        (0.15 + ambVal * 0.68) * presetEnvBoost * THREE.MathUtils.lerp(0.92, 1.0, corridorBlend),
+        0.15,
         0.95
       );
       hemiLight.intensity = THREE.MathUtils.clamp(
-        (0.62 + ambVal * 1.65) * lobbyAmbientScale,
-        0.68,
-        1.8
+        (0.5 + ambVal * 1.45) * lobbyAmbientScale,
+        0.44,
+        1.75
       );
       hemiLight.color.setHex(palette.hemiSky);
       hemiLight.groundColor.setHex(palette.hemiGround);
 
       keyLight.intensity = THREE.MathUtils.clamp(
-        THREE.MathUtils.lerp(0.96 + keyVal * 0.92, 0.85 + keyVal * 0.85, corridorBlend),
-        0.95,
-        2.45
+        THREE.MathUtils.lerp(0.84 + keyVal * 0.88, 0.8 + keyVal * 0.85, corridorBlend),
+        0.65,
+        2.35
       );
       keyLight.color.setHex(palette.keyColor);
 
       accentPoint.intensity = THREE.MathUtils.clamp(
-        (1.25 + keyVal * 1.45) * THREE.MathUtils.lerp(0.9, 1.0, corridorBlend),
-        1.2,
-        3.6
+        (0.86 + keyVal * 1.16) * THREE.MathUtils.lerp(0.86, 1.0, corridorBlend),
+        0.7,
+        3.1
       );
       accentPoint.color.setHex(palette.spotColor);
 
-      const spotScale = THREE.MathUtils.clamp(0.82 + keyVal * 0.85, 0.68, 2.4);
+      const spotScale = THREE.MathUtils.clamp(0.75 + keyVal * 0.85, 0.55, 2.35);
       for (const entry of lobbySpotEntries) {
         entry.light.intensity = entry.weight * spotScale;
         entry.light.color.setHex(entry.tintHex ?? palette.spotColor);
       }
+      for (const vEntry of vitrineSpotEntries) {
+        vEntry.light.intensity = vEntry.baseWeight * vitrineCfg.spotIntensity;
+        vEntry.light.angle = THREE.MathUtils.clamp(
+          vEntry.baseAngle * vitrineCfg.angleScale,
+          Math.PI / 18,
+          Math.PI / 4
+        );
+        vEntry.light.color.setHex(vitrineCfg.spotColor);
+      }
+      for (const vMat of vitrineModelMaterials) {
+        vMat.envMapIntensity = vitrineCfg.modelReflection;
+      }
       if (lobbyVitrineInnerPoint) {
-        lobbyVitrineInnerPoint.intensity = THREE.MathUtils.clamp(0.55 * spotScale, 0.35, 1.05);
-        lobbyVitrineInnerPoint.color.setHex(palette.keyColor);
+        lobbyVitrineInnerPoint.intensity = vitrineCfg.innerPointIntensity;
+        lobbyVitrineInnerPoint.color.setHex(vitrineCfg.innerColor);
+      }
+      if (vitrineBulbMat) {
+        vitrineBulbMat.emissive.setHex(vitrineCfg.bulbColor);
+        vitrineBulbMat.emissiveIntensity = vitrineCfg.bulbEmissiveIntensity;
+      }
+      if (vitrineGlowMatRef) {
+        vitrineGlowMatRef.opacity = vitrineCfg.riserGlowOpacity;
       }
       if (lobbyBeamShaderMat) {
-        lobbyBeamShaderMat.uniforms.uColor.value.setHex(palette.spotColor);
-        lobbyBeamShaderMat.uniforms.uOpacity.value = THREE.MathUtils.clamp(
-          0.055 + keyVal * 0.025,
-          0.035,
-          0.095
-        );
+        lobbyBeamShaderMat.uniforms.uColor.value.setHex(vitrineCfg.spotColor);
+        lobbyBeamShaderMat.uniforms.uOpacity.value = vitrineCfg.beamOpacity;
       }
       if (carpetBeamShaderMat) {
         carpetBeamShaderMat.uniforms.uOpacity.value = THREE.MathUtils.clamp(
-          0.038 + keyVal * 0.02,
-          0.028,
+          0.036 + keyVal * 0.02,
+          0.025,
           0.075
         );
       }
@@ -2426,6 +2453,26 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       });
     };
 
+    const registerVitrineModelMaterials = (root: THREE.Object3D) => {
+      root.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh;
+          mesh.castShadow = !isSoftwareGl;
+          mesh.receiveShadow = true;
+          if (mesh.material) {
+            const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+            for (const m of mats) {
+              if ('envMapIntensity' in m) {
+                const std = m as THREE.MeshStandardMaterial;
+                std.envMapIntensity = currentVitrineReflection;
+                vitrineModelMaterials.push(std);
+              }
+            }
+          }
+        }
+      });
+    };
+
     const mountLobbyVitrineExhibit = (
       ex: MuseumExhibit,
       holder: THREE.Group,
@@ -2435,13 +2482,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (ex.proceduralModelKey && ex.proceduralModelKey !== 'none') {
           const { group: procModel } = buildProceduralExhibit(ex.proceduralModelKey, isSoftwareGl);
           normalizeAndGroundModel(procModel, maxFitSize);
-          procModel.traverse((child) => {
-            if ((child as THREE.Mesh).isMesh) {
-              const mesh = child as THREE.Mesh;
-              mesh.castShadow = !isSoftwareGl;
-              mesh.receiveShadow = true;
-            }
-          });
+          registerVitrineModelMaterials(procModel);
           holder.add(procModel);
           return;
         }
@@ -2464,8 +2505,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             map: placeholderTex,
             roughness: 0.35,
             metalness: 0.05,
+            envMapIntensity: currentVitrineReflection,
           })
         );
+        vitrineModelMaterials.push(photoMat);
         const photoFace = new THREE.Mesh(
           registerDisposable(new THREE.PlaneGeometry(0.82, 0.62)),
           photoMat
@@ -2513,21 +2556,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 }
                 const model = gltf.scene;
                 normalizeAndGroundModel(model, maxFitSize);
-                model.traverse((child) => {
-                  if ((child as THREE.Mesh).isMesh) {
-                    const mesh = child as THREE.Mesh;
-                    mesh.castShadow = !isSoftwareGl;
-                    mesh.receiveShadow = true;
-                    if (mesh.material) {
-                      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-                      for (const m of mats) {
-                        if ('envMapIntensity' in m) {
-                          (m as THREE.MeshStandardMaterial).envMapIntensity = 0.52;
-                        }
-                      }
-                    }
-                  }
-                });
+                registerVitrineModelMaterials(model);
                 holder.remove(loadingPlaceholder);
                 loadingPlaceholder.traverse((child) => {
                   const m = child as THREE.Mesh;
@@ -4325,9 +4354,19 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         vitrineGroup.add(rz);
       }
 
+      vitrineBulbMat = registerDisposable(
+        new THREE.MeshStandardMaterial({
+          color: 0x3b2c1a,
+          emissive: 0xffd78a,
+          emissiveIntensity: 0.34,
+          roughness: 0.38,
+          metalness: 0.1,
+        })
+      );
+
       const innerLightBar = new THREE.Mesh(
         registerDisposable(new THREE.BoxGeometry(5.8, 0.018, 0.036)),
-        sconceBulbMat
+        vitrineBulbMat
       );
       innerLightBar.position.set(0, vTopY - 0.024, 0);
       vitrineGroup.add(innerLightBar);
@@ -4339,13 +4378,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         microCan.position.set(mx, vTopY - 0.045, 0);
         vitrineGroup.add(microCan);
 
-        const microLens = new THREE.Mesh(microLensGeo, sconceBulbMat);
+        const microLens = new THREE.Mesh(microLensGeo, vitrineBulbMat);
         microLens.rotation.x = Math.PI / 2;
         microLens.position.set(mx, vTopY - 0.084, 0);
         vitrineGroup.add(microLens);
       }
 
-      lobbyVitrineInnerPoint = new THREE.PointLight(0xffe4b8, 0.55, 4.8, 1.75);
+      lobbyVitrineInnerPoint = new THREE.PointLight(0xffe4b8, 0.16, 4.2, 2.0);
       lobbyVitrineInnerPoint.position.set(0, vTopY - 0.16, vitrineZ);
       scene.add(lobbyVitrineInnerPoint);
 
@@ -4481,11 +4520,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         new THREE.MeshBasicMaterial({
           map: warmGlowTex,
           transparent: true,
-          opacity: 0.14,
+          opacity: 0.05,
           depthWrite: false,
           blending: THREE.AdditiveBlending,
         })
       );
+      vitrineGlowMatRef = vitrineGlowMat;
       const miniPlaqueFootGeo = registerDisposable(new THREE.BoxGeometry(0.58, 0.024, 0.14));
       const miniPlaqueBackingGeo = registerDisposable(new THREE.BoxGeometry(0.98, 0.25, 0.028));
       const miniPlaqueFaceGeo = registerDisposable(new THREE.PlaneGeometry(0.94, 0.22));
@@ -4631,8 +4671,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         distance: number;
         withBeam?: boolean;
         castShadow?: boolean;
+        isVitrine?: boolean;
       }) => {
-        const spot = new THREE.SpotLight(0xffe4ad, opts.weight, opts.distance, opts.angle, 0.86, 1.75);
+        const spot = new THREE.SpotLight(0xffe4ad, opts.weight, opts.distance, opts.angle, 0.88, 1.85);
         spot.position.copy(opts.from);
         spot.target.position.copy(opts.to);
         if (opts.castShadow && !isSoftwareGl) {
@@ -4647,7 +4688,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         }
         scene.add(spot);
         scene.add(spot.target);
-        lobbySpotEntries.push({ light: spot, weight: opts.weight });
+        if (opts.isVitrine) {
+          vitrineSpotEntries.push({ light: spot, baseWeight: opts.weight, baseAngle: opts.angle });
+        } else {
+          lobbySpotEntries.push({ light: spot, weight: opts.weight });
+        }
 
         // Sculpted gimbal spotlight fixture oriented cleanly toward target
         const fixture = new THREE.Group();
@@ -4662,7 +4707,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         can.rotation.x = Math.PI / 2;
         fixture.add(can);
 
-        const lens = new THREE.Mesh(spotCanLensGeo, sconceBulbMat);
+        const lens = new THREE.Mesh(spotCanLensGeo, opts.isVitrine ? vitrineBulbMat || sconceBulbMat : sconceBulbMat);
         lens.position.set(0, 0, 0.135);
         fixture.add(lens);
         scene.add(fixture);
@@ -4701,13 +4746,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         addMuseumArtSpot({
           from: cam,
           to: new THREE.Vector3(sx, 1.58, vitrineZ),
-          weight: isCenterSpot ? 1.32 : 1.15,
+          weight: isCenterSpot ? 1.05 : 0.92,
           angle: isCenterSpot ? Math.PI / 8.5 : Math.PI / 13,
           distance: 15,
           withBeam: true,
           castShadow: false,
+          isVitrine: true,
         });
       });
+      applyHallLighting(settingsRef.current);
 
       // Grazing Accent Spotlights for Gala Stage Backdrop & Grand 16:9 Lobby TV (lean count to stay well within WebGL uniform budgets)
       addMuseumArtSpot({
@@ -6844,6 +6891,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     settings.lightingKeyIntensity,
     settings.lightingAmbientIntensity,
     settings.lightingWarmth,
+    settings.vitrineLightingPreset,
+    settings.vitrineSpotIntensity,
+    settings.vitrineModelReflection,
+    settings.vitrineInnerFill,
+    settings.vitrineWarmth,
   ]);
 
   const guestbookAsPaintings: GalleryPainting[] = useMemo(

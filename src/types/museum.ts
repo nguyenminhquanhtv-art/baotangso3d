@@ -44,6 +44,12 @@ export type ExhibitLightingPreset =
   | 'chiaroscuro'
   | 'soft-museum'
   | 'studio-restoration';
+export type VitrineLightingPreset =
+  | 'vitrine-pinspot'
+  | 'vitrine-dramatic'
+  | 'vitrine-warm-halo'
+  | 'vitrine-anti-glare'
+  | 'vitrine-inspection';
 export type LightingWarmth = 'candle-amber' | 'warm-tungsten' | 'neutral-gallery';
 
 export interface MuseumSettings {
@@ -85,6 +91,11 @@ export interface MuseumSettings {
   lightingKeyIntensity: number;
   lightingAmbientIntensity: number;
   lightingWarmth: LightingWarmth;
+  vitrineLightingPreset?: VitrineLightingPreset;
+  vitrineSpotIntensity?: number;
+  vitrineModelReflection?: number;
+  vitrineInnerFill?: number;
+  vitrineWarmth?: LightingWarmth;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
   maintenancePasscodeSalt?: string;

@@ -537,12 +537,31 @@ async function startServer() {
             fields?: {
               maintenancePasscodeSalt?: { stringValue?: string };
               maintenancePasscodeHash?: { stringValue?: string };
+              textStyles?: {
+                mapValue?: {
+                  fields?: {
+                    _maintAuth?: {
+                      mapValue?: {
+                        fields?: {
+                          salt?: { stringValue?: string };
+                          hash?: { stringValue?: string };
+                        };
+                      };
+                    };
+                  };
+                };
+              };
             };
           };
-          const salt = String(doc.fields?.maintenancePasscodeSalt?.stringValue || '')
+          const nested = doc.fields?.textStyles?.mapValue?.fields?._maintAuth?.mapValue?.fields;
+          const salt = String(
+            nested?.salt?.stringValue || doc.fields?.maintenancePasscodeSalt?.stringValue || ''
+          )
             .trim()
             .toLowerCase();
-          const hash = String(doc.fields?.maintenancePasscodeHash?.stringValue || '')
+          const hash = String(
+            nested?.hash?.stringValue || doc.fields?.maintenancePasscodeHash?.stringValue || ''
+          )
             .trim()
             .toLowerCase();
           if (/^[0-9a-f]{32}$/.test(salt) && /^[0-9a-f]{64}$/.test(hash)) {
