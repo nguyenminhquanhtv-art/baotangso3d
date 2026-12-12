@@ -133,7 +133,7 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
     return;
   }
 
-  if (!verifyMaintenancePasscode(passcode)) {
+  if (!(await verifyMaintenancePasscode(passcode))) {
     const nextCount = rec && rec.resetAt > now ? rec.count + 1 : 1;
     attemptsByIp.set(ip, { count: nextCount, resetAt: now + 10 * 60 * 1000 });
     res.statusCode = 401;

@@ -11,6 +11,7 @@ import {
   serverTimestamp,
   setDoc,
   Timestamp,
+  updateDoc,
   where,
 } from 'firebase/firestore';
 import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS } from '../data/defaultMuseumData';
@@ -515,6 +516,28 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
     await setDoc(doc(db, 'settings', 'museum'), payload, { merge: false });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, SETTINGS_DOC_PATH);
+  }
+}
+
+export async function saveMaintenancePasscodeToCloud(
+  salt: string,
+  hash: string,
+  uid: string
+): Promise<void> {
+  const cleanSalt = salt.trim().toLowerCase();
+  const cleanHash = hash.trim().toLowerCase();
+  if (!/^[0-9a-f]{32}$/.test(cleanSalt) || !/^[0-9a-f]{64}$/.test(cleanHash)) {
+    throw new Error('Dữ liệu mã hóa mật khẩu bảo trì không hợp lệ.');
+  }
+  try {
+    await updateDoc(doc(db, 'settings', 'museum'), {
+      maintenancePasscodeSalt: cleanSalt,
+      maintenancePasscodeHash: cleanHash,
+      updatedBy: uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, SETTINGS_DOC_PATH);
   }
 }
 

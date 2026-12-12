@@ -56,6 +56,7 @@ import {
   getVietnamDateKey,
   resetAllVisitStats,
   saveExhibit,
+  saveMaintenancePasscodeToCloud,
   saveMuseumSettings,
   seedDefaultCollectionToCloud,
   subscribeVisitStats,
@@ -201,6 +202,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [newMaintPwd, setNewMaintPwd] = useState('');
   const [confirmMaintPwd, setConfirmMaintPwd] = useState('');
   const [savingMaintPwd, setSavingMaintPwd] = useState(false);
+  const [maintPwdFeedback, setMaintPwdFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Visitor analytics state
   const [visitOverview, setVisitOverview] = useState<MuseumVisitStats | null>(null);
@@ -921,27 +923,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   const handleChangeMaintenancePassword = async (e: React.FormEvent) => {
     e.preventDefault();
+    setMaintPwdFeedback(null);
     if (!firebaseUser && !(backendAvailable && adminToken)) {
-      setStatusMessage({
-        type: 'err',
-        text: 'Vui lòng đăng nhập tài khoản Google chủ sở hữu để đổi mật khẩu bảo trì.',
-      });
+      const msg = 'Vui lòng đăng nhập tài khoản Google chủ sở hữu để đổi mật khẩu bảo trì.';
+      setMaintPwdFeedback({ type: 'err', text: msg });
+      setStatusMessage({ type: 'err', text: msg });
       return;
     }
     const trimmed = newMaintPwd.trim();
     const confirmed = confirmMaintPwd.trim();
     if (trimmed.length < 6 || trimmed.length > 128) {
-      setStatusMessage({
-        type: 'err',
-        text: 'Mật khẩu bảo trì mới phải có từ 6 đến 128 ký tự.',
-      });
+      const msg = 'Mật khẩu bảo trì mới phải có từ 6 đến 128 ký tự.';
+      setMaintPwdFeedback({ type: 'err', text: msg });
+      setStatusMessage({ type: 'err', text: msg });
       return;
     }
     if (trimmed !== confirmed) {
-      setStatusMessage({
-        type: 'err',
-        text: 'Mật khẩu bảo trì xác nhận không khớp.',
-      });
+      const msg = 'Mật khẩu bảo trì xác nhận không khớp.';
+      setMaintPwdFeedback({ type: 'err', text: msg });
+      setStatusMessage({ type: 'err', text: msg });
       return;
     }
     setSavingMaintPwd(true);
@@ -954,7 +954,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           maintenancePasscodeSalt: salt,
           maintenancePasscodeHash: hash,
         };
-        await saveMuseumSettings(nextSettings, firebaseUser.uid);
+        if (settingsInCloud) {
+          await saveMaintenancePasscodeToCloud(salt, hash, firebaseUser.uid);
+        } else {
+          await saveMuseumSettings(nextSettings, firebaseUser.uid);
+        }
         setDraftSettings(nextSettings);
       }
 
@@ -969,10 +973,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         });
         if (!res.ok && !firebaseUser) {
           const data = await res.json().catch(() => ({}));
-          setStatusMessage({
-            type: 'err',
-            text: data.error || 'Đổi mật khẩu bảo trì thất bại.',
-          });
+          const msg = data.error || 'Đổi mật khẩu bảo trì thất bại.';
+          setMaintPwdFeedback({ type: 'err', text: msg });
+          setStatusMessage({ type: 'err', text: msg });
           return;
         }
       }
@@ -980,15 +983,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       setNewMaintPwd('');
       setConfirmMaintPwd('');
       setHasCustomMaintenancePasscode(true);
-      setStatusMessage({
-        type: 'ok',
-        text: 'Đã cập nhật mật khẩu bảo trì trang thành công!',
-      });
+      const okMsg = 'Đã cập nhật mật khẩu bảo trì trang thành công!';
+      setMaintPwdFeedback({ type: 'ok', text: okMsg });
+      setStatusMessage({ type: 'ok', text: okMsg });
     } catch (err) {
-      setStatusMessage({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Không thể lưu mật khẩu bảo trì.',
-      });
+      const errMsg = err instanceof Error ? err.message : 'Không thể lưu mật khẩu bảo trì.';
+      setMaintPwdFeedback({ type: 'err', text: errMsg });
+      setStatusMessage({ type: 'err', text: errMsg });
     } finally {
       setSavingMaintPwd(false);
     }
@@ -4853,6 +4854,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             {savingMaintPwd ? 'Đang cập nhật...' : 'Lưu mật khẩu bảo trì'}
                           </button>
                         </form>
+                      )}
+                      {maintPwdFeedback && (
+                        <div
+                          className={`rounded-lg border px-3 py-2 text-xs ${
+                            maintPwdFeedback.type === 'ok'
+                              ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200'
+                              : 'border-red-500/40 bg-red-950/40 text-red-200'
+                          }`}
+                        >
+                          {maintPwdFeedback.text}
+                        </div>
                       )}
                     </div>
                   </div>
