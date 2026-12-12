@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  FileText,
   RotateCw,
   Sun,
   Volume2,
@@ -151,6 +152,293 @@ function createPlaqueCanvasTexture(
     texture,
     redraw: () => {
       drawPlaqueCanvas(ctx, title, code, titleStyle, codeStyle);
+      texture.needsUpdate = true;
+    },
+  };
+}
+
+function wrapCanvasLines(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string[] {
+  const normalized = (text || '').normalize('NFC').trim();
+  if (!normalized) return [];
+  const paragraphs = normalized.split(/\n+/);
+  const lines: string[] = [];
+
+  for (const para of paragraphs) {
+    const words = para.trim().split(/\s+/);
+    let current = '';
+    for (const word of words) {
+      const candidate = current ? `${current} ${word}` : word;
+      if (ctx.measureText(candidate).width <= maxWidth) {
+        current = candidate;
+      } else {
+        if (current) lines.push(current);
+        if (ctx.measureText(word).width > maxWidth) {
+          let chunk = '';
+          for (const ch of word) {
+            if (ctx.measureText(chunk + ch).width > maxWidth && chunk) {
+              lines.push(chunk);
+              chunk = ch;
+            } else {
+              chunk += ch;
+            }
+          }
+          current = chunk;
+        } else {
+          current = word;
+        }
+      }
+    }
+    if (current) lines.push(current);
+  }
+  return lines;
+}
+
+function truncateCanvasText(
+  ctx: CanvasRenderingContext2D,
+  text: string,
+  maxWidth: number
+): string {
+  const normalized = (text || '').normalize('NFC').trim();
+  if (ctx.measureText(normalized).width <= maxWidth) return normalized;
+  let out = normalized;
+  while (out.length > 1 && ctx.measureText(`${out}…`).width > maxWidth) {
+    out = out.slice(0, -1);
+  }
+  return `${out.trimEnd()}…`;
+}
+
+function drawExhibitInfoBoardCanvas(
+  ctx: CanvasRenderingContext2D,
+  exhibit: MuseumExhibit
+) {
+  const W = 2048;
+  const H = 1600;
+
+  // Brushed gilded gold plate background
+  const bgGrad = ctx.createLinearGradient(0, 0, W, H);
+  bgGrad.addColorStop(0, '#f2d98e');
+  bgGrad.addColorStop(0.28, '#e3be66');
+  bgGrad.addColorStop(0.55, '#efd386');
+  bgGrad.addColorStop(0.82, '#cfa045');
+  bgGrad.addColorStop(1, '#e7c46e');
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle soft highlight glow near center-top
+  const radialGlow = ctx.createRadialGradient(W * 0.45, H * 0.25, 80, W * 0.5, H * 0.45, W * 0.72);
+  radialGlow.addColorStop(0, 'rgba(255, 248, 214, 0.34)');
+  radialGlow.addColorStop(0.6, 'rgba(255, 242, 196, 0.08)');
+  radialGlow.addColorStop(1, 'rgba(90, 55, 10, 0.16)');
+  ctx.fillStyle = radialGlow;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle horizontal brushed-gold micro grain
+  for (let y = 0; y < H; y += 6) {
+    ctx.fillStyle = y % 12 === 0 ? 'rgba(255, 250, 220, 0.06)' : 'rgba(92, 56, 12, 0.045)';
+    ctx.fillRect(0, y, W, 2);
+  }
+
+  // Engraved museum double border
+  ctx.strokeStyle = '#3d2409';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(42, 42, W - 84, H - 84);
+
+  ctx.strokeStyle = '#6c4516';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(68, 68, W - 136, H - 136);
+
+  // Corner engraved diamonds
+  const corners: Array<[number, number]> = [
+    [68, 68],
+    [W - 68, 68],
+    [W - 68, H - 68],
+    [68, H - 68],
+  ];
+  ctx.fillStyle = '#3d2409';
+  for (const [cx, cy] of corners) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.PI / 4);
+    ctx.fillRect(-10, -10, 20, 20);
+    ctx.restore();
+  }
+
+  const padX = 128;
+  const contentW = W - padX * 2;
+  let cursorY = 148;
+
+  // Accession code & category tag
+  const tagText = `${(exhibit.accessionCode || 'HIỆN VẬT').normalize('NFC')}  ·  ${(
+    exhibit.category || 'BẢO TÀNG SỐ'
+  ).normalize('NFC')}`.toUpperCase();
+  ctx.fillStyle = '#4e2f0b';
+  ctx.font = '700 31px "JetBrains Mono", monospace';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  ctx.fillText(truncateCanvasText(ctx, tagText, contentW), padX, cursorY);
+  cursorY += 56;
+
+  // Exhibit Title (1-2 lines)
+  const titleText = (exhibit.title || 'Hiện vật trưng bày').normalize('NFC');
+  let titleFontSize = 72;
+  ctx.font = `700 ${titleFontSize}px "Cormorant Garamond", "Times New Roman", Georgia, serif`;
+  let titleLines = wrapCanvasLines(ctx, titleText, contentW);
+  if (titleLines.length > 2) {
+    titleFontSize = 58;
+    ctx.font = `700 ${titleFontSize}px "Cormorant Garamond", "Times New Roman", Georgia, serif`;
+    titleLines = wrapCanvasLines(ctx, titleText, contentW).slice(0, 2);
+  }
+  ctx.fillStyle = '#180e03';
+  const titleLineH = Math.round(titleFontSize * 1.18);
+  for (const line of titleLines) {
+    ctx.fillText(line, padX, cursorY);
+    cursorY += titleLineH;
+  }
+  cursorY += 22;
+
+  // Ornamental engraved rule with center diamond
+  ctx.strokeStyle = '#5f3b12';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(padX, cursorY);
+  ctx.lineTo(W / 2 - 26, cursorY);
+  ctx.moveTo(W / 2 + 26, cursorY);
+  ctx.lineTo(W - padX, cursorY);
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(W / 2, cursorY);
+  ctx.rotate(Math.PI / 4);
+  ctx.fillStyle = '#4e2f0b';
+  ctx.fillRect(-9, -9, 18, 18);
+  ctx.restore();
+  cursorY += 42;
+
+  // Collect metadata specifications (bottom-up reservation)
+  const specs: Array<{ label: string; value: string }> = [
+    { label: 'Phân loại', value: exhibit.category || 'Hiện vật' },
+    { label: 'Niên đại', value: exhibit.era || 'Đang cập nhật' },
+  ];
+  if (exhibit.manufacturer && exhibit.manufacturer.trim()) {
+    specs.push({ label: 'Hãng chế tạo', value: exhibit.manufacturer });
+  }
+  for (const cf of exhibit.customFields || []) {
+    if (cf.value && cf.value.trim()) {
+      specs.push({ label: cf.label || cf.key, value: cf.value });
+    }
+  }
+  const visibleSpecs = specs.slice(0, 6);
+  const cols = visibleSpecs.length <= 2 ? Math.max(1, visibleSpecs.length) : 2;
+  const rows = Math.ceil(visibleSpecs.length / cols);
+  const rowH = 110;
+  const specPanelPadY = 28;
+  const specPanelH = rows * rowH + specPanelPadY * 2;
+  const specPanelBottom = H - 104;
+  const specPanelTop = specPanelBottom - specPanelH;
+
+  // Auto-fit description inside remaining vertical region
+  const descAvailH = Math.max(160, specPanelTop - 32 - cursorY);
+  const descText = (exhibit.description || '').normalize('NFC');
+  const candidateSizes = [42, 38, 34, 31, 28];
+  let chosenFont = 28;
+  let descLines: string[] = [];
+
+  for (const size of candidateSizes) {
+    ctx.font = `500 ${size}px "Be Vietnam Pro", "Inter", system-ui, sans-serif`;
+    const wrapped = wrapCanvasLines(ctx, descText, contentW);
+    const lineH = Math.round(size * 1.44);
+    if (wrapped.length * lineH <= descAvailH) {
+      chosenFont = size;
+      descLines = wrapped;
+      break;
+    }
+    if (size === candidateSizes[candidateSizes.length - 1]) {
+      chosenFont = size;
+      const maxLines = Math.max(2, Math.floor(descAvailH / lineH));
+      descLines = wrapped.slice(0, maxLines);
+      if (wrapped.length > maxLines && descLines.length > 0) {
+        descLines[descLines.length - 1] = truncateCanvasText(
+          ctx,
+          `${descLines[descLines.length - 1].replace(/[…\s]+$/, '')}…`,
+          contentW
+        );
+      }
+    }
+  }
+
+  ctx.fillStyle = '#241606';
+  ctx.font = `500 ${chosenFont}px "Be Vietnam Pro", "Inter", system-ui, sans-serif`;
+  const descLineH = Math.round(chosenFont * 1.44);
+  for (const line of descLines) {
+    ctx.fillText(line, padX, cursorY);
+    cursorY += descLineH;
+  }
+
+  // Draw bottom recessed gold/bronze specifications plate
+  ctx.fillStyle = 'rgba(62, 37, 8, 0.09)';
+  ctx.fillRect(padX, specPanelTop, contentW, specPanelH);
+
+  ctx.strokeStyle = '#654014';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(padX, specPanelTop);
+  ctx.lineTo(padX + contentW, specPanelTop);
+  ctx.stroke();
+
+  if (cols === 2) {
+    ctx.strokeStyle = 'rgba(95, 59, 18, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(padX + contentW / 2, specPanelTop + 20);
+    ctx.lineTo(padX + contentW / 2, specPanelBottom - 20);
+    ctx.stroke();
+  }
+
+  const colW = contentW / cols;
+  visibleSpecs.forEach((item, idx) => {
+    const col = idx % cols;
+    const row = Math.floor(idx / cols);
+    const cellX = padX + col * colW + (col === 1 ? 34 : 24);
+    const cellY = specPanelTop + specPanelPadY + row * rowH;
+    const maxCellW = colW - 60;
+
+    ctx.fillStyle = '#5a380f';
+    ctx.font = '700 26px "JetBrains Mono", monospace';
+    ctx.fillText(
+      truncateCanvasText(ctx, item.label.normalize('NFC').toUpperCase(), maxCellW),
+      cellX,
+      cellY
+    );
+
+    ctx.fillStyle = '#180e03';
+    ctx.font = '700 35px "Be Vietnam Pro", "Inter", system-ui, sans-serif';
+    ctx.fillText(
+      truncateCanvasText(ctx, item.value.normalize('NFC'), maxCellW),
+      cellX,
+      cellY + 38
+    );
+  });
+}
+
+function createExhibitInfoBoardTexture(
+  exhibit: MuseumExhibit
+): { texture: THREE.CanvasTexture; redraw: () => void } {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2048;
+  canvas.height = 1600;
+  const ctx = canvas.getContext('2d')!;
+  drawExhibitInfoBoardCanvas(ctx, exhibit);
+
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return {
+    texture,
+    redraw: () => {
+      drawExhibitInfoBoardCanvas(ctx, exhibit);
       texture.needsUpdate = true;
     },
   };
@@ -316,7 +604,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   autoRotateRef.current = autoRotate;
 
   const sceneActionsRef = useRef<{
-    focusCenter: (preset?: 'overview' | 'closeup' | 'gallery') => void;
+    focusCenter: (preset?: 'overview' | 'closeup' | 'gallery' | 'info') => void;
     applyLighting: (preset: ExhibitLightingPreset, useRecommended: boolean) => void;
     triggerRender: () => void;
   } | null>(null);
@@ -343,13 +631,23 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     const isSoftwareGl = detectSoftwareGl();
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
+    const initialAspect = width / Math.max(1, height);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0x110e0c);
     scene.fog = new THREE.FogExp2(0x110e0c, 0.032);
 
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 80);
-    camera.position.set(3.2, 2.35, 4.1);
+    const computeOverviewFraming = (aspect: number) => {
+      const target = new THREE.Vector3(1.3, 1.56, 0.14);
+      const baseOffset = new THREE.Vector3(0.12, 0.52, 5.35);
+      const scale = aspect < 1.38 ? THREE.MathUtils.clamp(1.38 / Math.max(0.55, aspect), 1.0, 1.82) : 1.0;
+      const camPos = target.clone().addScaledVector(baseOffset, scale);
+      return { target, camPos };
+    };
+    const initialFraming = computeOverviewFraming(initialAspect);
+
+    const camera = new THREE.PerspectiveCamera(45, initialAspect, 0.1, 80);
+    camera.position.copy(initialFraming.camPos);
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -380,11 +678,11 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     scene.add(exhibitHolder);
 
     const controls = new OrbitControls(camera, renderer.domElement);
-    controls.target.set(0, 1.75, 0);
+    controls.target.copy(initialFraming.target);
     controls.enableDamping = !isSoftwareGl;
     controls.dampingFactor = 0.06;
     controls.minDistance = 1.45;
-    controls.maxDistance = 7.4;
+    controls.maxDistance = 10.5;
     controls.minPolarAngle = 0.2;
     controls.maxPolarAngle = Math.PI * 0.56;
     controls.enablePan = false;
@@ -662,13 +960,138 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     frontPlaque.position.set(0, 0.54, 0.96);
     roomGroup.add(frontPlaque);
 
+    // Standing Gilded Gold Museum Information Board next to the exhibit pedestal
+    const infoBoardData = createExhibitInfoBoardTexture(exhibit);
+    infoBoardData.texture.anisotropy = maxAniso;
+
+    const infoBoardPos = new THREE.Vector3(2.74, 0, 0.28);
+    const infoBoardRotY = -0.26;
+    const infoBoardGroup = new THREE.Group();
+    infoBoardGroup.position.copy(infoBoardPos);
+    infoBoardGroup.rotation.y = infoBoardRotY;
+
+    // Stepped dark marble & gilded brass floor base
+    const boardPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.58, 0.1, 0.52), marbleMat);
+    boardPlinth.position.y = 0.05;
+    boardPlinth.castShadow = !isSoftwareGl;
+    boardPlinth.receiveShadow = true;
+    infoBoardGroup.add(boardPlinth);
+
+    const boardBrassStep = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.055, 0.38), goldTrimMat);
+    boardBrassStep.position.y = 0.125;
+    boardBrassStep.receiveShadow = true;
+    infoBoardGroup.add(boardBrassStep);
+
+    // Twin vertical polished brass stanchion posts supporting the gold board
+    for (const postX of [-0.66, 0.66]) {
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.078, 0.08, 24), goldTrimMat);
+      collar.position.set(postX, 0.185, 0);
+      infoBoardGroup.add(collar);
+
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 2.34, 24), goldTrimMat);
+      post.position.set(postX, 1.33, 0);
+      post.castShadow = !isSoftwareGl;
+      infoBoardGroup.add(post);
+
+      const midRing = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.011, 10, 20), goldTrimMat);
+      midRing.rotation.x = Math.PI / 2;
+      midRing.position.set(postX, 0.8, 0);
+      infoBoardGroup.add(midRing);
+
+      const topRing = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.011, 10, 20), goldTrimMat);
+      topRing.rotation.x = Math.PI / 2;
+      topRing.position.set(postX, 2.46, 0);
+      infoBoardGroup.add(topRing);
+
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.06, 20, 16), goldTrimMat);
+      finial.position.set(postX, 2.55, 0);
+      infoBoardGroup.add(finial);
+    }
+
+    // Crossbar supporting bottom of frame
+    const lowerCrossbar = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.055, 0.06), goldTrimMat);
+    lowerCrossbar.position.set(0, 0.78, 0);
+    infoBoardGroup.add(lowerCrossbar);
+
+    // Ornate Gilded Frame & Brushed Gold Engraved Plaque Face (centered at y = 1.63)
+    const boardCenterY = 1.63;
+    const boardOuterFrame = new THREE.Mesh(new THREE.BoxGeometry(2.06, 1.62, 0.11), goldTrimMat);
+    boardOuterFrame.position.set(0, boardCenterY, 0);
+    boardOuterFrame.castShadow = !isSoftwareGl;
+    boardOuterFrame.receiveShadow = true;
+    infoBoardGroup.add(boardOuterFrame);
+
+    const boardWalnutBevel = new THREE.Mesh(new THREE.BoxGeometry(1.94, 1.5, 0.122), wainscotMat);
+    boardWalnutBevel.position.set(0, boardCenterY, 0);
+    infoBoardGroup.add(boardWalnutBevel);
+
+    const boardFaceMat = new THREE.MeshStandardMaterial({
+      map: infoBoardData.texture,
+      emissiveMap: infoBoardData.texture,
+      emissive: new THREE.Color(0xffe6ad),
+      emissiveIntensity: 0.3,
+      metalness: 0.34,
+      roughness: 0.32,
+    });
+    const boardFace = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 1.468), boardFaceMat);
+    boardFace.position.set(0, boardCenterY, 0.066);
+    infoBoardGroup.add(boardFace);
+
+    const boardBackMat = new THREE.MeshStandardMaterial({
+      color: 0xb88b3d,
+      metalness: 0.72,
+      roughness: 0.32,
+    });
+    const boardBack = new THREE.Mesh(new THREE.PlaneGeometry(1.88, 1.468), boardBackMat);
+    boardBack.position.set(0, boardCenterY, -0.066);
+    boardBack.rotation.y = Math.PI;
+    infoBoardGroup.add(boardBack);
+
+    // Overhead gallery brass picture lamp illuminating the standing gold board
+    for (const armX of [-0.42, 0.42]) {
+      const armStem = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.018, 0.14, 12), goldTrimMat);
+      armStem.position.set(armX, boardCenterY + 0.87, 0.02);
+      infoBoardGroup.add(armStem);
+
+      const armReach = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.28, 12), goldTrimMat);
+      armReach.rotation.x = Math.PI / 2;
+      armReach.position.set(armX, boardCenterY + 0.93, 0.15);
+      infoBoardGroup.add(armReach);
+    }
+    const boardLampHood = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 1.18, 18), goldTrimMat);
+    boardLampHood.rotation.z = Math.PI / 2;
+    boardLampHood.position.set(0, boardCenterY + 0.92, 0.28);
+    infoBoardGroup.add(boardLampHood);
+
+    const boardLampGlow = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.08, 0.035),
+      new THREE.MeshBasicMaterial({ color: 0xffefc2 })
+    );
+    boardLampGlow.rotation.x = Math.PI / 2;
+    boardLampGlow.position.set(0, boardCenterY + 0.883, 0.28);
+    infoBoardGroup.add(boardLampGlow);
+
+    // Layer 1 raycast hitbox for clicking the gold info board
+    const infoBoardHitbox = new THREE.Mesh(
+      new THREE.BoxGeometry(2.14, 1.72, 0.32),
+      new THREE.MeshBasicMaterial({ visible: false })
+    );
+    infoBoardHitbox.position.set(0, boardCenterY, 0.03);
+    infoBoardHitbox.layers.set(1);
+    infoBoardHitbox.userData.isInfoBoard = true;
+    infoBoardGroup.add(infoBoardHitbox);
+
+    roomGroup.add(infoBoardGroup);
+
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       void Promise.all([
         document.fonts.load('700 34px "Cormorant Garamond"').catch(() => []),
+        document.fonts.load('500 38px "Be Vietnam Pro"').catch(() => []),
         document.fonts.ready,
       ]).then(() => {
         if (!disposed) {
           plaqueData.redraw();
+          infoBoardData.redraw();
           requestRender();
         }
       });
@@ -1170,8 +1593,10 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     }
 
     // Smooth camera transition state
-    const defaultTarget = new THREE.Vector3(0, 1.75, 0);
-    const defaultCamPos = new THREE.Vector3(3.2, 2.35, 4.1);
+    const closeupTarget = new THREE.Vector3(0, 1.65, 0);
+    const galleryTarget = new THREE.Vector3(0.65, 1.68, 0);
+    const boardFocusTarget = new THREE.Vector3(infoBoardPos.x, boardCenterY, infoBoardPos.z);
+    const boardNormal = new THREE.Vector3(Math.sin(infoBoardRotY), 0, Math.cos(infoBoardRotY));
 
     const startTransition = (camPos: THREE.Vector3, target: THREE.Vector3) => {
       _camTargetPos.copy(camPos);
@@ -1228,12 +1653,19 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     sceneActionsRef.current = {
       focusCenter: (preset = 'overview') => {
         setSelectedPainting(null);
+        const curAspect = camera.aspect || initialAspect;
         if (preset === 'closeup') {
-          startTransition(new THREE.Vector3(1.65, 1.95, 2.05), defaultTarget);
+          startTransition(new THREE.Vector3(1.55, 1.92, 2.12), closeupTarget);
         } else if (preset === 'gallery') {
-          startTransition(new THREE.Vector3(4.8, 3.0, 5.2), defaultTarget);
+          startTransition(new THREE.Vector3(4.9, 3.05, 5.45), galleryTarget);
+        } else if (preset === 'info') {
+          const dist = Math.max(2.38, 1.48 / Math.max(0.45, curAspect * 0.4142));
+          const infoCam = boardFocusTarget.clone().addScaledVector(boardNormal, dist);
+          infoCam.y = boardCenterY + 0.04;
+          startTransition(infoCam, boardFocusTarget);
         } else {
-          startTransition(defaultCamPos, defaultTarget);
+          const framing = computeOverviewFraming(curAspect);
+          startTransition(framing.camPos, framing.target);
         }
       },
       applyLighting: (preset, useRecommended) => {
@@ -1244,7 +1676,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       },
     };
 
-    // Throttled Raycaster for clicking surrounding paintings
+    // Throttled Raycaster for clicking the gold info board & surrounding paintings
+    const interactiveHitboxes: THREE.Mesh[] = [infoBoardHitbox, ...paintingHitboxes];
     const raycaster = new THREE.Raycaster();
     raycaster.layers.set(1);
     const pointer = new THREE.Vector2();
@@ -1268,9 +1701,14 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
       updatePointer(e.clientX, e.clientY);
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(paintingHitboxes, false);
+      const hits = raycaster.intersectObjects(interactiveHitboxes, false);
       if (hits.length > 0) {
-        const idx = hits[0].object.userData.paintingIndex as number;
+        const hitObj = hits[0].object;
+        if (hitObj.userData.isInfoBoard) {
+          sceneActionsRef.current?.focusCenter('info');
+          return;
+        }
+        const idx = hitObj.userData.paintingIndex as number;
         const target = paintingCameraTargets[idx];
         if (target) {
           setAutoRotate(false);
@@ -1286,7 +1724,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       lastMoveCheck = now;
       updatePointer(e.clientX, e.clientY);
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(paintingHitboxes, false);
+      const hits = raycaster.intersectObjects(interactiveHitboxes, false);
       renderer.domElement.style.cursor = hits.length > 0 ? 'pointer' : 'grab';
     };
 
@@ -1330,6 +1768,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       goldBorderTex.dispose();
       marbleTex.dispose();
       plaqueData.texture.dispose();
+      infoBoardData.texture.dispose();
       scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.geometry) mesh.geometry.dispose();
@@ -1429,11 +1868,11 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
           </div>
         </div>
 
-        {/* Painting Interaction Hint */}
+        {/* Painting & Board Interaction Hint */}
         <div className="hidden md:block rounded-xl border border-amber-500/20 bg-[#171310]/85 px-4 py-2 text-xs text-stone-300">
           {hasTurntableVideo
             ? 'Kéo chuột trái/phải để xoay mô hình 360° · Cuộn chuột để phóng to / thu nhỏ'
-            : 'Kéo chuột để xoay 360° · Cuộn để phóng to · Bấm vào tranh treo tường để xem chi tiết'}
+            : 'Kéo chuột để xoay 360° · Cuộn để phóng to · Bấm vào bảng vàng hoặc tranh để xem rõ'}
         </div>
       </div>
 
@@ -1525,110 +1964,46 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         </div>
       )}
 
-      {/* Always-visible Exhibit Information Card with enlarged readable typography */}
-      <aside className="fixed top-24 left-3 right-3 sm:left-4 sm:right-auto z-20 max-h-[30vh] sm:max-h-[calc(100vh-11.5rem)] sm:w-[390px] md:w-[430px] overflow-y-auto rounded-2xl border border-amber-500/35 bg-[#171310]/90 p-4 sm:p-6 shadow-2xl backdrop-blur-md">
-        <div className="border-b border-amber-500/25 pb-3.5">
-          <p
-            className="font-tabular text-xs sm:text-[13px] font-semibold uppercase tracking-widest text-amber-400"
-            style={{
-              fontSize: exhibit.textStyles?.accessionCode?.fontSize
-                ? `${Math.max(12, Math.min(24, exhibit.textStyles.accessionCode.fontSize))}px`
-                : undefined,
-              color: exhibit.textStyles?.accessionCode?.color || undefined,
-            }}
-          >
-            {exhibit.accessionCode}
-          </p>
-          <h3
-            className="font-editorial mt-1 text-2xl sm:text-[28px] font-semibold leading-snug text-amber-100"
-            style={{
-              fontSize: exhibit.textStyles?.title?.fontSize
-                ? `${Math.max(20, Math.min(40, exhibit.textStyles.title.fontSize))}px`
-                : undefined,
-              color: exhibit.textStyles?.title?.color || undefined,
-            }}
-          >
-            {exhibit.title}
-          </h3>
-        </div>
-
-        <p
-          className="mt-3.5 text-base sm:text-[17px] leading-relaxed text-stone-100"
-          style={{
-            fontSize: exhibit.textStyles?.description?.fontSize
-              ? `${Math.max(15, Math.min(28, exhibit.textStyles.description.fontSize))}px`
-              : undefined,
-            color: exhibit.textStyles?.description?.color || undefined,
-          }}
-        >
-          {exhibit.description}
-        </p>
-
-        <dl className="mt-4 divide-y divide-stone-800/90 border-t border-stone-800 text-sm sm:text-[15px]">
-          <div className="flex justify-between gap-4 py-2.5">
-            <dt className="text-stone-400 shrink-0">Phân loại</dt>
-            <dd
-              className="text-right font-medium text-stone-100"
-              style={{
-                fontSize: exhibit.textStyles?.meta?.fontSize
-                  ? `${Math.max(14, Math.min(24, exhibit.textStyles.meta.fontSize))}px`
-                  : undefined,
-                color: exhibit.textStyles?.meta?.color || undefined,
-              }}
-            >
-              {exhibit.category}
-            </dd>
+      {/* Gilded Gold Information Card only when rendering 2D Turntable Video (3D scenes display the standing Gold Board in-scene) */}
+      {hasTurntableVideo && (
+        <aside className="fixed top-24 left-3 right-3 sm:left-4 sm:right-auto z-20 max-h-[30vh] sm:max-h-[calc(100vh-11.5rem)] sm:w-[390px] md:w-[420px] overflow-y-auto rounded-2xl border-2 border-amber-700/70 bg-gradient-to-br from-[#f2d98e] via-[#e4bf67] to-[#cfa044] p-5 sm:p-6 text-[#1d1205] shadow-2xl">
+          <div className="border-b border-[#5f3b12]/35 pb-3">
+            <p className="font-tabular text-xs font-bold uppercase tracking-widest text-[#4e2f0b]">
+              {exhibit.accessionCode} · {exhibit.category}
+            </p>
+            <h3 className="font-editorial mt-1 text-2xl sm:text-[28px] font-bold leading-snug text-[#180e03]">
+              {exhibit.title}
+            </h3>
           </div>
-          <div className="flex justify-between gap-4 py-2.5">
-            <dt className="text-stone-400 shrink-0">Niên đại</dt>
-            <dd
-              className="text-right font-medium text-stone-100"
-              style={{
-                fontSize: exhibit.textStyles?.meta?.fontSize
-                  ? `${Math.max(14, Math.min(24, exhibit.textStyles.meta.fontSize))}px`
-                  : undefined,
-                color: exhibit.textStyles?.meta?.color || undefined,
-              }}
-            >
-              {exhibit.era}
-            </dd>
-          </div>
-          {exhibit.manufacturer && (
-            <div className="flex justify-between gap-4 py-2.5">
-              <dt className="text-stone-400 shrink-0">Hãng chế tạo</dt>
-              <dd
-                className="text-right font-medium text-stone-100"
-                style={{
-                  fontSize: exhibit.textStyles?.meta?.fontSize
-                    ? `${Math.max(14, Math.min(24, exhibit.textStyles.meta.fontSize))}px`
-                    : undefined,
-                  color: exhibit.textStyles?.meta?.color || undefined,
-                }}
-              >
-                {exhibit.manufacturer}
-              </dd>
+
+          <p className="mt-3.5 text-base leading-relaxed text-[#241606]">{exhibit.description}</p>
+
+          <dl className="mt-4 divide-y divide-[#5f3b12]/25 border-t border-[#5f3b12]/35 text-sm">
+            <div className="flex justify-between gap-4 py-2">
+              <dt className="font-semibold text-[#5a380f] shrink-0">Phân loại</dt>
+              <dd className="text-right font-bold text-[#180e03]">{exhibit.category}</dd>
             </div>
-          )}
-          {exhibit.customFields.map((cf) =>
-            cf.value ? (
-              <div key={cf.key} className="flex justify-between gap-4 py-2.5">
-                <dt className="text-stone-400 shrink-0">{cf.label}</dt>
-                <dd
-                  className="text-right font-medium text-amber-100"
-                  style={{
-                    fontSize: cf.fontSize
-                      ? `${Math.max(14, Math.min(26, cf.fontSize))}px`
-                      : undefined,
-                    color: cf.color || undefined,
-                  }}
-                >
-                  {cf.value}
-                </dd>
+            <div className="flex justify-between gap-4 py-2">
+              <dt className="font-semibold text-[#5a380f] shrink-0">Niên đại</dt>
+              <dd className="text-right font-bold text-[#180e03]">{exhibit.era}</dd>
+            </div>
+            {exhibit.manufacturer && (
+              <div className="flex justify-between gap-4 py-2">
+                <dt className="font-semibold text-[#5a380f] shrink-0">Hãng chế tạo</dt>
+                <dd className="text-right font-bold text-[#180e03]">{exhibit.manufacturer}</dd>
               </div>
-            ) : null
-          )}
-        </dl>
-      </aside>
+            )}
+            {exhibit.customFields.map((cf) =>
+              cf.value ? (
+                <div key={cf.key} className="flex justify-between gap-4 py-2">
+                  <dt className="font-semibold text-[#5a380f] shrink-0">{cf.label}</dt>
+                  <dd className="text-right font-bold text-[#180e03]">{cf.value}</dd>
+                </div>
+              ) : null
+            )}
+          </dl>
+        </aside>
+      )}
 
       {/* Collapsible Unified Bottom Control Dock */}
       <div className="fixed bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center">
@@ -1686,13 +2061,23 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
             </button>
 
             {!hasTurntableVideo && (
-              <button
-                type="button"
-                onClick={() => sceneActionsRef.current?.focusCenter('gallery')}
-                className="rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
-              >
-                Phòng tranh
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => sceneActionsRef.current?.focusCenter('info')}
+                  className="flex items-center gap-1.5 rounded-lg border border-amber-500/35 bg-amber-950/60 px-3 py-2 text-xs font-medium text-amber-200 transition-colors hover:bg-amber-900/70 whitespace-nowrap shrink-0"
+                >
+                  <FileText className="h-3.5 w-3.5 text-amber-300" />
+                  <span>Bảng thông tin</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => sceneActionsRef.current?.focusCenter('gallery')}
+                  className="rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
+                >
+                  Phòng tranh
+                </button>
+              </>
             )}
 
             <button
