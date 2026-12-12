@@ -1,10 +1,20 @@
-import { resolveDriveMediaUrl } from './driveService';
+import { resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from './driveService';
 
 const INITIAL_GLB_CHUNK_SIZE = 4 * 1024 * 1024; // 4 MiB safe initial probe for Vercel (4.5 MB cap) & Node
 const MAX_GLB_CHUNK_SIZE = 24 * 1024 * 1024;
-const MAX_CONCURRENT_CHUNKS = 6;
 const GLB_CACHE_NAME = 'htv-museum-glb-v1';
 const sessionGlbCache = new Map<string, ArrayBuffer>();
+
+function isMobileBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile|Zalo|FBAN|FBAV|Line/i.test(ua)) return true;
+  try {
+    return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+  } catch {
+    return false;
+  }
+}
 
 export function normalizeGlbFetchUrl(rawUrl: string): string {
   return resolveDriveMediaUrl(rawUrl, 'glb');
@@ -12,9 +22,18 @@ export function normalizeGlbFetchUrl(rawUrl: string): string {
 
 function isLikely3DAsset(buf: ArrayBuffer): boolean {
   if (buf.byteLength < 64) return false;
-  const head = new Uint8Array(buf, 0, 1);
-  // Reject HTML error pages ('<') while accepting GLB ('glTF' = 0x67) or glTF JSON ('{')
-  return head[0] !== 0x3c;
+  const head = new Uint8Array(buf, 0, 12);
+  // Reject HTML error pages ('<')
+  if (head[0] === 0x3c) return false;
+  // For binary GLB ('glTF' = 0x67 0x6c 0x54 0x46), verify declared byte length fits inside buffer
+  if (head[0] === 0x67 && head[1] === 0x6c && head[2] === 0x54 && head[3] === 0x46) {
+    const view = new DataView(buf, 0, 12);
+    const declaredLength = view.getUint32(8, true);
+    if (declaredLength < 20 || declaredLength > buf.byteLength) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function getGlbCacheKey(url: string): string {
@@ -26,9 +45,16 @@ function getGlbCacheKey(url: string): string {
 }
 
 function saveSessionCache(key: string, buf: ArrayBuffer) {
-  if (sessionGlbCache.size >= 6) {
+  const mobile = isMobileBrowser();
+  // On mobile, avoid keeping huge multi-MB ArrayBuffers duplicated in JS heap when CacheStorage is available
+  if (mobile && buf.byteLength > 18 * 1024 * 1024) {
+    return;
+  }
+  const maxEntries = mobile ? 1 : 3;
+  while (sessionGlbCache.size >= maxEntries) {
     const oldest = sessionGlbCache.keys().next().value;
     if (oldest) sessionGlbCache.delete(oldest);
+    else break;
   }
   sessionGlbCache.set(key, buf);
 }
@@ -104,6 +130,29 @@ async function readErrorMessage(res: Response): Promise<string> {
   return `Lỗi tải mô hình 3D (HTTP ${res.status}).`;
 }
 
+function isRetryableStatus(status: number): boolean {
+  return status === 408 || status === 429 || status === 500 || status === 502 || status === 503 || status === 504;
+}
+
+const RETRY_DELAYS_MS = [450, 1100, 2200];
+
+async function waitWithAbort(ms: number, signal: AbortSignal): Promise<void> {
+  if (signal.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+  await new Promise<void>((resolve, reject) => {
+    const timer = window.setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      window.clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 async function readResponseBytesWithProgress(
   res: Response,
   onBytesReceived: (receivedInResponse: number) => void
@@ -134,13 +183,47 @@ async function readResponseBytesWithProgress(
   return merged;
 }
 
+async function fetchFirstRangeWithRetry(
+  url: string,
+  signal: AbortSignal,
+  maxRetries = 3
+): Promise<Response> {
+  let lastErr: unknown;
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (signal.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    try {
+      const res = await fetch(url, {
+        headers: { Range: `bytes=0-${INITIAL_GLB_CHUNK_SIZE - 1}` },
+        signal,
+      });
+      if (res.ok || res.status === 206) {
+        return res;
+      }
+      const errMsg = await readErrorMessage(res);
+      if (!isRetryableStatus(res.status) || attempt >= maxRetries) {
+        throw new Error(errMsg);
+      }
+      lastErr = new Error(errMsg);
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError' || signal.aborted) throw err;
+      lastErr = err;
+      if (attempt >= maxRetries) break;
+    }
+    const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+    await waitWithAbort(delay, signal);
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Không thể kết nối tải mô hình 3D.');
+}
+
 async function fetchChunkWithRetry(
   url: string,
   start: number,
   end: number,
   signal: AbortSignal,
   onAttemptBytes: (bytesInChunk: number) => void,
-  maxRetries = 2
+  maxRetries = 3
 ): Promise<Uint8Array> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= maxRetries; attempt++) {
@@ -154,50 +237,38 @@ async function fetchChunkWithRetry(
         signal,
       });
       if (!res.ok && res.status !== 206) {
-        throw new Error(await readErrorMessage(res));
+        const msg = await readErrorMessage(res);
+        if (!isRetryableStatus(res.status) || attempt >= maxRetries) {
+          throw new Error(msg);
+        }
+        lastErr = new Error(msg);
+      } else {
+        return await readResponseBytesWithProgress(res, onAttemptBytes);
       }
-      return await readResponseBytesWithProgress(res, onAttemptBytes);
     } catch (err) {
       onAttemptBytes(0);
       if ((err as Error)?.name === 'AbortError' || signal.aborted) throw err;
       lastErr = err;
-      if (attempt < maxRetries) {
-        await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
-      }
+      if (attempt >= maxRetries) break;
     }
+    const delay = RETRY_DELAYS_MS[Math.min(attempt, RETRY_DELAYS_MS.length - 1)];
+    await waitWithAbort(delay, signal);
   }
   throw lastErr instanceof Error ? lastErr : new Error('Không thể tải phân đoạn dữ liệu 3D.');
 }
 
-export async function loadGlbArrayBufferWithChunks(
-  rawUrl: string,
+async function downloadGlbFromUrl(
+  url: string,
   signal: AbortSignal,
-  onProgress?: (percent: number, loadedBytes: number, totalBytes: number, speedBps: number) => void
+  notify: (percent: number, loadedBytes: number, totalBytes: number, speedBps: number) => void
 ): Promise<ArrayBuffer> {
-  const url = normalizeGlbFetchUrl(rawUrl);
-  const cacheKey = getGlbCacheKey(url);
-  const notify = onProgress ?? (() => {});
-
-  const cached = await readCachedGlb(cacheKey);
-  if (cached) {
-    notify(100, cached.byteLength, cached.byteLength, 0);
-    return cached;
-  }
-
   const startedAt = performance.now();
   const calcSpeed = (bytes: number) => {
     const elapsedSec = Math.max(0.15, (performance.now() - startedAt) / 1000);
     return bytes / elapsedSec;
   };
 
-  const firstRes = await fetch(url, {
-    headers: { Range: `bytes=0-${INITIAL_GLB_CHUNK_SIZE - 1}` },
-    signal,
-  });
-
-  if (!firstRes.ok && firstRes.status !== 206) {
-    throw new Error(await readErrorMessage(firstRes));
-  }
+  const firstRes = await fetchFirstRangeWithRetry(url, signal, 3);
 
   const serverMaxChunk = Number(firstRes.headers.get('x-max-chunk-bytes') || 0);
   const effectiveChunkSize =
@@ -212,8 +283,10 @@ export async function loadGlbArrayBufferWithChunks(
       notify(pct, received, total, calcSpeed(received));
     });
     const ab = toExactArrayBuffer(merged);
+    if (!isLikely3DAsset(ab)) {
+      throw new Error('Dữ liệu mô hình 3D tải về không đầy đủ hoặc không hợp lệ.');
+    }
     notify(99, merged.byteLength, total || merged.byteLength, calcSpeed(merged.byteLength));
-    void writeCachedGlb(cacheKey, ab);
     return ab;
   }
 
@@ -228,16 +301,20 @@ export async function loadGlbArrayBufferWithChunks(
 
   if (!match) {
     const ab = toExactArrayBuffer(firstBuf);
+    if (!isLikely3DAsset(ab)) {
+      throw new Error('Dữ liệu mô hình 3D tải về không đầy đủ hoặc không hợp lệ.');
+    }
     notify(99, firstBuf.byteLength, firstBuf.byteLength, calcSpeed(firstBuf.byteLength));
-    void writeCachedGlb(cacheKey, ab);
     return ab;
   }
 
   if (match[3] === '*') {
     if (firstBuf.byteLength < INITIAL_GLB_CHUNK_SIZE) {
       const ab = toExactArrayBuffer(firstBuf);
+      if (!isLikely3DAsset(ab)) {
+        throw new Error('Dữ liệu mô hình 3D tải về không đầy đủ hoặc không hợp lệ.');
+      }
       notify(99, firstBuf.byteLength, firstBuf.byteLength, calcSpeed(firstBuf.byteLength));
-      void writeCachedGlb(cacheKey, ab);
       return ab;
     }
     const parts: Uint8Array[] = [firstBuf];
@@ -266,8 +343,10 @@ export async function loadGlbArrayBufferWithChunks(
       merged.set(part, offset);
       offset += part.byteLength;
     }
+    if (!isLikely3DAsset(merged.buffer)) {
+      throw new Error('Dữ liệu mô hình 3D tải về không đầy đủ hoặc không hợp lệ.');
+    }
     notify(99, totalLoaded, totalLoaded, calcSpeed(totalLoaded));
-    void writeCachedGlb(cacheKey, merged.buffer);
     return merged.buffer;
   }
 
@@ -277,8 +356,10 @@ export async function loadGlbArrayBufferWithChunks(
 
   if (!Number.isFinite(totalBytes) || totalBytes <= 0 || endByte + 1 >= totalBytes) {
     const ab = toExactArrayBuffer(firstBuf);
+    if (!isLikely3DAsset(ab)) {
+      throw new Error('Dữ liệu mô hình 3D tải về không đầy đủ hoặc không hợp lệ.');
+    }
     notify(99, firstBuf.byteLength, firstBuf.byteLength, calcSpeed(firstBuf.byteLength));
-    void writeCachedGlb(cacheKey, ab);
     return ab;
   }
 
@@ -301,7 +382,8 @@ export async function loadGlbArrayBufferWithChunks(
   }
 
   let nextIdx = 0;
-  const workerCount = Math.min(MAX_CONCURRENT_CHUNKS, ranges.length);
+  const maxConcurrent = isMobileBrowser() ? 2 : 4;
+  const workerCount = Math.min(maxConcurrent, ranges.length);
   const workerInFlight = new Array<number>(workerCount).fill(0);
 
   const reportAggregateProgress = () => {
@@ -335,6 +417,41 @@ export async function loadGlbArrayBufferWithChunks(
   });
 
   await Promise.all(workers);
-  void writeCachedGlb(cacheKey, fullBytes.buffer);
+  if (!isLikely3DAsset(fullBytes.buffer)) {
+    throw new Error('Dữ liệu mô hình 3D tải về không đầy đủ hoặc bị hỏng.');
+  }
   return fullBytes.buffer;
+}
+
+export async function loadGlbArrayBufferWithChunks(
+  rawUrl: string,
+  signal: AbortSignal,
+  onProgress?: (percent: number, loadedBytes: number, totalBytes: number, speedBps: number) => void
+): Promise<ArrayBuffer> {
+  const url = normalizeGlbFetchUrl(rawUrl);
+  const cacheKey = getGlbCacheKey(url);
+  const notify = onProgress ?? (() => {});
+
+  const cached = await readCachedGlb(cacheKey);
+  if (cached) {
+    notify(100, cached.byteLength, cached.byteLength, 0);
+    return cached;
+  }
+
+  try {
+    const ab = await downloadGlbFromUrl(url, signal, notify);
+    void writeCachedGlb(cacheKey, ab);
+    return ab;
+  } catch (primaryErr) {
+    if ((primaryErr as Error)?.name === 'AbortError' || signal.aborted) {
+      throw primaryErr;
+    }
+    const fallbackUrl = resolveDriveMediaFallbackUrl(rawUrl, 'glb');
+    if (fallbackUrl && fallbackUrl !== url) {
+      const abFallback = await downloadGlbFromUrl(fallbackUrl, signal, notify);
+      void writeCachedGlb(cacheKey, abFallback);
+      return abFallback;
+    }
+    throw primaryErr;
+  }
 }

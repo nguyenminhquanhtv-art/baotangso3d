@@ -24,7 +24,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 import { DEFAULT_LOBBY_HISTORY_PAINTINGS } from '../data/defaultMuseumData';
-import { resolveDriveMediaUrl } from '../lib/driveService';
+import { resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from '../lib/driveService';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
 import {
   clampLightingNumber,
@@ -117,7 +117,7 @@ interface LobbyWalkAnimState {
   onArriveIndex: number | null;
 }
 
-const persistedLoadedImageCache = new Map<string, HTMLImageElement>();
+const persistedLoadedImageCache = new Map<string, HTMLImageElement | HTMLCanvasElement>();
 let persistedLobbyBackdropUrl = '';
 
 const _raycaster = new THREE.Raycaster();
@@ -142,6 +142,36 @@ function detectSoftwareWebGL(): boolean {
   } catch {
     return false;
   }
+}
+
+function detectMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile|Zalo|FBAN|FBAV|Line/i.test(ua)) return true;
+  try {
+    return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+  } catch {
+    return false;
+  }
+}
+
+function downscaleImageForTexture(
+  img: HTMLImageElement,
+  maxDim: number
+): HTMLImageElement | HTMLCanvasElement {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  if (!w || !h || Math.max(w, h) <= maxDim) {
+    return img;
+  }
+  const scale = maxDim / Math.max(w, h);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return img;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 function wrapCanvasText(
@@ -1492,6 +1522,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   const [ledExpanded, setLedExpanded] = useState(true);
   const [lobbyBackdropUrl, setLobbyBackdropUrl] = useState<string>(persistedLobbyBackdropUrl);
   const [webglLost, setWebglLost] = useState(false);
+  const [sceneRecoveryKey, setSceneRecoveryKey] = useState(0);
   const [tvNotice, setTvNotice] = useState<string | null>(null);
 
   const settingsRef = useRef(settings);
@@ -1615,6 +1646,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let lastTickTime = performance.now();
     let autoStartLobbyTv: (() => void) | null = null;
     const isSoftwareGl = detectSoftwareWebGL();
+    const isMobileDevice = detectMobileDevice();
     const disposables: Array<{ dispose: () => void }> = [];
     const canvasRedrawTasks: Array<() => void> = [];
     const registerDisposable = <T extends { dispose: () => void }>(d: T): T => {
@@ -1624,6 +1656,21 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
     const width = mount.clientWidth || window.innerWidth;
     const height = mount.clientHeight || window.innerHeight;
+
+    if (rendererRef.current) {
+      const existingGl = rendererRef.current.getContext();
+      if (existingGl && typeof existingGl.isContextLost === 'function' && existingGl.isContextLost()) {
+        try {
+          rendererRef.current.dispose();
+        } catch {
+          // ignore
+        }
+        if (rendererRef.current.domElement.parentNode === mount) {
+          mount.removeChild(rendererRef.current.domElement);
+        }
+        rendererRef.current = null;
+      }
+    }
 
     if (!rendererRef.current) {
       const created = new THREE.WebGLRenderer({
@@ -1643,7 +1690,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     }
     const renderer = rendererRef.current;
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.35 : 2)
+    );
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.autoUpdate = true;
     renderer.shadowMap.needsUpdate = true;
@@ -1651,7 +1700,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       mount.appendChild(renderer.domElement);
     }
 
-    const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
+    const maxAniso = Math.min(isMobileDevice ? 2 : 8, renderer.capabilities.getMaxAnisotropy() || 1);
 
     const ensureEnvironmentMap = () => {
       if (disposed) return;
@@ -1693,12 +1742,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const hemiLight = new THREE.HemisphereLight(0xfff1dc, 0x3b2a1e, 0.88);
     scene.add(hemiLight);
 
+    const shadowMapDim = isMobileDevice ? 512 : 1024;
     const keyLight = new THREE.DirectionalLight(0xfff2db, 1.45);
     if (room === 'lobby') {
       keyLight.position.set(-8.6, 11.2, 7.4);
       keyLight.target.position.set(0, 1.0, -2.0);
       scene.add(keyLight.target);
-      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.mapSize.set(shadowMapDim, shadowMapDim);
       keyLight.shadow.camera.left = -18.5;
       keyLight.shadow.camera.right = 18.5;
       keyLight.shadow.camera.top = 18.5;
@@ -1710,7 +1760,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       keyLight.shadow.radius = 2.6;
     } else {
       keyLight.position.set(2.8, 10.0, 5.2);
-      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.mapSize.set(shadowMapDim, shadowMapDim);
       keyLight.shadow.bias = -0.0005;
       keyLight.shadow.normalBias = 0.02;
     }
@@ -2185,11 +2235,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       onTexture: (tex: THREE.Texture) => void
     ) => {
       if (!rawImageUrl || !rawImageUrl.trim()) return;
-      const resolved = resolveDriveMediaUrl(rawImageUrl, 'image');
-      if (!resolved) return;
+      const primaryResolved = resolveDriveMediaUrl(rawImageUrl, 'image');
+      if (!primaryResolved) return;
 
-      const makeTexFromImage = (img: HTMLImageElement) => {
-        const tex = new THREE.Texture(img);
+      const makeTexFromSource = (source: HTMLImageElement | HTMLCanvasElement) => {
+        const tex = new THREE.Texture(source);
         tex.colorSpace = THREE.SRGBColorSpace;
         tex.anisotropy = maxAniso;
         tex.needsUpdate = true;
@@ -2197,32 +2247,58 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         return tex;
       };
 
-      const cachedImg = persistedLoadedImageCache.get(resolved);
-      if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
-        onTexture(makeTexFromImage(cachedImg));
-        return;
+      const cachedSource = persistedLoadedImageCache.get(primaryResolved);
+      if (cachedSource) {
+        const ready =
+          cachedSource instanceof HTMLCanvasElement ||
+          (cachedSource.complete && cachedSource.naturalWidth > 0);
+        if (ready) {
+          onTexture(makeTexFromSource(cachedSource));
+          return;
+        }
       }
 
-      const img = new Image();
-      if (!resolved.startsWith('data:')) {
-        img.crossOrigin = 'anonymous';
-      }
-      img.onload = () => {
-        if (img.naturalWidth > 0) {
-          if (persistedLoadedImageCache.size >= 72) {
+      const maxTextureDim = isMobileDevice ? 1024 : 1600;
+      const maxCacheEntries = isMobileDevice ? 20 : 48;
+
+      const attemptLoad = (urlToFetch: string, attemptIdx: number) => {
+        if (disposed) return;
+        const img = new Image();
+        if (!urlToFetch.startsWith('data:')) {
+          img.crossOrigin = 'anonymous';
+        }
+        img.onload = () => {
+          if (img.naturalWidth <= 0) return;
+          const prepared = downscaleImageForTexture(img, maxTextureDim);
+          while (persistedLoadedImageCache.size >= maxCacheEntries) {
             const firstKey = persistedLoadedImageCache.keys().next().value;
             if (firstKey) persistedLoadedImageCache.delete(firstKey);
+            else break;
           }
-          persistedLoadedImageCache.set(resolved, img);
-        }
-        if (disposed) return;
-        onTexture(makeTexFromImage(img));
-        requestRender();
+          persistedLoadedImageCache.set(primaryResolved, prepared);
+          if (disposed) return;
+          onTexture(makeTexFromSource(prepared));
+          requestRender();
+        };
+        img.onerror = () => {
+          if (disposed || attemptIdx >= 2) return;
+          const fallbackUrl = resolveDriveMediaFallbackUrl(rawImageUrl, 'image');
+          const nextUrl =
+            attemptIdx === 0
+              ? primaryResolved
+              : fallbackUrl && fallbackUrl !== primaryResolved
+              ? fallbackUrl
+              : null;
+          if (!nextUrl) return;
+          const tid = window.setTimeout(() => {
+            if (!disposed) attemptLoad(nextUrl, attemptIdx + 1);
+          }, 800 * (attemptIdx + 1));
+          safetyTimers.push(tid);
+        };
+        img.src = urlToFetch;
       };
-      img.onerror = () => {
-        // Keep graceful placeholder texture
-      };
-      img.src = resolved;
+
+      attemptLoad(primaryResolved, 0);
     };
 
     // Helper: Build Grand Crystal & Gold Chandelier (reused in Lobby & Corridors)
@@ -2380,8 +2456,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       return sharedGltfLoader;
     };
 
+    const maxConcurrentGlb = isMobileDevice ? 1 : 2;
+    let glbQueueReady = !isMobileDevice;
+
     const runGlbQueue = () => {
-      while (activeGlbTasks < 2 && glbTaskQueue.length > 0 && !disposed) {
+      if (!glbQueueReady) return;
+      while (activeGlbTasks < maxConcurrentGlb && glbTaskQueue.length > 0 && !disposed) {
         const job = glbTaskQueue.shift();
         if (!job) break;
         activeGlbTasks++;
@@ -4686,7 +4766,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         spot.target.position.copy(opts.to);
         if (opts.castShadow && !isSoftwareGl) {
           spot.castShadow = true;
-          spot.shadow.mapSize.set(1024, 1024);
+          spot.shadow.mapSize.set(shadowMapDim, shadowMapDim);
           spot.shadow.camera.near = 1.5;
           spot.shadow.camera.far = 16;
           spot.shadow.camera.fov = 44;
@@ -5174,7 +5254,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           tvVideoEl = document.createElement('video');
           tvVideoEl.crossOrigin = 'anonymous';
           tvVideoEl.playsInline = true;
-          tvVideoEl.preload = 'auto';
+          tvVideoEl.setAttribute('playsinline', '');
+          tvVideoEl.setAttribute('webkit-playsinline', '');
+          tvVideoEl.preload = isMobileDevice ? 'metadata' : 'auto';
           tvVideoEl.loop = true;
           tvVideoEl.muted = false;
           tvVideoEl.src = resolvedLobbyTvUrl;
@@ -5205,8 +5287,41 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           }
         }
 
+        let tvStreamRetries = 0;
+        const activeVideoElForError = tvVideoEl;
+        tvVideoEl.onloadeddata = () => {
+          tvStreamRetries = 0;
+        };
         tvVideoEl.onerror = () => {
-          if (disposed) return;
+          if (disposed || tvVideoEl !== activeVideoElForError) return;
+          if (tvStreamRetries < 2) {
+            tvStreamRetries += 1;
+            const resumeTime = Number.isFinite(activeVideoElForError.currentTime)
+              ? activeVideoElForError.currentTime
+              : persistedLobbyTvState.currentTime;
+            const fallbackVideoUrl =
+              tvStreamRetries === 2
+                ? resolveDriveMediaFallbackUrl(settingsRef.current.lobbyTvVideoUrl || '', 'video')
+                : null;
+            const nextSrc = fallbackVideoUrl || resolvedLobbyTvUrl;
+            const tid = window.setTimeout(() => {
+              if (disposed || tvVideoEl !== activeVideoElForError || !isTvPlaying) return;
+              try {
+                activeVideoElForError.src = nextSrc;
+                activeVideoElForError.load();
+                if (resumeTime > 0.5) {
+                  seekToTimeSafely(activeVideoElForError, resumeTime);
+                }
+                void activeVideoElForError.play().catch(() => {
+                  // Let mute fallback or user tap handle play
+                });
+              } catch {
+                tvStopFn(true);
+              }
+            }, 1500);
+            safetyTimers.push(tid);
+            return;
+          }
           tvStopFn(true);
           if (glideCamera) {
             setTvNotice(
@@ -6092,10 +6207,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     }
 
     let pendingBackdropCaptureAt =
-      room === 'lobby' && !persistedLobbyBackdropUrl ? performance.now() + 650 : 0;
+      room === 'lobby' && !persistedLobbyBackdropUrl && !isMobileDevice
+        ? performance.now() + 650
+        : 0;
 
     const captureLobbyBackdropSnapshot = () => {
-      if (disposed || room !== 'lobby') return;
+      if (disposed || room !== 'lobby' || isMobileDevice) return;
       try {
         const canvasW = mount.clientWidth || window.innerWidth || 1280;
         const canvasH = Math.max(1, mount.clientHeight || window.innerHeight || 720);
@@ -6124,6 +6241,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       renderBusy = true;
       frameId = requestAnimationFrame(() => {
         if (disposed) return;
+        const hadRenderDirty = renderDirty;
         renderDirty = false;
         const now = performance.now();
         const rawDt = Math.max(0.001, (now - lastTickTime) / 1000);
@@ -6135,7 +6253,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           captureLobbyBackdropSnapshot();
         }
 
-        let needsMoreFrames = isTvPlaying;
+        let needsMoreFrames = false;
 
         if (isTvPlaying && tvVideoTex && tvVideoEl && tvVideoEl.readyState >= 2) {
           tvVideoTex.needsUpdate = true;
@@ -6329,8 +6447,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         const done = () => {
           renderBusy = false;
-          if (renderDirty || needsMoreFrames) {
+          if (disposed) return;
+          if (renderDirty || hadRenderDirty || needsMoreFrames) {
             requestRender();
+          } else if (isTvPlaying) {
+            if (isMobileDevice && !isSoftwareGl) {
+              frameId = window.setTimeout(requestRender, 42);
+            } else {
+              requestRender();
+            }
           }
         };
         if (isSoftwareGl) afterDraw(done);
@@ -6729,6 +6854,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
     const onVisibilityChange = () => {
       if (document.hidden || disposed) return;
+      const gl = renderer.getContext();
+      if (gl && typeof gl.isContextLost === 'function' && gl.isContextLost()) {
+        setWebglLost(true);
+        return;
+      }
       ensureEnvironmentMap();
       applyHallLighting(settingsRef.current, room === 'lobby' ? 0 : 1);
       renderer.shadowMap.needsUpdate = true;
@@ -6754,7 +6884,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     renderer.render(scene, camera);
     requestRender();
 
-    const safetyTimers = [
+    const safetyTimers: number[] = [
       window.setTimeout(() => {
         if (!disposed) {
           applyHallLighting(settingsRef.current, room === 'lobby' ? 0 : 1);
@@ -6769,6 +6899,16 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (!disposed) requestRender();
       }, 650),
     ];
+
+    if (isMobileDevice) {
+      safetyTimers.push(
+        window.setTimeout(() => {
+          if (disposed) return;
+          glbQueueReady = true;
+          runGlbQueue();
+        }, 280)
+      );
+    }
 
     if (typeof document !== 'undefined' && document.fonts?.ready) {
       void Promise.all([
@@ -6888,6 +7028,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     lobbyHistoryList,
     exhibits,
     guestbookEntries,
+    sceneRecoveryKey,
   ]);
 
   useEffect(() => {
@@ -6967,26 +7108,51 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               Không gian 3D đang tạm nghỉ
             </h3>
             <p className="text-xs text-stone-300">
-              Trình duyệt vừa giải phóng bộ nhớ đồ họa. Bạn vẫn có thể chọn phòng ngay bên dưới.
+              Trình duyệt vừa giải phóng bộ nhớ đồ họa. Bạn có thể khôi phục hoặc chuyển phòng ngay bên dưới.
             </p>
             <div className="flex flex-wrap justify-center gap-2 pt-2">
               <button
                 type="button"
-                onClick={() => onRoomChange('paintings', -0.6)}
+                onClick={() => {
+                  const r = rendererRef.current;
+                  try {
+                    r?.getContext()?.getExtension('WEBGL_lose_context')?.restoreContext();
+                  } catch {
+                    // ignore
+                  }
+                  setWebglLost(false);
+                  setSceneRecoveryKey((k) => k + 1);
+                }}
                 className="museum-gold-sheen rounded-lg px-4 py-2 text-xs font-semibold text-stone-950"
+              >
+                Khôi phục không gian 3D
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWebglLost(false);
+                  onRoomChange('paintings', -0.6);
+                }}
+                className="rounded-lg border border-amber-500/40 bg-stone-900 px-4 py-2 text-xs font-semibold text-amber-100"
               >
                 {settings.leftHallTitle}
               </button>
               <button
                 type="button"
-                onClick={() => onRoomChange('exhibits', -0.6)}
+                onClick={() => {
+                  setWebglLost(false);
+                  onRoomChange('exhibits', -0.6);
+                }}
                 className="rounded-lg border border-amber-500/40 bg-stone-900 px-4 py-2 text-xs font-semibold text-amber-100"
               >
                 {settings.rightHallTitle}
               </button>
               <button
                 type="button"
-                onClick={() => onRoomChange('guestbook', -0.6)}
+                onClick={() => {
+                  setWebglLost(false);
+                  onRoomChange('guestbook', -0.6);
+                }}
                 className="rounded-lg border border-amber-500/40 bg-stone-900 px-4 py-2 text-xs font-semibold text-amber-100"
               >
                 {(settings.guestbookHallTitle || '').trim() || 'Phòng ảnh khách tham quan'}

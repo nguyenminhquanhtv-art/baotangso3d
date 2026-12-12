@@ -267,7 +267,7 @@ export function subscribeMuseumSettings(
       );
     },
     (error) => {
-      handleFirestoreError(error, OperationType.GET, SETTINGS_DOC_PATH);
+      console.warn('Museum settings subscription warning:', error.message);
     }
   );
 }
@@ -292,7 +292,7 @@ export function subscribePublicExhibits(
       onData(list, true);
     },
     (error) => {
-      handleFirestoreError(error, OperationType.LIST, EXHIBITS_COLLECTION);
+      console.warn('Public exhibits subscription warning:', error.message);
     }
   );
 }

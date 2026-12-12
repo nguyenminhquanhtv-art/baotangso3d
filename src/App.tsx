@@ -39,6 +39,83 @@ const AdminPortal = lazy(() =>
   import('./components/AdminPortal').then((m) => ({ default: m.AdminPortal }))
 );
 
+const MAINT_GRANT_STORAGE_KEY = 'htv_museum_maint_grant_v1';
+const MAINT_GRANT_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+
+interface StoredMaintenanceGrant {
+  token: string;
+  passSig: string;
+  savedAt: number;
+}
+
+function getMaintenancePasscodeSig(s: MuseumSettings): string {
+  const hash = (s.maintenancePasscodeHash || '').trim().toLowerCase();
+  return hash ? `hash:${hash}` : 'env';
+}
+
+function readStoredMaintenanceGrant(expectedSig: string): string | null {
+  try {
+    const raw =
+      (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(MAINT_GRANT_STORAGE_KEY)) ||
+      (typeof localStorage !== 'undefined' && localStorage.getItem(MAINT_GRANT_STORAGE_KEY)) ||
+      '';
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredMaintenanceGrant>;
+    if (
+      typeof parsed.token !== 'string' ||
+      !parsed.token ||
+      parsed.passSig !== expectedSig ||
+      typeof parsed.savedAt !== 'number' ||
+      Date.now() - parsed.savedAt > MAINT_GRANT_TTL_MS
+    ) {
+      clearStoredMaintenanceGrant();
+      return null;
+    }
+    return parsed.token;
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredMaintenanceGrant(token: string, passSig: string): void {
+  const payload = JSON.stringify({
+    token,
+    passSig,
+    savedAt: Date.now(),
+  } satisfies StoredMaintenanceGrant);
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(MAINT_GRANT_STORAGE_KEY, payload);
+    }
+  } catch {
+    // Ignore storage restrictions in private browsing
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(MAINT_GRANT_STORAGE_KEY, payload);
+    }
+  } catch {
+    // Ignore storage restrictions in private browsing
+  }
+}
+
+function clearStoredMaintenanceGrant(): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(MAINT_GRANT_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(MAINT_GRANT_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore
+  }
+}
+
 function MuseumApp() {
   const [settings, setSettings] = useState<MuseumSettings>(DEFAULT_MUSEUM_SETTINGS);
   const [settingsInCloud, setSettingsInCloud] = useState(false);
@@ -78,8 +155,25 @@ function MuseumApp() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [driveToken, setDriveToken] = useState<string | null>(null);
 
+  const maintenancePassSig = getMaintenancePasscodeSig(settings);
+  const effectiveMaintenanceToken =
+    maintenanceToken ||
+    (settingsLoaded && settings.maintenanceMode
+      ? readStoredMaintenanceGrant(maintenancePassSig)
+      : null);
+
   const isMaintenanceLocked =
-    settingsLoaded && Boolean(settings.maintenanceMode) && !maintenanceToken;
+    settingsLoaded && Boolean(settings.maintenanceMode) && !effectiveMaintenanceToken;
+
+  useEffect(() => {
+    if (!settingsLoaded || !settings.maintenanceMode) return;
+    if (!maintenanceToken) {
+      const restored = readStoredMaintenanceGrant(maintenancePassSig);
+      if (restored) {
+        setMaintenanceToken(restored);
+      }
+    }
+  }, [settingsLoaded, settings.maintenanceMode, maintenancePassSig, maintenanceToken]);
 
   useEffect(() => {
     const unsubAuth = initAuth((user, token) => {
@@ -269,6 +363,7 @@ function MuseumApp() {
             settings.maintenancePasscodeHash
           );
           if (ok) {
+            saveStoredMaintenanceGrant('cloud-verified', getMaintenancePasscodeSig(settings));
             setMaintenanceToken('cloud-verified');
             setMaintenancePasscodeInput('');
             return;
@@ -282,6 +377,7 @@ function MuseumApp() {
         setMaintenanceAuthError(data.error || 'Mật khẩu bảo trì không chính xác.');
         return;
       }
+      saveStoredMaintenanceGrant(data.token, getMaintenancePasscodeSig(settings));
       setMaintenanceToken(data.token);
       setMaintenancePasscodeInput('');
     } catch {
@@ -292,6 +388,7 @@ function MuseumApp() {
           settings.maintenancePasscodeHash
         );
         if (ok) {
+          saveStoredMaintenanceGrant('cloud-verified', getMaintenancePasscodeSig(settings));
           setMaintenanceToken('cloud-verified');
           setMaintenancePasscodeInput('');
           return;
@@ -585,7 +682,13 @@ function MuseumApp() {
               firebaseUser.emailVerified && (
                 <button
                   type="button"
-                  onClick={() => setMaintenanceToken('owner-verified-preview')}
+                  onClick={() => {
+                    saveStoredMaintenanceGrant(
+                      'owner-verified-preview',
+                      getMaintenancePasscodeSig(settings)
+                    );
+                    setMaintenanceToken('owner-verified-preview');
+                  }}
                   className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-xl border border-amber-500/35 bg-amber-950/35 px-4 py-2.5 text-xs font-medium text-amber-200 hover:bg-amber-900/40"
                 >
                   <ShieldCheck className="h-4 w-4" />

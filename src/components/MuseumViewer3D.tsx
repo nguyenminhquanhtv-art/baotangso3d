@@ -18,7 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_PAINTINGS } from '../data/defaultMuseumData';
-import { formatBytes, resolveDriveMediaUrl } from '../lib/driveService';
+import { formatBytes, resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from '../lib/driveService';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
 import {
   LIGHTING_PRESETS,
@@ -68,6 +68,36 @@ function detectSoftwareGl(): boolean {
   } catch {
     return true;
   }
+}
+
+function detectMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile|Zalo|FBAN|FBAV|Line/i.test(ua)) return true;
+  try {
+    return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+  } catch {
+    return false;
+  }
+}
+
+function downscaleTextureSource(
+  img: HTMLImageElement,
+  maxDim: number
+): HTMLImageElement | HTMLCanvasElement {
+  const w = img.naturalWidth || img.width;
+  const h = img.naturalHeight || img.height;
+  if (!w || !h || Math.max(w, h) <= maxDim) {
+    return img;
+  }
+  const scale = maxDim / Math.max(w, h);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.round(w * scale));
+  canvas.height = Math.max(1, Math.round(h * scale));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return img;
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
 }
 
 function createMarbleTexture(): THREE.CanvasTexture {
@@ -599,6 +629,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     index: number;
   } | null>(null);
   const [webglLost, setWebglLost] = useState(false);
+  const [sceneRecoveryKey, setSceneRecoveryKey] = useState(0);
 
   const autoRotateRef = useRef(autoRotate);
   autoRotateRef.current = autoRotate;
@@ -629,6 +660,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     if (!container) return;
 
     const isSoftwareGl = detectSoftwareGl();
+    const isMobileDevice = detectMobileDevice();
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
     const initialAspect = width / Math.max(1, height);
@@ -654,7 +686,9 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       powerPreference: 'high-performance',
     });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.35 : 2)
+    );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.78;
@@ -779,10 +813,11 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     const hemiLight = new THREE.HemisphereLight(0xd6cfc6, 0x2b1d12, 0.34);
     scene.add(hemiLight);
 
+    const shadowMapDim = isMobileDevice ? 512 : 1024;
     const keyLight = new THREE.DirectionalLight(0xffe2b0, 0.95);
     keyLight.position.set(4.4, 7.2, 4.0);
     keyLight.castShadow = !isSoftwareGl;
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(shadowMapDim, shadowMapDim);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 22;
     keyLight.shadow.camera.left = -4;
@@ -805,7 +840,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
     // Classical Museum Room Architecture
     const roomGroup = new THREE.Group();
-    const maxAniso = renderer.capabilities.getMaxAnisotropy();
+    const maxAniso = Math.min(isMobileDevice ? 2 : 8, renderer.capabilities.getMaxAnisotropy() || 1);
 
     const floorTex = createFullCrimsonCarpetTexture();
     floorTex.anisotropy = maxAniso;
@@ -1413,20 +1448,36 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         metalness: 0.05,
       });
       if (painting.imageUrl) {
-        textureLoader.load(
-          resolveDriveMediaUrl(painting.imageUrl, 'image'),
-          (tex) => {
+        const loadPaintingImg = (rawUrl: string, attempt = 0) => {
+          const url =
+            attempt === 0
+              ? resolveDriveMediaUrl(rawUrl, 'image')
+              : resolveDriveMediaFallbackUrl(rawUrl, 'image') || resolveDriveMediaUrl(rawUrl, 'image');
+          if (!url) return;
+          const img = new Image();
+          if (!url.startsWith('data:')) {
+            img.crossOrigin = 'anonymous';
+          }
+          img.onload = () => {
+            if (disposed || img.naturalWidth <= 0) return;
+            const source = downscaleTextureSource(img, isMobileDevice ? 1024 : 1600);
+            const tex = new THREE.Texture(source);
             tex.colorSpace = THREE.SRGBColorSpace;
             tex.anisotropy = maxAniso;
+            tex.needsUpdate = true;
             artMat.map = tex;
             artMat.needsUpdate = true;
             requestRender();
-          },
-          undefined,
-          () => {
-            // Leave neutral warm canvas if texture fails
-          }
-        );
+          };
+          img.onerror = () => {
+            if (disposed || attempt >= 1) return;
+            window.setTimeout(() => {
+              if (!disposed) loadPaintingImg(rawUrl, attempt + 1);
+            }, 800);
+          };
+          img.src = url;
+        };
+        loadPaintingImg(painting.imageUrl, 0);
       }
       const canvasPlane = new THREE.Mesh(new THREE.PlaneGeometry(frameW - 0.06, frameH - 0.06), artMat);
       canvasPlane.position.z = 0.065;
@@ -1787,7 +1838,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [exhibit, paintingsToDisplay, hasTurntableVideo]);
+  }, [exhibit, paintingsToDisplay, hasTurntableVideo, sceneRecoveryKey]);
 
   // Trigger render loop again when autoRotate is toggled back on
   useEffect(() => {
@@ -2016,10 +2067,29 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       {webglLost && (
         <div className="fixed inset-0 z-30 flex items-center justify-center bg-black/85 p-6 text-center">
           <div className="max-w-sm rounded-xl border border-amber-500/30 bg-[#181411] p-6">
-            <p className="font-editorial text-2xl text-amber-200">Đang khôi phục đồ họa 3D</p>
+            <p className="font-editorial text-2xl text-amber-200">Không gian 3D đang tạm nghỉ</p>
             <p className="mt-2 text-sm text-stone-300">
-              Trình duyệt vừa tạm ngưng WebGL. Vui lòng bấm tải lại nếu hình ảnh không tự khôi phục.
+              Trình duyệt vừa giải phóng bộ nhớ đồ họa. Bạn có thể bấm khôi phục ngay bên dưới.
             </p>
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setWebglLost(false);
+                  setSceneRecoveryKey((k) => k + 1);
+                }}
+                className="museum-gold-sheen rounded-lg px-4 py-2 text-xs font-semibold text-stone-950"
+              >
+                Khôi phục đồ họa 3D
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-lg border border-amber-500/35 bg-stone-900 px-4 py-2 text-xs font-semibold text-amber-100"
+              >
+                Quay lại sảnh
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -387,3 +387,28 @@ export function resolveDriveMediaUrl(
   }
   return trimmed;
 }
+
+export function resolveDriveMediaFallbackUrl(
+  rawUrl: string,
+  kind: 'glb' | 'image' | 'audio' | 'video' = 'image'
+): string | null {
+  if (!DRIVE_MEDIA_PROXY_BASE) return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('/api/drive-media/')) {
+    return trimmed;
+  }
+  const isDriveRef =
+    trimmed.includes('drive.google.com') ||
+    trimmed.includes('drive.usercontent.google.com') ||
+    trimmed.includes('googleapis.com/drive/') ||
+    /^[a-zA-Z0-9_-]{20,128}$/.test(trimmed);
+
+  if (isDriveRef) {
+    const fileId = extractDriveFileId(trimmed);
+    if (fileId) {
+      return `/api/drive-media/${encodeURIComponent(fileId)}?kind=${kind}`;
+    }
+  }
+  return null;
+}
