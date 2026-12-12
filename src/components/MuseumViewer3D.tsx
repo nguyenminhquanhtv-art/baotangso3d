@@ -1778,6 +1778,11 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         }
       });
       renderer.dispose();
+      try {
+        renderer.forceContextLoss();
+      } catch {
+        // ignore if already lost
+      }
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }

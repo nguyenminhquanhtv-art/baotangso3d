@@ -32,6 +32,15 @@ import {
   sanitizeLightingWarmth,
 } from '../lib/lightingPresets';
 import {
+  cancelLobbyTvFade,
+  disposePersistedLobbyTv,
+  getLobbyTvKeepAlive,
+  pausePersistedLobbyTv,
+  persistedLobbyTvState,
+  setLobbyTvKeepAlive,
+  startLobbyTvVolumeRamp,
+} from '../lib/lobbyTvMedia';
+import {
   GalleryPainting,
   MuseumExhibit,
   MuseumSettings,
@@ -107,13 +116,7 @@ interface LobbyWalkAnimState {
   onArriveIndex: number | null;
 }
 
-const persistedLobbyTvState = {
-  url: '',
-  currentTime: 0,
-  pausedForSideRoom: false,
-  userStopped: false,
-};
-
+const persistedLoadedImageCache = new Map<string, HTMLImageElement>();
 let persistedLobbyBackdropUrl = '';
 
 const _raycaster = new THREE.Raycaster();
@@ -1497,8 +1500,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const envTargetRef = useRef<THREE.WebGLRenderTarget | null>(null);
-  const loadedImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
-  const tvVideoCacheRef = useRef<{ url: string; videoEl: HTMLVideoElement } | null>(null);
   const pendingLobbyReturnFromRef = useRef<SideRoom | null>(null);
   const justPostedGuestbookRef = useRef<boolean>(false);
 
@@ -1567,26 +1568,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
   useEffect(() => {
     const mount = containerRef.current;
-    const imageCache = loadedImageCacheRef.current;
+    setLobbyTvKeepAlive(false);
     return () => {
-      imageCache.clear();
-      if (tvVideoCacheRef.current) {
-        const cached = tvVideoCacheRef.current;
-        tvVideoCacheRef.current = null;
-        if (
-          persistedLobbyTvState.url === cached.url &&
-          Number.isFinite(cached.videoEl.currentTime)
-        ) {
-          persistedLobbyTvState.currentTime = cached.videoEl.currentTime;
-        }
-        try {
-          cached.videoEl.pause();
-          cached.videoEl.onerror = null;
-          cached.videoEl.removeAttribute('src');
-          cached.videoEl.load();
-        } catch {
-          // ignore
-        }
+      if (!getLobbyTvKeepAlive()) {
+        disposePersistedLobbyTv();
       }
       if (envTargetRef.current) {
         try {
@@ -1601,6 +1586,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         rendererRef.current = null;
         try {
           r.dispose();
+          r.forceContextLoss();
         } catch {
           // ignore
         }
@@ -1666,6 +1652,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
     const maxAniso = Math.min(8, renderer.capabilities.getMaxAnisotropy() || 1);
 
+    const ensureEnvironmentMap = () => {
+      if (disposed) return;
+      if (!envTargetRef.current) {
+        const pmremGenerator = new THREE.PMREMGenerator(renderer);
+        const roomEnv = new RoomEnvironment();
+        envTargetRef.current = pmremGenerator.fromScene(roomEnv, 0.04);
+        roomEnv.dispose();
+        pmremGenerator.dispose();
+      }
+      scene.environment = envTargetRef.current.texture;
+    };
+
     const onContextLost = (ev: Event) => {
       ev.preventDefault();
       if (envTargetRef.current) {
@@ -1678,11 +1676,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
       setWebglLost(true);
     };
-    const onContextRestored = () => {
-      setWebglLost(false);
-    };
-    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
-    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(room === 'lobby' ? 0x110b0a : 0x1b140f);
@@ -1691,14 +1684,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       room === 'lobby' ? 0.0115 : 0.013
     );
 
-    if (!envTargetRef.current) {
-      const pmremGenerator = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      envTargetRef.current = pmremGenerator.fromScene(roomEnv, 0.04);
-      roomEnv.dispose();
-      pmremGenerator.dispose();
-    }
-    scene.environment = envTargetRef.current.texture;
+    ensureEnvironmentMap();
 
     const camera = new THREE.PerspectiveCamera(room === 'lobby' ? 52 : 48, width / height, 0.1, 160);
 
@@ -1757,7 +1743,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           ? 1.15
           : 1.0;
 
-      const lobbyAmbientScale = THREE.MathUtils.lerp(0.84, 1.0, corridorBlend);
+      const lobbyAmbientScale = THREE.MathUtils.lerp(0.96, 1.0, corridorBlend);
 
       if (scene.background instanceof THREE.Color) {
         scene.background.copy(_lobbyBgColor).lerp(_corridorBgColor, corridorBlend);
@@ -1767,41 +1753,41 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         scene.fog.density = THREE.MathUtils.lerp(0.0115, 0.013, corridorBlend);
       }
 
-      renderer.toneMappingExposure = THREE.MathUtils.clamp(exp * 1.18, 0.76, 1.38);
+      renderer.toneMappingExposure = THREE.MathUtils.clamp(exp * 1.18, 0.86, 1.38);
       scene.environmentIntensity = THREE.MathUtils.clamp(
-        (0.2 + ambVal * 0.76) * presetEnvBoost * THREE.MathUtils.lerp(0.88, 1.0, corridorBlend),
-        0.2,
+        (0.28 + ambVal * 0.76) * presetEnvBoost * THREE.MathUtils.lerp(0.95, 1.0, corridorBlend),
+        0.36,
         0.95
       );
       hemiLight.intensity = THREE.MathUtils.clamp(
-        (0.54 + ambVal * 1.65) * lobbyAmbientScale,
-        0.52,
-        1.75
+        (0.62 + ambVal * 1.65) * lobbyAmbientScale,
+        0.68,
+        1.8
       );
       hemiLight.color.setHex(palette.hemiSky);
       hemiLight.groundColor.setHex(palette.hemiGround);
 
       keyLight.intensity = THREE.MathUtils.clamp(
-        THREE.MathUtils.lerp(0.86 + keyVal * 0.92, 0.72 + keyVal * 0.85, corridorBlend),
-        0.72,
-        2.4
+        THREE.MathUtils.lerp(0.96 + keyVal * 0.92, 0.85 + keyVal * 0.85, corridorBlend),
+        0.95,
+        2.45
       );
       keyLight.color.setHex(palette.keyColor);
 
       accentPoint.intensity = THREE.MathUtils.clamp(
-        (1.1 + keyVal * 1.45) * THREE.MathUtils.lerp(0.75, 1.0, corridorBlend),
-        0.85,
+        (1.25 + keyVal * 1.45) * THREE.MathUtils.lerp(0.9, 1.0, corridorBlend),
+        1.2,
         3.6
       );
       accentPoint.color.setHex(palette.spotColor);
 
-      const spotScale = THREE.MathUtils.clamp(0.75 + keyVal * 0.85, 0.55, 2.4);
+      const spotScale = THREE.MathUtils.clamp(0.82 + keyVal * 0.85, 0.68, 2.4);
       for (const entry of lobbySpotEntries) {
         entry.light.intensity = entry.weight * spotScale;
         entry.light.color.setHex(entry.tintHex ?? palette.spotColor);
       }
       if (lobbyVitrineInnerPoint) {
-        lobbyVitrineInnerPoint.intensity = THREE.MathUtils.clamp(1.35 * spotScale, 0.85, 3.2);
+        lobbyVitrineInnerPoint.intensity = THREE.MathUtils.clamp(1.45 * spotScale, 1.05, 3.2);
         lobbyVitrineInnerPoint.color.setHex(palette.keyColor);
       }
       if (lobbyBeamShaderMat) {
@@ -1821,6 +1807,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
     };
     applyHallLighting(settings);
+
+    const onContextRestored = () => {
+      if (disposed) return;
+      setWebglLost(false);
+      ensureEnvironmentMap();
+      applyHallLighting(settingsRef.current, room === 'lobby' ? 0 : 1);
+      renderer.shadowMap.needsUpdate = true;
+      renderer.render(scene, camera);
+      requestRender();
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     // Shared Luxury Architectural Materials
     const { colorCanvas: tileColorCanvas, roughnessCanvas: tileRoughCanvas, bumpCanvas: tileBumpCanvas } =
@@ -1924,20 +1922,19 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     };
 
     const goldMat = registerDisposable(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0xe0b458,
-        metalness: 0.92,
-        roughness: 0.17,
-        clearcoat: 0.65,
+        metalness: 0.9,
+        roughness: 0.18,
+        envMapIntensity: 1.15,
       })
     );
 
     const walnutMat = registerDisposable(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0x452616,
         roughness: 0.36,
-        metalness: 0.05,
-        clearcoat: 0.5,
+        metalness: 0.06,
       })
     );
 
@@ -1962,13 +1959,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     );
 
     const crimsonClothMat = registerDisposable(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0x7e0e12,
-        roughness: 0.84,
-        metalness: 0.04,
-        sheen: 0.9,
-        sheenColor: new THREE.Color(0xd63638),
-        sheenRoughness: 0.5,
+        roughness: 0.82,
+        metalness: 0.05,
       })
     );
 
@@ -2003,31 +1997,27 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     );
 
     const darkMarbleMat = registerDisposable(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0x1b1512,
-        roughness: 0.16,
-        metalness: 0.1,
-        clearcoat: 0.9,
+        roughness: 0.18,
+        metalness: 0.12,
+        envMapIntensity: 1.05,
       })
     );
 
     const creamMarbleMat = registerDisposable(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0xd9cbb7,
-        roughness: 0.24,
-        metalness: 0.04,
-        clearcoat: 0.75,
+        roughness: 0.25,
+        metalness: 0.05,
       })
     );
 
     const velvetRopeMat = registerDisposable(
-      new THREE.MeshPhysicalMaterial({
-        color: 0x8f1717,
-        roughness: 0.9,
-        metalness: 0.02,
-        sheen: 1.0,
-        sheenColor: new THREE.Color(0xd93a3a),
-        sheenRoughness: 0.45,
+      new THREE.MeshStandardMaterial({
+        color: 0x941919,
+        roughness: 0.84,
+        metalness: 0.04,
       })
     );
 
@@ -2041,13 +2031,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     );
 
     const crystalMat = registerDisposable(
-      new THREE.MeshPhysicalMaterial({
+      new THREE.MeshStandardMaterial({
         color: 0xfff7e6,
         emissive: 0xffd796,
-        emissiveIntensity: 0.45,
-        roughness: 0.08,
-        metalness: 0.1,
-        clearcoat: 1.0,
+        emissiveIntensity: 0.48,
+        roughness: 0.1,
+        metalness: 0.15,
       })
     );
 
@@ -2174,7 +2163,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         return tex;
       };
 
-      const cachedImg = loadedImageCacheRef.current.get(resolved);
+      const cachedImg = persistedLoadedImageCache.get(resolved);
       if (cachedImg && cachedImg.complete && cachedImg.naturalWidth > 0) {
         onTexture(makeTexFromImage(cachedImg));
         return;
@@ -2186,7 +2175,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
       img.onload = () => {
         if (img.naturalWidth > 0) {
-          loadedImageCacheRef.current.set(resolved, img);
+          if (persistedLoadedImageCache.size >= 72) {
+            const firstKey = persistedLoadedImageCache.keys().next().value;
+            if (firstKey) persistedLoadedImageCache.delete(firstKey);
+          }
+          persistedLoadedImageCache.set(resolved, img);
         }
         if (disposed) return;
         onTexture(makeTexFromImage(img));
@@ -2572,6 +2565,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let tvVideoEl: HTMLVideoElement | null = null;
     let tvVideoTex: THREE.VideoTexture | null = null;
     let isTvPlaying = false;
+    let isTvAutoMutedPending = false;
     let tvToggleFn: () => void = () => {};
     let tvStopFn: (notifyParent?: boolean) => void = () => {};
     let tvPauseForSideRoomFn: (notifyParent?: boolean, smoothFadeMs?: number) => void = () => {};
@@ -2673,14 +2667,25 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         new THREE.MeshStandardMaterial({
           color: 0x2a1f17,
           roughness: 0.84,
+          emissive: new THREE.Color(0x1f140b),
+          emissiveIntensity: 0.3,
           side: THREE.BackSide,
+        })
+      );
+      const wingInteriorWallMat = registerDisposable(
+        new THREE.MeshStandardMaterial({
+          map: wallTex,
+          roughness: 0.72,
+          metalness: 0.05,
+          emissive: new THREE.Color(0x281a0e),
+          emissiveIntensity: 0.4,
         })
       );
       const wingSkylightMat = registerDisposable(
         new THREE.MeshBasicMaterial({
           color: 0xfff0cc,
           transparent: true,
-          opacity: 0.24,
+          opacity: 0.34,
           side: THREE.DoubleSide,
         })
       );
@@ -2699,7 +2704,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           }>;
         }
       ) => {
-        const wingBays = Math.max(3, Math.ceil(opts.items.length / 2));
+        const previewItems = opts.items.slice(0, 6);
+        const wingBays = Math.max(3, Math.ceil(previewItems.length / 2));
         const baySpacing = 4.4;
         const wingStartZ = -0.22;
         const wingEndZ = 2.4 - (wingBays * baySpacing + 7.2);
@@ -2871,14 +2877,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
           const wWall = new THREE.Mesh(
             registerDisposable(new THREE.BoxGeometry(0.35, 6.8, wingLength + 0.8)),
-            upperWallMat
+            wingInteriorWallMat
           );
           wWall.position.set(side * (wingHalfW + 0.16), 3.4, wingCenterZ);
           wing.add(wWall);
 
           const wReturn = new THREE.Mesh(
             registerDisposable(new THREE.BoxGeometry(1.75, 6.8, 0.28)),
-            upperWallMat
+            wingInteriorWallMat
           );
           wReturn.position.set(side * (wingHalfW - 0.65), 3.4, wingStartZ - 0.06);
           wing.add(wReturn);
@@ -2937,7 +2943,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         // Matching Far-End Focal Arch Wall & Engraved Sign Plaque
         const wingEndWall = new THREE.Mesh(
           registerDisposable(new THREE.BoxGeometry(wingHalfW * 2 + 1, 7.6, 0.35)),
-          upperWallMat
+          wingInteriorWallMat
         );
         wingEndWall.position.set(0, 3.8, wingEndZ);
         wing.add(wingEndWall);
@@ -3012,13 +3018,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           wing.add(ch);
         }
 
-        // Single shared interior fill light per wing to keep WebGL shader light count lean
-        const wingFillLight = new THREE.PointLight(0xffdfb0, 1.45, 28, 1.25);
-        wingFillLight.position.set(0, 5.8, -6.5);
-        wing.add(wingFillLight);
-
-        // Hang matching Wall Frames & Plaques for all collection items (preloading textures into shared cache!)
-        opts.items.forEach((item, idx) => {
+        // Hang matching Wall Frames & Plaques for visible front wing bays (full list renders upon entering room)
+        previewItems.forEach((item, idx) => {
           const isLeftWall = idx % 2 === 0;
           const row = Math.floor(idx / 2);
           const fz = -3.4 - row * baySpacing;
@@ -4663,15 +4664,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const heroShadowIdx = Math.floor(heroSpotSources.length / 2);
 
       heroSpotSources.forEach(({ sx, cam }, idx) => {
-        const isShadowSpot = idx === heroShadowIdx;
+        const isCenterSpot = idx === heroShadowIdx;
         addMuseumArtSpot({
           from: cam,
           to: new THREE.Vector3(sx, 1.58, vitrineZ),
-          weight: isShadowSpot ? 2.65 : 2.35,
-          angle: isShadowSpot ? Math.PI / 8.5 : Math.PI / 13,
+          weight: isCenterSpot ? 2.65 : 2.35,
+          angle: isCenterSpot ? Math.PI / 8.5 : Math.PI / 13,
           distance: 15,
           withBeam: true,
-          castShadow: isShadowSpot,
+          castShadow: false,
         });
       });
 
@@ -4753,18 +4754,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       lobbyResolvedTvUrlForCleanup = resolvedLobbyTvUrl;
 
       if (persistedLobbyTvState.url !== resolvedLobbyTvUrl) {
-        if (tvVideoCacheRef.current) {
-          const stale = tvVideoCacheRef.current;
-          tvVideoCacheRef.current = null;
-          try {
-            stale.videoEl.pause();
-            stale.videoEl.onerror = null;
-            stale.videoEl.removeAttribute('src');
-            stale.videoEl.load();
-          } catch {
-            // ignore
-          }
-        }
+        disposePersistedLobbyTv();
         persistedLobbyTvState.url = resolvedLobbyTvUrl;
         persistedLobbyTvState.currentTime = 0;
         persistedLobbyTvState.pausedForSideRoom = false;
@@ -4969,7 +4959,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const tvViewCamPos = new THREE.Vector3(0.15, 2.54, 5.45).applyMatrix4(tvGroup.matrixWorld);
       const tvViewLookPos = new THREE.Vector3(0, 2.46, 0).applyMatrix4(tvGroup.matrixWorld);
 
-      let isTvAutoMutedPending = false;
+      isTvAutoMutedPending = false;
 
       const tvTargetInfo: ClickTarget = {
         portal: 'tv-toggle',
@@ -4982,64 +4972,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       };
       clickTargets.set(tvHitbox, tvTargetInfo);
 
-      let tvFadeFrameId = 0;
-      cancelTvVolumeFadeFn = () => {
-        if (tvFadeFrameId) {
-          cancelAnimationFrame(tvFadeFrameId);
-          tvFadeFrameId = 0;
-        }
-      };
-
-      const startTvVolumeRamp = (
-        videoEl: HTMLVideoElement,
-        fromVol: number,
-        toVol: number,
-        durationMs: number,
-        onComplete?: () => void
-      ) => {
-        cancelTvVolumeFadeFn();
-        const safeFrom = THREE.MathUtils.clamp(fromVol, 0, 1);
-        const safeTo = THREE.MathUtils.clamp(toVol, 0, 1);
-        try {
-          videoEl.volume = safeFrom;
-        } catch {
-          // ignore read-only volume on some mobile OSes
-        }
-        if (durationMs <= 0) {
-          try {
-            videoEl.volume = safeTo;
-          } catch {
-            // ignore
-          }
-          onComplete?.();
-          return;
-        }
-        const startedAt = performance.now();
-        const step = () => {
-          if (disposed || tvVideoEl !== videoEl) {
-            tvFadeFrameId = 0;
-            return;
-          }
-          const rawT = Math.min(1, (performance.now() - startedAt) / durationMs);
-          const easedT = rawT * rawT * (3 - 2 * rawT);
-          const nextVol = THREE.MathUtils.lerp(safeFrom, safeTo, easedT);
-          try {
-            videoEl.volume = THREE.MathUtils.clamp(nextVol, 0, 1);
-          } catch {
-            // ignore
-          }
-          if (rawT < 1) {
-            tvFadeFrameId = requestAnimationFrame(step);
-          } else {
-            tvFadeFrameId = 0;
-            onComplete?.();
-          }
-        };
-        tvFadeFrameId = requestAnimationFrame(step);
-      };
+      cancelTvVolumeFadeFn = cancelLobbyTvFade;
 
       tvStopFn = (notifyParent = true) => {
-        cancelTvVolumeFadeFn();
+        cancelLobbyTvFade();
         isTvAutoMutedPending = false;
         cleanupTvAutoUnmute();
         cleanupTvAutoUnmute = () => {};
@@ -5084,35 +5020,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           onLobbyTvPlaybackChangeRef.current?.(false);
         }
         requestRender();
-
-        const activeVideo = tvVideoEl;
-        if (!activeVideo) return;
-
-        if (!activeVideo.paused && !activeVideo.muted && smoothFadeMs > 0) {
-          const initialVol = Number.isFinite(activeVideo.volume) ? activeVideo.volume : 1;
-          startTvVolumeRamp(activeVideo, initialVol, 0, smoothFadeMs, () => {
-            try {
-              if (Number.isFinite(activeVideo.currentTime)) {
-                persistedLobbyTvState.currentTime = activeVideo.currentTime;
-              }
-              activeVideo.pause();
-              activeVideo.volume = 1;
-            } catch {
-              // ignore
-            }
-          });
-        } else {
-          cancelTvVolumeFadeFn();
-          try {
-            if (Number.isFinite(activeVideo.currentTime)) {
-              persistedLobbyTvState.currentTime = activeVideo.currentTime;
-            }
-            activeVideo.pause();
-            activeVideo.volume = 1;
-          } catch {
-            // ignore
-          }
-        }
+        pausePersistedLobbyTv(smoothFadeMs);
       };
 
       const startTvPlayback = (glideCamera: boolean, resumeFromSaved = false) => {
@@ -5125,22 +5033,29 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           return;
         }
 
-        cancelTvVolumeFadeFn();
+        cancelLobbyTvFade();
         persistedLobbyTvState.url = resolvedLobbyTvUrl;
         persistedLobbyTvState.userStopped = false;
         persistedLobbyTvState.pausedForSideRoom = false;
 
         onLobbyTvPlaybackChangeRef.current?.(true);
 
-        const cachedTv = tvVideoCacheRef.current;
-        if (!tvVideoEl && cachedTv && cachedTv.url === resolvedLobbyTvUrl) {
-          tvVideoEl = cachedTv.videoEl;
+        if (
+          !tvVideoEl &&
+          persistedLobbyTvState.videoEl &&
+          persistedLobbyTvState.url === resolvedLobbyTvUrl
+        ) {
+          tvVideoEl = persistedLobbyTvState.videoEl;
           tvVideoTex = new THREE.VideoTexture(tvVideoEl);
           tvVideoTex.colorSpace = THREE.SRGBColorSpace;
           tvVideoTex.minFilter = THREE.LinearFilter;
           tvVideoTex.magFilter = THREE.LinearFilter;
           tvVideoTex.generateMipmaps = false;
         }
+
+        const wasAlreadyPlaying = Boolean(
+          tvVideoEl && !tvVideoEl.paused && !tvVideoEl.ended && tvVideoEl.readyState >= 2
+        );
 
         const seekToTimeSafely = (videoEl: HTMLVideoElement, targetTime: number) => {
           const applySeek = () => {
@@ -5175,7 +5090,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           tvVideoEl.loop = true;
           tvVideoEl.muted = false;
           tvVideoEl.src = resolvedLobbyTvUrl;
-          tvVideoCacheRef.current = { url: resolvedLobbyTvUrl, videoEl: tvVideoEl };
+          persistedLobbyTvState.videoEl = tvVideoEl;
 
           tvVideoTex = new THREE.VideoTexture(tvVideoEl);
           tvVideoTex.colorSpace = THREE.SRGBColorSpace;
@@ -5186,18 +5101,20 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           if (resumeFromSaved && persistedLobbyTvState.currentTime > 0) {
             seekToTimeSafely(tvVideoEl, persistedLobbyTvState.currentTime);
           }
-        } else if (!resumeFromSaved) {
-          persistedLobbyTvState.currentTime = 0;
-          try {
-            tvVideoEl.currentTime = 0;
-          } catch {
-            // ignore
+        } else if (!wasAlreadyPlaying) {
+          if (!resumeFromSaved) {
+            persistedLobbyTvState.currentTime = 0;
+            try {
+              tvVideoEl.currentTime = 0;
+            } catch {
+              // ignore
+            }
+          } else if (
+            persistedLobbyTvState.currentTime > 0 &&
+            Math.abs(tvVideoEl.currentTime - persistedLobbyTvState.currentTime) > 0.4
+          ) {
+            seekToTimeSafely(tvVideoEl, persistedLobbyTvState.currentTime);
           }
-        } else if (
-          persistedLobbyTvState.currentTime > 0 &&
-          Math.abs(tvVideoEl.currentTime - persistedLobbyTvState.currentTime) > 0.4
-        ) {
-          seekToTimeSafely(tvVideoEl, persistedLobbyTvState.currentTime);
         }
 
         tvVideoEl.onerror = () => {
@@ -5212,7 +5129,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         tvVideoEl.muted = false;
         try {
-          tvVideoEl.volume = resumeFromSaved ? 0.04 : 1;
+          tvVideoEl.volume = wasAlreadyPlaying ? 1 : resumeFromSaved ? 0.04 : 1;
         } catch {
           // ignore
         }
@@ -5233,13 +5150,17 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         }
         requestRender();
 
+        if (wasAlreadyPlaying) {
+          return;
+        }
+
         const activeVideoEl = tvVideoEl;
         void activeVideoEl
           .play()
           .then(() => {
             if (disposed || !isTvPlaying || tvVideoEl !== activeVideoEl) return;
             if (resumeFromSaved) {
-              startTvVolumeRamp(activeVideoEl, 0.04, 1, 950);
+              startLobbyTvVolumeRamp(activeVideoEl, 0.04, 1, 950);
             }
           })
           .catch(() => {
@@ -5311,9 +5232,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         startTvPlayback(true, false);
       };
 
-      // Auto-start or resume the 16:9 Lobby TV once scene, controls, and render loop are initialized
+      // Auto-start or seamlessly reattach the 16:9 Lobby TV once scene, controls, and render loop are initialized
       if (resolvedLobbyTvUrl && !persistedLobbyTvState.userStopped) {
-        const shouldResume = persistedLobbyTvState.pausedForSideRoom;
+        const shouldResume =
+          persistedLobbyTvState.pausedForSideRoom ||
+          Boolean(
+            persistedLobbyTvState.videoEl &&
+              persistedLobbyTvState.url === resolvedLobbyTvUrl &&
+              !persistedLobbyTvState.videoEl.paused
+          );
         autoStartLobbyTv = () => startTvPlayback(false, shouldResume);
       }
 
@@ -6040,6 +5967,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       );
     }
 
+    scene.updateMatrixWorld(true);
     if (!isSoftwareGl) {
       renderer.compile(scene, camera);
     }
@@ -6067,7 +5995,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
     }
 
-    let pendingBackdropCaptureAt = room === 'lobby' ? performance.now() + 650 : 0;
+    let pendingBackdropCaptureAt =
+      room === 'lobby' && !persistedLobbyBackdropUrl ? performance.now() + 650 : 0;
 
     const captureLobbyBackdropSnapshot = () => {
       if (disposed || room !== 'lobby') return;
@@ -6635,6 +6564,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           startLobbyWalk(hit.focusCamPos, hit.focusLookAt, idx);
         }
       } else if (hit.exhibitItem) {
+        if (room === 'lobby' && isTvPlaying && tvVideoEl && tvVideoEl.muted) {
+          tvVideoEl.muted = false;
+          isTvAutoMutedPending = false;
+          cleanupTvAutoUnmute();
+          cleanupTvAutoUnmute = () => {};
+        }
         onSelectExhibitRef.current(
           hit.exhibitItem,
           room === 'lobby' ? 1.8 : corridorTargetZ
@@ -6696,12 +6631,21 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       requestRender();
     };
 
+    const onVisibilityChange = () => {
+      if (document.hidden || disposed) return;
+      ensureEnvironmentMap();
+      applyHallLighting(settingsRef.current, room === 'lobby' ? 0 : 1);
+      renderer.shadowMap.needsUpdate = true;
+      requestRender();
+    };
+
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
     window.addEventListener('pointermove', onPointerMove, { passive: true });
     window.addEventListener('pointerup', onPointerUp);
     renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('resize', onResize);
+    document.addEventListener('visibilitychange', onVisibilityChange);
 
     if (autoStartLobbyTv) {
       autoStartLobbyTv();
@@ -6759,24 +6703,35 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       cleanupTvAutoUnmute();
       if (tvVideoEl) {
         tvVideoEl.onerror = null;
-        if (isTvPlaying || !tvVideoEl.paused) {
-          persistedLobbyTvState.url = lobbyResolvedTvUrlForCleanup;
-          persistedLobbyTvState.currentTime = Number.isFinite(tvVideoEl.currentTime)
-            ? tvVideoEl.currentTime
-            : persistedLobbyTvState.currentTime;
-          persistedLobbyTvState.pausedForSideRoom = true;
-          persistedLobbyTvState.userStopped = false;
-          try {
-            tvVideoEl.pause();
-            tvVideoEl.volume = 1;
-          } catch {
-            // ignore
+        if (getLobbyTvKeepAlive()) {
+          // Keep Lobby TV video & audio playing continuously while inspecting a vitrine exhibit
+          if (Number.isFinite(tvVideoEl.currentTime)) {
+            persistedLobbyTvState.currentTime = tvVideoEl.currentTime;
           }
-          isTvPlaying = false;
-          onLobbyTvPlaybackChangeRef.current?.(false);
+          persistedLobbyTvState.url = lobbyResolvedTvUrlForCleanup;
+          persistedLobbyTvState.pausedForSideRoom = false;
+          persistedLobbyTvState.userStopped = false;
+          tvVideoEl = null;
+        } else {
+          if (isTvPlaying || !tvVideoEl.paused) {
+            persistedLobbyTvState.url = lobbyResolvedTvUrlForCleanup;
+            persistedLobbyTvState.currentTime = Number.isFinite(tvVideoEl.currentTime)
+              ? tvVideoEl.currentTime
+              : persistedLobbyTvState.currentTime;
+            persistedLobbyTvState.pausedForSideRoom = true;
+            persistedLobbyTvState.userStopped = false;
+            try {
+              tvVideoEl.pause();
+              tvVideoEl.volume = 1;
+            } catch {
+              // ignore
+            }
+            isTvPlaying = false;
+            onLobbyTvPlaybackChangeRef.current?.(false);
+          }
+          tvVideoEl = null;
         }
-        tvVideoEl = null;
-      } else if (isTvPlaying) {
+      } else if (isTvPlaying && !getLobbyTvKeepAlive()) {
         isTvPlaying = false;
         onLobbyTvPlaybackChangeRef.current?.(false);
       }
@@ -6790,6 +6745,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       renderer.domElement.removeEventListener('wheel', onWheel);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('resize', onResize);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls?.dispose();

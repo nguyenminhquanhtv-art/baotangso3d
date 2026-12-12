@@ -9,6 +9,11 @@ import { museumAudio } from './lib/ambientAudio';
 import { resolveDriveMediaUrl } from './lib/driveService';
 import { initAuth } from './lib/firebase';
 import {
+  disposePersistedLobbyTv,
+  pausePersistedLobbyTv,
+  setLobbyTvKeepAlive,
+} from './lib/lobbyTvMedia';
+import {
   createGuestbookEntry,
   recordVisitEvent,
   subscribeGuestbookEntries,
@@ -114,6 +119,7 @@ function MuseumApp() {
       unsubGuestbook();
       unsubVisitOverview();
       museumAudio.stop();
+      disposePersistedLobbyTv();
     };
   }, []);
 
@@ -138,11 +144,14 @@ function MuseumApp() {
     museumAudio.setSourceUrl(resolvedMusicUrl);
   }, [resolvedMusicUrl]);
 
-  // Stop music immediately if museum enters maintenance mode
+  // Stop music & Lobby TV immediately if museum enters maintenance mode
   useEffect(() => {
-    if (isMaintenanceLocked && museumAudio.getPlaying()) {
-      museumAudio.stop();
-      setIsMusicPlaying(false);
+    if (isMaintenanceLocked) {
+      pausePersistedLobbyTv(300);
+      if (museumAudio.getPlaying()) {
+        museumAudio.stop();
+        setIsMusicPlaying(false);
+      }
     }
   }, [isMaintenanceLocked]);
 
@@ -272,6 +281,7 @@ function MuseumApp() {
       setIsMusicPlaying(false);
     } else {
       userMutedRef.current = false;
+      pausePersistedLobbyTv(700);
       const playing = await museumAudio.play(resolvedMusicUrl);
       setIsMusicPlaying(playing);
     }
@@ -358,6 +368,7 @@ function MuseumApp() {
                 type="button"
                 onClick={() => {
                   enteringSideRoomRef.current = true;
+                  setLobbyTvKeepAlive(false);
                   startRoomBackgroundMusic();
                   if (
                     currentRoom === 'lobby' &&
@@ -366,6 +377,7 @@ function MuseumApp() {
                   ) {
                     return;
                   }
+                  pausePersistedLobbyTv(800);
                   setSelectedExhibit(null);
                   setCurrentRoom('paintings');
                   setCorridorZ(-0.6);
@@ -387,6 +399,7 @@ function MuseumApp() {
                 type="button"
                 onClick={() => {
                   enteringSideRoomRef.current = true;
+                  setLobbyTvKeepAlive(false);
                   startRoomBackgroundMusic();
                   if (
                     currentRoom === 'lobby' &&
@@ -395,6 +408,7 @@ function MuseumApp() {
                   ) {
                     return;
                   }
+                  pausePersistedLobbyTv(800);
                   setSelectedExhibit(null);
                   setCurrentRoom('exhibits');
                   setCorridorZ(-0.6);
@@ -420,6 +434,7 @@ function MuseumApp() {
                 type="button"
                 onClick={() => {
                   enteringSideRoomRef.current = true;
+                  setLobbyTvKeepAlive(false);
                   startRoomBackgroundMusic();
                   if (
                     currentRoom === 'lobby' &&
@@ -428,6 +443,7 @@ function MuseumApp() {
                   ) {
                     return;
                   }
+                  pausePersistedLobbyTv(800);
                   setSelectedExhibit(null);
                   setCurrentRoom('guestbook');
                   setCorridorZ(-0.6);
@@ -589,6 +605,7 @@ function MuseumApp() {
                   onSelectExhibit={(exhibit, savedZ) => {
                     const origin: 'lobby' | 'exhibits' =
                       currentRoom === 'lobby' ? 'lobby' : 'exhibits';
+                    setLobbyTvKeepAlive(origin === 'lobby');
                     setSelectedExhibitOrigin(origin);
                     if (origin !== 'lobby') {
                       setCorridorZ(savedZ);
