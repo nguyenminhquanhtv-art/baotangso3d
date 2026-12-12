@@ -92,6 +92,7 @@ export interface MuseumSettings {
   defaultPaintings: GalleryPainting[];
   artGalleryPaintings: GalleryPainting[];
   lobbyHistoryPaintings?: GalleryPainting[];
+  lobbyVitrineExhibitIds?: string[];
   textStyles?: TextStyleMap;
 }
 

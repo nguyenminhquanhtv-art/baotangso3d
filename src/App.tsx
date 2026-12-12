@@ -53,6 +53,7 @@ function MuseumApp() {
   const [currentRoom, setCurrentRoom] = useState<HallRoom>('lobby');
   const [corridorZ, setCorridorZ] = useState<number>(1.8);
   const [selectedExhibit, setSelectedExhibit] = useState<MuseumExhibit | null>(null);
+  const [selectedExhibitOrigin, setSelectedExhibitOrigin] = useState<'lobby' | 'exhibits'>('exhibits');
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminEverOpened, setAdminEverOpened] = useState(false);
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
@@ -346,7 +347,9 @@ function MuseumApp() {
                 type="button"
                 onClick={handleNavigateToLobby}
                 className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 ${
-                  currentRoom === 'lobby' && !selectedExhibit ? 'text-amber-300 underline' : ''
+                  currentRoom === 'lobby' && (!selectedExhibit || selectedExhibitOrigin === 'lobby')
+                    ? 'text-amber-300 underline'
+                    : ''
                 }`}
               >
                 Đại sảnh 3D
@@ -398,12 +401,14 @@ function MuseumApp() {
                   void recordVisitEvent('exhibits');
                 }}
                 className={`hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0 max-w-[210px] truncate ${
-                  currentRoom === 'exhibits' || selectedExhibit ? 'text-amber-300 underline' : ''
+                  currentRoom === 'exhibits' || (selectedExhibit && selectedExhibitOrigin === 'exhibits')
+                    ? 'text-amber-300 underline'
+                    : ''
                 }`}
                 style={{
                   color:
                     currentRoom !== 'exhibits' &&
-                    !selectedExhibit &&
+                    !(selectedExhibit && selectedExhibitOrigin === 'exhibits') &&
                     settings.textStyles?.rightHallTitle?.color
                       ? settings.textStyles.rightHallTitle.color
                       : undefined,
@@ -582,7 +587,12 @@ function MuseumApp() {
                     }
                   }}
                   onSelectExhibit={(exhibit, savedZ) => {
-                    setCorridorZ(savedZ);
+                    const origin: 'lobby' | 'exhibits' =
+                      currentRoom === 'lobby' ? 'lobby' : 'exhibits';
+                    setSelectedExhibitOrigin(origin);
+                    if (origin !== 'lobby') {
+                      setCorridorZ(savedZ);
+                    }
                     setSelectedExhibit(exhibit);
                     void recordVisitEvent('viewer360');
                   }}
@@ -601,7 +611,7 @@ function MuseumApp() {
             )}
           </main>
 
-          {/* 360° Interactive Exhibit Viewer (when clicking an equipment frame on the Right Hall wall) */}
+          {/* 360° Interactive Exhibit Viewer (opened from Lobby Vitrine or Equipment Hall) */}
           {selectedExhibit && (
             <Suspense
               fallback={
@@ -614,9 +624,17 @@ function MuseumApp() {
                 exhibit={selectedExhibit}
                 defaultPaintings={settings.defaultPaintings}
                 lightingSettings={settings}
+                origin={selectedExhibitOrigin}
                 isMusicPlaying={isMusicPlaying}
                 onToggleMusic={handleToggleMusic}
-                onClose={() => setSelectedExhibit(null)}
+                onClose={() => {
+                  const origin = selectedExhibitOrigin;
+                  setSelectedExhibit(null);
+                  if (origin === 'lobby') {
+                    setCurrentRoom('lobby');
+                    setCorridorZ(1.8);
+                  }
+                }}
               />
             </Suspense>
           )}

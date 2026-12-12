@@ -57,6 +57,8 @@
         "customFieldDefs": { "type": "array" },
         "defaultPaintings": { "type": "array" },
         "artGalleryPaintings": { "type": "array" },
+        "lobbyHistoryPaintings": { "type": "array" },
+        "lobbyVitrineExhibitIds": { "type": "array" },
         "textStyles": { "type": "object" },
         "updatedBy": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }

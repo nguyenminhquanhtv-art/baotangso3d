@@ -72,6 +72,12 @@ function sanitizeTextStyleMap(raw: unknown, maxEntries = 30): TextStyleMap {
   return result;
 }
 
+function sanitizeLobbyVitrineIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const slots = raw.slice(0, 3).map((id) => sanitizeString(id, 128, '').trim());
+  return slots.some((id) => id.length > 0) ? slots : [];
+}
+
 export function subscribeMuseumSettings(
   onData: (settings: MuseumSettings, existsInCloud: boolean) => void
 ) {
@@ -200,6 +206,7 @@ export function subscribeMuseumSettings(
             Array.isArray(raw.lobbyHistoryPaintings) && raw.lobbyHistoryPaintings.length > 0
               ? raw.lobbyHistoryPaintings.slice(0, 16)
               : DEFAULT_MUSEUM_SETTINGS.lobbyHistoryPaintings,
+          lobbyVitrineExhibitIds: sanitizeLobbyVitrineIds(raw.lobbyVitrineExhibitIds),
           textStyles: sanitizeTextStyleMap(raw.textStyles, 40),
         },
         true
@@ -486,6 +493,7 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
           ...(ccol !== undefined ? { captionColor: ccol } : {}),
         };
       }),
+    lobbyVitrineExhibitIds: sanitizeLobbyVitrineIds(settings.lobbyVitrineExhibitIds),
     textStyles: sanitizeTextStyleMap(settings.textStyles, 40),
     updatedBy: uid,
     updatedAt: serverTimestamp(),

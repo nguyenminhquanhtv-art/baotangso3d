@@ -129,6 +129,7 @@ service cloud.firestore {
         'defaultPaintings',
         'artGalleryPaintings',
         'lobbyHistoryPaintings',
+        'lobbyVitrineExhibitIds',
         'textStyles',
         'updatedBy',
         'updatedAt'
@@ -181,6 +182,7 @@ service cloud.firestore {
       data.artGalleryPaintings is list && data.artGalleryPaintings.size() <= 50 &&
       (data.artGalleryPaintings.size() == 0 || data.artGalleryPaintings[0] is map) &&
       (!('lobbyHistoryPaintings' in data) || (data.lobbyHistoryPaintings is list && data.lobbyHistoryPaintings.size() <= 16 && (data.lobbyHistoryPaintings.size() == 0 || data.lobbyHistoryPaintings[0] is map))) &&
+      (!('lobbyVitrineExhibitIds' in data) || (data.lobbyVitrineExhibitIds is list && data.lobbyVitrineExhibitIds.size() <= 3 && (data.lobbyVitrineExhibitIds.size() == 0 || (data.lobbyVitrineExhibitIds[0] is string && data.lobbyVitrineExhibitIds[0].size() <= 128)))) &&
       (!('textStyles' in data) || (data.textStyles is map && data.textStyles.size() <= 40)) &&
       data.updatedBy is string && data.updatedBy == request.auth.uid &&
       data.updatedAt == request.time;
@@ -341,6 +343,7 @@ service cloud.firestore {
           'defaultPaintings',
           'artGalleryPaintings',
           'lobbyHistoryPaintings',
+          'lobbyVitrineExhibitIds',
           'textStyles',
           'updatedBy',
           'updatedAt'

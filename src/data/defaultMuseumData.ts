@@ -148,6 +148,7 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   defaultPaintings: DEFAULT_PAINTINGS,
   artGalleryPaintings: DEFAULT_PAINTINGS,
   lobbyHistoryPaintings: DEFAULT_LOBBY_HISTORY_PAINTINGS,
+  lobbyVitrineExhibitIds: [],
   textStyles: {},
 };
 

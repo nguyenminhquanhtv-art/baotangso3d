@@ -3704,6 +3704,127 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     </div>
                   </div>
 
+                  {/* Lobby Glass Vitrine Exhibit Selection (up to 3 slots) */}
+                  <div className="rounded-xl border border-amber-500/30 bg-black/35 p-5 space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h4 className="text-sm font-semibold text-amber-200">
+                          Thiết bị trưng bày trong Lồng kính Đại sảnh (tối đa 3 vị trí)
+                        </h4>
+                        <p className="mt-0.5 text-xs text-stone-400">
+                          Chọn thiết bị cụ thể đặt vào từng bệ trong lồng kính trung tâm ngoài Đại sảnh (Trái · Giữa · Phải). Khách bấm vào thiết bị trong lồng kính sẽ xem 3D 360° và quay về thẳng Đại sảnh.
+                        </p>
+                      </div>
+                      {(draftSettings.lobbyVitrineExhibitIds || []).some((id) => Boolean(id)) && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraftSettings({
+                              ...draftSettings,
+                              lobbyVitrineExhibitIds: [],
+                            })
+                          }
+                          className="rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs text-stone-300 hover:bg-stone-800 whitespace-nowrap"
+                        >
+                          Đặt lại Tự động
+                        </button>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
+                      {[
+                        { idx: 0, label: 'Vị trí 1 (Bên trái lồng kính)' },
+                        { idx: 1, label: 'Vị trí 2 (Trung tâm lồng kính)' },
+                        { idx: 2, label: 'Vị trí 3 (Bên phải lồng kính)' },
+                      ].map(({ idx, label }) => {
+                        const slots = draftSettings.lobbyVitrineExhibitIds || [];
+                        const currentVal = slots[idx] ?? '';
+                        const selectedExhibitObj =
+                          currentVal && currentVal !== '__empty__'
+                            ? exhibits.find((ex) => ex.id === currentVal)
+                            : undefined;
+
+                        return (
+                          <div
+                            key={idx}
+                            className="rounded-lg border border-stone-800 bg-black/40 p-3.5 space-y-2"
+                          >
+                            <label className="block text-xs font-medium text-amber-100">
+                              {label}
+                            </label>
+                            <select
+                              value={currentVal}
+                              onChange={(e) => {
+                                const nextSlots = [
+                                  slots[0] ?? '',
+                                  slots[1] ?? '',
+                                  slots[2] ?? '',
+                                ];
+                                nextSlots[idx] = e.target.value;
+                                setDraftSettings({
+                                  ...draftSettings,
+                                  lobbyVitrineExhibitIds: nextSlots,
+                                });
+                              }}
+                              className="w-full rounded-lg border border-stone-700 bg-black/60 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                            >
+                              <option value="">Tự động (ưu tiên .GLB nổi bật)</option>
+                              <option value="__empty__">— Để trống bệ này —</option>
+                              {exhibits.map((ex) => {
+                                const modelTag =
+                                  ex.glbUrl && ex.glbUrl.trim()
+                                    ? '[.GLB 3D]'
+                                    : ex.proceduralModelKey && ex.proceduralModelKey !== 'none'
+                                    ? '[Mẫu 3D]'
+                                    : '[Ảnh/Video]';
+                                const draftTag = ex.visibility === 'draft' ? ' (Nháp)' : '';
+                                return (
+                                  <option key={ex.id} value={ex.id}>
+                                    {ex.title} · {ex.accessionCode} {modelTag}
+                                    {draftTag}
+                                  </option>
+                                );
+                              })}
+                            </select>
+
+                            {selectedExhibitObj ? (
+                              <div className="flex items-center gap-2.5 pt-1">
+                                {selectedExhibitObj.thumbnailUrl && (
+                                  <img
+                                    src={resolveDriveMediaUrl(selectedExhibitObj.thumbnailUrl)}
+                                    alt={selectedExhibitObj.title}
+                                    referrerPolicy="no-referrer"
+                                    className="h-9 w-9 shrink-0 rounded border border-amber-500/30 object-cover bg-stone-900"
+                                  />
+                                )}
+                                <div className="min-w-0">
+                                  <p className="truncate text-[11px] font-medium text-amber-200">
+                                    {selectedExhibitObj.title}
+                                  </p>
+                                  <p className="truncate text-[10px] text-stone-400">
+                                    {selectedExhibitObj.glbUrl?.trim()
+                                      ? 'Hiển thị file .GLB trong lồng kính'
+                                      : selectedExhibitObj.proceduralModelKey !== 'none'
+                                      ? `Hiển thị mô hình 3D mẫu (${selectedExhibitObj.proceduralModelKey})`
+                                      : 'Chưa có file .GLB — chỉ hiện bệ & bảng tên'}
+                                  </p>
+                                </div>
+                              </div>
+                            ) : currentVal === '__empty__' ? (
+                              <p className="text-[11px] text-stone-500">
+                                Bệ này sẽ giữ trống trong lồng kính.
+                              </p>
+                            ) : (
+                              <p className="text-[11px] text-stone-400">
+                                Tự lấy hiện vật nổi bật có file .GLB chưa trùng vị trí khác.
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
                   <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
                     <div>
                       <label className="block text-xs font-medium text-stone-300">Tên / Tiêu đề Bảo tàng (thanh đầu trang)</label>

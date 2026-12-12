@@ -10,7 +10,6 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
-  Info,
   RotateCw,
   Sun,
   Volume2,
@@ -46,6 +45,7 @@ interface MuseumViewer3DProps {
     | 'lightingAmbientIntensity'
     | 'lightingWarmth'
   >;
+  origin?: 'lobby' | 'exhibits';
   isMusicPlaying: boolean;
   onToggleMusic: () => void;
   onClose: () => void;
@@ -282,6 +282,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   exhibit,
   defaultPaintings,
   lightingSettings,
+  origin = 'exhibits',
   isMusicPlaying,
   onToggleMusic,
   onClose,
@@ -302,7 +303,6 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   const [activePreset, setActivePreset] = useState<ExhibitLightingPreset>(configuredPreset);
   const [usePresetDefaults, setUsePresetDefaults] = useState(false);
   const [dockCollapsed, setDockCollapsed] = useState(false);
-  const [showInfo, setShowInfo] = useState(false);
   const [loadProgress, setLoadProgress] = useState<number | null>(exhibit.glbUrl ? 5 : null);
   const [loadStats, setLoadStats] = useState<{ loaded: number; total: number; speedBps?: number } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -1401,7 +1401,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
             className="flex items-center gap-2 rounded-lg border border-amber-500/30 bg-amber-950/50 px-3 py-1.5 text-xs font-semibold text-amber-200 transition-colors hover:bg-amber-900/70 whitespace-nowrap shrink-0"
           >
             <ArrowLeft className="h-4 w-4" />
-            <span>Trở về sảnh</span>
+            <span>{origin === 'lobby' ? 'Trở về Đại sảnh' : 'Trở về sảnh'}</span>
           </button>
           <div className="min-w-0">
             <p
@@ -1525,122 +1525,110 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         </div>
       )}
 
-      {/* Exhibit Full Curatorial Dossier Drawer */}
-      {showInfo && (
-        <aside className="fixed bottom-24 left-4 z-20 max-h-[65vh] w-96 max-w-[calc(100vw-2rem)] overflow-y-auto rounded-xl border border-amber-500/30 bg-[#171310]/95 p-5 shadow-2xl">
-          <div className="flex items-start justify-between gap-3 border-b border-amber-500/20 pb-3">
-            <div>
-              <p
-                className="font-tabular text-[11px] uppercase tracking-widest text-amber-400"
-                style={{
-                  fontSize: exhibit.textStyles?.accessionCode?.fontSize
-                    ? `${Math.max(10, Math.min(22, exhibit.textStyles.accessionCode.fontSize))}px`
-                    : undefined,
-                  color: exhibit.textStyles?.accessionCode?.color || undefined,
-                }}
-              >
-                {exhibit.accessionCode}
-              </p>
-              <h3
-                className="font-editorial mt-0.5 text-2xl font-semibold text-amber-100"
-                style={{
-                  fontSize: exhibit.textStyles?.title?.fontSize
-                    ? `${Math.max(14, Math.min(40, exhibit.textStyles.title.fontSize))}px`
-                    : undefined,
-                  color: exhibit.textStyles?.title?.color || undefined,
-                }}
-              >
-                {exhibit.title}
-              </h3>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowInfo(false)}
-              className="rounded-lg p-1 text-stone-400 hover:bg-white/10 hover:text-stone-100"
-              aria-label="Đóng hồ sơ"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-
+      {/* Always-visible Exhibit Information Card with enlarged readable typography */}
+      <aside className="fixed top-24 left-3 right-3 sm:left-4 sm:right-auto z-20 max-h-[30vh] sm:max-h-[calc(100vh-11.5rem)] sm:w-[390px] md:w-[430px] overflow-y-auto rounded-2xl border border-amber-500/35 bg-[#171310]/90 p-4 sm:p-6 shadow-2xl backdrop-blur-md">
+        <div className="border-b border-amber-500/25 pb-3.5">
           <p
-            className="mt-3 text-sm leading-relaxed text-stone-200"
+            className="font-tabular text-xs sm:text-[13px] font-semibold uppercase tracking-widest text-amber-400"
             style={{
-              fontSize: exhibit.textStyles?.description?.fontSize
-                ? `${Math.max(11, Math.min(26, exhibit.textStyles.description.fontSize))}px`
+              fontSize: exhibit.textStyles?.accessionCode?.fontSize
+                ? `${Math.max(12, Math.min(24, exhibit.textStyles.accessionCode.fontSize))}px`
                 : undefined,
-              color: exhibit.textStyles?.description?.color || undefined,
+              color: exhibit.textStyles?.accessionCode?.color || undefined,
             }}
           >
-            {exhibit.description}
+            {exhibit.accessionCode}
           </p>
+          <h3
+            className="font-editorial mt-1 text-2xl sm:text-[28px] font-semibold leading-snug text-amber-100"
+            style={{
+              fontSize: exhibit.textStyles?.title?.fontSize
+                ? `${Math.max(20, Math.min(40, exhibit.textStyles.title.fontSize))}px`
+                : undefined,
+              color: exhibit.textStyles?.title?.color || undefined,
+            }}
+          >
+            {exhibit.title}
+          </h3>
+        </div>
 
-          <dl className="mt-4 divide-y divide-stone-800 border-t border-stone-800 text-xs">
-            <div className="flex justify-between gap-4 py-2">
-              <dt className="text-stone-400">Phân loại</dt>
+        <p
+          className="mt-3.5 text-base sm:text-[17px] leading-relaxed text-stone-100"
+          style={{
+            fontSize: exhibit.textStyles?.description?.fontSize
+              ? `${Math.max(15, Math.min(28, exhibit.textStyles.description.fontSize))}px`
+              : undefined,
+            color: exhibit.textStyles?.description?.color || undefined,
+          }}
+        >
+          {exhibit.description}
+        </p>
+
+        <dl className="mt-4 divide-y divide-stone-800/90 border-t border-stone-800 text-sm sm:text-[15px]">
+          <div className="flex justify-between gap-4 py-2.5">
+            <dt className="text-stone-400 shrink-0">Phân loại</dt>
+            <dd
+              className="text-right font-medium text-stone-100"
+              style={{
+                fontSize: exhibit.textStyles?.meta?.fontSize
+                  ? `${Math.max(14, Math.min(24, exhibit.textStyles.meta.fontSize))}px`
+                  : undefined,
+                color: exhibit.textStyles?.meta?.color || undefined,
+              }}
+            >
+              {exhibit.category}
+            </dd>
+          </div>
+          <div className="flex justify-between gap-4 py-2.5">
+            <dt className="text-stone-400 shrink-0">Niên đại</dt>
+            <dd
+              className="text-right font-medium text-stone-100"
+              style={{
+                fontSize: exhibit.textStyles?.meta?.fontSize
+                  ? `${Math.max(14, Math.min(24, exhibit.textStyles.meta.fontSize))}px`
+                  : undefined,
+                color: exhibit.textStyles?.meta?.color || undefined,
+              }}
+            >
+              {exhibit.era}
+            </dd>
+          </div>
+          {exhibit.manufacturer && (
+            <div className="flex justify-between gap-4 py-2.5">
+              <dt className="text-stone-400 shrink-0">Hãng chế tạo</dt>
               <dd
-                className="font-medium text-stone-100"
+                className="text-right font-medium text-stone-100"
                 style={{
                   fontSize: exhibit.textStyles?.meta?.fontSize
-                    ? `${Math.max(10, Math.min(22, exhibit.textStyles.meta.fontSize))}px`
+                    ? `${Math.max(14, Math.min(24, exhibit.textStyles.meta.fontSize))}px`
                     : undefined,
                   color: exhibit.textStyles?.meta?.color || undefined,
                 }}
               >
-                {exhibit.category}
+                {exhibit.manufacturer}
               </dd>
             </div>
-            <div className="flex justify-between gap-4 py-2">
-              <dt className="text-stone-400">Niên đại</dt>
-              <dd
-                className="font-medium text-stone-100"
-                style={{
-                  fontSize: exhibit.textStyles?.meta?.fontSize
-                    ? `${Math.max(10, Math.min(22, exhibit.textStyles.meta.fontSize))}px`
-                    : undefined,
-                  color: exhibit.textStyles?.meta?.color || undefined,
-                }}
-              >
-                {exhibit.era}
-              </dd>
-            </div>
-            {exhibit.manufacturer && (
-              <div className="flex justify-between gap-4 py-2">
-                <dt className="text-stone-400">Hãng chế tạo</dt>
+          )}
+          {exhibit.customFields.map((cf) =>
+            cf.value ? (
+              <div key={cf.key} className="flex justify-between gap-4 py-2.5">
+                <dt className="text-stone-400 shrink-0">{cf.label}</dt>
                 <dd
-                  className="font-medium text-stone-100"
+                  className="text-right font-medium text-amber-100"
                   style={{
-                    fontSize: exhibit.textStyles?.meta?.fontSize
-                      ? `${Math.max(10, Math.min(22, exhibit.textStyles.meta.fontSize))}px`
+                    fontSize: cf.fontSize
+                      ? `${Math.max(14, Math.min(26, cf.fontSize))}px`
                       : undefined,
-                    color: exhibit.textStyles?.meta?.color || undefined,
+                    color: cf.color || undefined,
                   }}
                 >
-                  {exhibit.manufacturer}
+                  {cf.value}
                 </dd>
               </div>
-            )}
-            {exhibit.customFields.map((cf) =>
-              cf.value ? (
-                <div key={cf.key} className="flex justify-between gap-4 py-2">
-                  <dt className="text-stone-400">{cf.label}</dt>
-                  <dd
-                    className="text-right font-medium text-amber-100"
-                    style={{
-                      fontSize: cf.fontSize
-                        ? `${Math.max(10, Math.min(24, cf.fontSize))}px`
-                        : undefined,
-                      color: cf.color || undefined,
-                    }}
-                  >
-                    {cf.value}
-                  </dd>
-                </div>
-              ) : null
-            )}
-          </dl>
-        </aside>
-      )}
+            ) : null
+          )}
+        </dl>
+      </aside>
 
       {/* Collapsible Unified Bottom Control Dock */}
       <div className="fixed bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center">
@@ -1715,19 +1703,6 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
             >
               <Sun className="h-3.5 w-3.5 text-amber-300" />
               <span>Đèn: {LIGHTING_PRESETS[activePreset].shortLabel}</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setShowInfo((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                showInfo
-                  ? 'bg-amber-600/25 text-amber-200 border border-amber-500/40'
-                  : 'bg-stone-900 text-stone-200 border border-stone-800 hover:bg-stone-800'
-              }`}
-            >
-              <Info className="h-3.5 w-3.5" />
-              <span>Hồ sơ hiện vật</span>
             </button>
 
             <button
