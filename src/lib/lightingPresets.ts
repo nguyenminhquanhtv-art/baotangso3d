@@ -346,6 +346,7 @@ export interface VitrineLightingPresetConfig {
     spotIntensity: number;
     modelReflection: number;
     innerFill: number;
+    glassOpacity: number;
     warmth: LightingWarmth;
   };
   beamOpacity: number;
@@ -364,6 +365,7 @@ export const VITRINE_LIGHTING_PRESETS: Record<VitrineLightingPreset, VitrineLigh
       spotIntensity: 0.55,
       modelReflection: 0.18,
       innerFill: 0.14,
+      glassOpacity: 0.08,
       warmth: 'warm-tungsten',
     },
     beamOpacity: 0.032,
@@ -380,6 +382,7 @@ export const VITRINE_LIGHTING_PRESETS: Record<VitrineLightingPreset, VitrineLigh
       spotIntensity: 0.68,
       modelReflection: 0.1,
       innerFill: 0.06,
+      glassOpacity: 0.07,
       warmth: 'candle-amber',
     },
     beamOpacity: 0.04,
@@ -396,6 +399,7 @@ export const VITRINE_LIGHTING_PRESETS: Record<VitrineLightingPreset, VitrineLigh
       spotIntensity: 0.74,
       modelReflection: 0.24,
       innerFill: 0.24,
+      glassOpacity: 0.095,
       warmth: 'candle-amber',
     },
     beamOpacity: 0.038,
@@ -412,6 +416,7 @@ export const VITRINE_LIGHTING_PRESETS: Record<VitrineLightingPreset, VitrineLigh
       spotIntensity: 0.46,
       modelReflection: 0.15,
       innerFill: 0.2,
+      glassOpacity: 0.045,
       warmth: 'warm-tungsten',
     },
     beamOpacity: 0.015,
@@ -428,6 +433,7 @@ export const VITRINE_LIGHTING_PRESETS: Record<VitrineLightingPreset, VitrineLigh
       spotIntensity: 1.02,
       modelReflection: 0.34,
       innerFill: 0.34,
+      glassOpacity: 0.06,
       warmth: 'neutral-gallery',
     },
     beamOpacity: 0.042,
@@ -466,6 +472,7 @@ export interface ComputedVitrineLighting {
   innerPointIntensity: number;
   bulbEmissiveIntensity: number;
   riserGlowOpacity: number;
+  glassOpacity: number;
   beamOpacity: number;
   angleScale: number;
   spotColor: number;
@@ -480,6 +487,7 @@ export function computeVitrineLighting(
     | 'vitrineSpotIntensity'
     | 'vitrineModelReflection'
     | 'vitrineInnerFill'
+    | 'vitrineGlassOpacity'
     | 'vitrineWarmth'
   >
 ): ComputedVitrineLighting {
@@ -503,6 +511,12 @@ export function computeVitrineLighting(
     0.8,
     preset.recommended.innerFill
   );
+  const glassOpacity = clampLightingNumber(
+    settings?.vitrineGlassOpacity,
+    0.02,
+    0.24,
+    preset.recommended.glassOpacity
+  );
   const warmth = sanitizeLightingWarmth(settings?.vitrineWarmth, preset.recommended.warmth);
   const palette = getWarmthPalette(warmth);
 
@@ -513,6 +527,7 @@ export function computeVitrineLighting(
     innerPointIntensity: Math.round(innerFill * 1.15 * 100) / 100,
     bulbEmissiveIntensity: Math.round((0.18 + innerFill * 1.15) * 100) / 100,
     riserGlowOpacity: Math.round(Math.min(0.18, 0.02 + innerFill * 0.22) * 1000) / 1000,
+    glassOpacity,
     beamOpacity: Math.round(Math.min(0.085, preset.beamOpacity * (0.45 + spotIntensity * 0.75)) * 1000) / 1000,
     angleScale: preset.angleScale,
     spotColor: palette.spotColor,

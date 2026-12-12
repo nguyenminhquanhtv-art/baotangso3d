@@ -58,12 +58,10 @@ import {
   getVietnamDateKey,
   resetAllVisitStats,
   saveExhibit,
-  saveMaintenancePasscodeToCloud,
   saveMuseumSettings,
   seedDefaultCollectionToCloud,
   subscribeVisitStats,
 } from '../lib/museumStore';
-import { hashPasscodePbkdf2 } from '../lib/passcodeCrypto';
 import {
   CustomFieldDef,
   DriveAssetFile,
@@ -97,6 +95,7 @@ type AdminTab =
   | 'paintings'
   | 'guestbook'
   | 'lighting'
+  | 'vitrine-lighting'
   | 'analytics'
   | 'drive'
   | 'branding'
@@ -164,8 +163,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [backendAvailable, setBackendAvailable] = useState<boolean>(true);
   const [requiresClaim, setRequiresClaim] = useState(false);
   const [usingEnvPasscode, setUsingEnvPasscode] = useState(false);
-  const [usingEnvMaintenancePasscode, setUsingEnvMaintenancePasscode] = useState(false);
-  const [hasCustomMaintenancePasscode, setHasCustomMaintenancePasscode] = useState(false);
   const [passcodeInput, setPasscodeInput] = useState('');
   const [confirmPasscodeInput, setConfirmPasscodeInput] = useState('');
   const [authError, setAuthError] = useState<string | null>(null);
@@ -201,10 +198,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   // Change password state
   const [currentPwd, setCurrentPwd] = useState('');
   const [newPwd, setNewPwd] = useState('');
-  const [newMaintPwd, setNewMaintPwd] = useState('');
-  const [confirmMaintPwd, setConfirmMaintPwd] = useState('');
-  const [savingMaintPwd, setSavingMaintPwd] = useState(false);
-  const [maintPwdFeedback, setMaintPwdFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   // Visitor analytics state
   const [visitOverview, setVisitOverview] = useState<MuseumVisitStats | null>(null);
@@ -238,8 +231,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
         setBackendAvailable(true);
         setRequiresClaim(Boolean(data.requiresClaim));
         setUsingEnvPasscode(Boolean(data.usingEnvPasscode));
-        setUsingEnvMaintenancePasscode(Boolean(data.usingEnvMaintenancePasscode));
-        setHasCustomMaintenancePasscode(Boolean(data.hasCustomMaintenancePasscode));
         if (!data.authenticated && adminToken) {
           setAdminToken(null);
         }
@@ -923,80 +914,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
-  const handleChangeMaintenancePassword = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setMaintPwdFeedback(null);
-    if (!firebaseUser && !(backendAvailable && adminToken)) {
-      const msg = 'Vui lòng đăng nhập tài khoản Google chủ sở hữu để đổi mật khẩu bảo trì.';
-      setMaintPwdFeedback({ type: 'err', text: msg });
-      setStatusMessage({ type: 'err', text: msg });
-      return;
-    }
-    const trimmed = newMaintPwd.trim();
-    const confirmed = confirmMaintPwd.trim();
-    if (trimmed.length < 6 || trimmed.length > 128) {
-      const msg = 'Mật khẩu bảo trì mới phải có từ 6 đến 128 ký tự.';
-      setMaintPwdFeedback({ type: 'err', text: msg });
-      setStatusMessage({ type: 'err', text: msg });
-      return;
-    }
-    if (trimmed !== confirmed) {
-      const msg = 'Mật khẩu bảo trì xác nhận không khớp.';
-      setMaintPwdFeedback({ type: 'err', text: msg });
-      setStatusMessage({ type: 'err', text: msg });
-      return;
-    }
-    setSavingMaintPwd(true);
-    setStatusMessage(null);
-    try {
-      if (firebaseUser) {
-        const { salt, hash } = await hashPasscodePbkdf2(trimmed);
-        const nextSettings: MuseumSettings = {
-          ...draftSettings,
-          maintenancePasscodeSalt: salt,
-          maintenancePasscodeHash: hash,
-        };
-        if (settingsInCloud) {
-          await saveMaintenancePasscodeToCloud(salt, hash, firebaseUser.uid);
-        } else {
-          await saveMuseumSettings(nextSettings, firebaseUser.uid);
-        }
-        setDraftSettings(nextSettings);
-      }
-
-      if (backendAvailable && adminToken) {
-        const res = await fetch('/api/admin/change-maintenance-password', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Authorization: `Bearer ${adminToken}`,
-          },
-          body: JSON.stringify({ newPasscode: trimmed }),
-        });
-        if (!res.ok && !firebaseUser) {
-          const data = await res.json().catch(() => ({}));
-          const msg = data.error || 'Đổi mật khẩu bảo trì thất bại.';
-          setMaintPwdFeedback({ type: 'err', text: msg });
-          setStatusMessage({ type: 'err', text: msg });
-          return;
-        }
-      }
-
-      setNewMaintPwd('');
-      setConfirmMaintPwd('');
-      setHasCustomMaintenancePasscode(true);
-      const okMsg = 'Đã cập nhật mật khẩu bảo trì trang thành công!';
-      setMaintPwdFeedback({ type: 'ok', text: okMsg });
-      setStatusMessage({ type: 'ok', text: okMsg });
-    } catch (err) {
-      const errMsg = err instanceof Error ? err.message : 'Không thể lưu mật khẩu bảo trì.';
-      setMaintPwdFeedback({ type: 'err', text: errMsg });
-      setStatusMessage({ type: 'err', text: errMsg });
-    } finally {
-      setSavingMaintPwd(false);
-    }
-  };
-
   const handleRequestResetVisitStats = () => {
     if (!firebaseUser) {
       setStatusMessage({
@@ -1306,6 +1223,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     icon: Camera,
                   },
                   { id: 'lighting', label: 'Đánh đèn & Ánh sáng 3D', icon: Sun },
+                  { id: 'vitrine-lighting', label: 'Ánh sáng Tủ kính Đại sảnh', icon: Sparkles },
                   { id: 'analytics', label: 'Lượt truy cập', icon: BarChart3 },
                   { id: 'drive', label: 'Dung lượng Google Drive', icon: HardDrive },
                   { id: 'branding', label: 'Giao diện, Sảnh 3D & Nhạc nền', icon: Palette },
@@ -1495,42 +1413,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           Lưu nội dung thông báo
                         </button>
                       </div>
-                    )}
-
-                    {backendAvailable && !usingEnvMaintenancePasscode && (
-                      <form
-                        onSubmit={handleChangeMaintenancePassword}
-                        className="flex flex-wrap items-center gap-2 border-t border-stone-800/80 pt-3"
-                      >
-                        <span className="text-[11px] font-medium text-amber-200 whitespace-nowrap">
-                          Đổi mật khẩu bảo trì:
-                        </span>
-                        <input
-                          type="password"
-                          required
-                          minLength={6}
-                          value={newMaintPwd}
-                          onChange={(e) => setNewMaintPwd(e.target.value)}
-                          placeholder="Mật khẩu mới (≥ 6 ký tự)"
-                          className="min-w-[170px] flex-1 rounded-lg border border-stone-700 bg-black/50 px-3 py-1.5 text-xs text-white outline-none focus:border-amber-500"
-                        />
-                        <input
-                          type="password"
-                          required
-                          minLength={6}
-                          value={confirmMaintPwd}
-                          onChange={(e) => setConfirmMaintPwd(e.target.value)}
-                          placeholder="Nhập lại mật khẩu bảo trì"
-                          className="min-w-[170px] flex-1 rounded-lg border border-stone-700 bg-black/50 px-3 py-1.5 text-xs text-white outline-none focus:border-amber-500"
-                        />
-                        <button
-                          type="submit"
-                          disabled={savingMaintPwd}
-                          className="rounded-lg border border-amber-500/45 bg-amber-950/60 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-amber-900/70 disabled:opacity-60 whitespace-nowrap"
-                        >
-                          {savingMaintPwd ? 'Đang lưu...' : 'Lưu mật khẩu bảo trì'}
-                        </button>
-                      </form>
                     )}
                   </div>
 
@@ -3214,18 +3096,25 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   <div className="flex flex-wrap items-center justify-between gap-4">
                     <div>
                       <h3 className="font-editorial text-2xl font-semibold text-amber-100">
-                        Đèn Bảo tàng &amp; Đèn Lồng kính Trưng bày
+                        Đánh đèn &amp; Ánh sáng Tổng thể Bảo tàng
                       </h3>
                       <p className="text-xs text-stone-400">
-                        Chỉnh riêng ánh sáng tổng thể cho toàn bộ bảo tàng và bộ đèn rọi cho 3 thiết bị bên trong lồng kính Đại sảnh với các kiểu đèn trưng bày hay dùng.
+                        Chọn kiểu ánh sáng chủ đạo cho toàn bộ không gian 3D (Đại sảnh, Phòng Tranh, Phòng Thiết bị và cửa sổ xem 360°).
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
+                        onClick={() => setActiveTab('vitrine-lighting')}
+                        className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3.5 py-2 text-xs font-medium text-amber-200 hover:bg-amber-950/70"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        <span>Chỉnh ánh sáng Tủ kính Đại sảnh</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           const rec = LIGHTING_PRESETS['antique-spot'].recommended;
-                          const vRec = VITRINE_LIGHTING_PRESETS['vitrine-pinspot'].recommended;
                           setDraftSettings((prev) => ({
                             ...prev,
                             lightingPreset: 'antique-spot',
@@ -3233,11 +3122,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             lightingKeyIntensity: rec.keyIntensity,
                             lightingAmbientIntensity: rec.ambientIntensity,
                             lightingWarmth: rec.warmth,
-                            vitrineLightingPreset: 'vitrine-pinspot',
-                            vitrineSpotIntensity: vRec.spotIntensity,
-                            vitrineModelReflection: vRec.modelReflection,
-                            vitrineInnerFill: vRec.innerFill,
-                            vitrineWarmth: vRec.warmth,
                           }));
                         }}
                         className="rounded-lg border border-stone-700 bg-stone-900 px-3.5 py-2 text-xs font-medium text-stone-200 hover:bg-stone-800"
@@ -3462,18 +3346,22 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </div>
                     </div>
                   </div>
+                </div>
+              )}
 
-                  {/* SECTION B: LOBBY GLASS VITRINE LIGHTING */}
-                  <div className="space-y-5 rounded-2xl border border-amber-500/30 bg-amber-950/10 p-5">
-                    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-500/20 pb-3">
-                      <div>
-                        <h4 className="font-editorial text-lg font-semibold text-amber-100">
-                          Phần 2 · Đèn Lồng kính 3 Thiết bị Đại sảnh
-                        </h4>
-                        <p className="text-xs text-stone-400">
-                          Điều chỉnh riêng ánh sáng và độ phản chiếu trên 3 mô hình 3D trong tủ kính trung tâm để đạt độ chân thực tối đa, không bị lóa hay giả nhựa.
-                        </p>
-                      </div>
+              {/* TAB: LOBBY GLASS VITRINE LIGHTING */}
+              {activeTab === 'vitrine-lighting' && (
+                <div className="space-y-6">
+                  <div className="flex flex-wrap items-center justify-between gap-4">
+                    <div>
+                      <h3 className="font-editorial text-2xl font-semibold text-amber-100">
+                        Quản trị Ánh sáng Tủ kính ngoài Đại sảnh
+                      </h3>
+                      <p className="text-xs text-stone-400">
+                        Điều chỉnh riêng hệ thống đèn rọi, ánh sáng trong lồng kính, độ phản chiếu 3D và độ trong mặt kính cho tủ trưng bày 3 thiết bị trung tâm ngoài Đại sảnh.
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
                         onClick={() => {
@@ -3484,18 +3372,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             vitrineSpotIntensity: vRec.spotIntensity,
                             vitrineModelReflection: vRec.modelReflection,
                             vitrineInnerFill: vRec.innerFill,
+                            vitrineGlassOpacity: vRec.glassOpacity,
                             vitrineWarmth: vRec.warmth,
                           }));
                         }}
-                        className="rounded-lg border border-amber-500/35 bg-black/40 px-3 py-1.5 text-[11px] font-medium text-amber-200 hover:bg-amber-950/50"
+                        className="rounded-lg border border-stone-700 bg-stone-900 px-3.5 py-2 text-xs font-medium text-stone-200 hover:bg-stone-800"
                       >
                         Đặt lại chuẩn tủ kính chân thực
                       </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveSettings}
+                        disabled={savingSettings}
+                        className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-stone-950 disabled:opacity-60"
+                      >
+                        <Save className="h-4 w-4" />
+                        <span>{savingSettings ? 'Đang lưu...' : 'Lưu ánh sáng Tủ kính'}</span>
+                      </button>
                     </div>
+                  </div>
 
+                  <div className="space-y-5 rounded-2xl border border-amber-500/30 bg-amber-950/10 p-5">
                     <div className="space-y-2.5">
                       <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
-                        1. Chọn kiểu đèn lồng kính hay dùng
+                        1. Chọn kiểu đèn Tủ kính hay dùng
                       </h5>
                       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
                         {VITRINE_LIGHTING_PRESET_ORDER.map((presetId) => {
@@ -3513,6 +3413,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   vitrineSpotIntensity: preset.recommended.spotIntensity,
                                   vitrineModelReflection: preset.recommended.modelReflection,
                                   vitrineInnerFill: preset.recommended.innerFill,
+                                  vitrineGlassOpacity: preset.recommended.glassOpacity,
                                   vitrineWarmth: preset.recommended.warmth,
                                 }))
                               }
@@ -3543,6 +3444,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 <span>Rọi: {preset.recommended.spotIntensity.toFixed(2)}</span>
                                 <span>Phản chiếu: {preset.recommended.modelReflection.toFixed(2)}</span>
                                 <span>Trong kính: {preset.recommended.innerFill.toFixed(2)}</span>
+                                <span>Kính: {preset.recommended.glassOpacity.toFixed(2)}</span>
                               </div>
                             </button>
                           );
@@ -3553,13 +3455,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     <div className="grid grid-cols-1 gap-5 rounded-xl border border-stone-800 bg-black/30 p-5 md:grid-cols-2">
                       <div className="space-y-4">
                         <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
-                          2. Tinh chỉnh đèn 3 thiết bị trong lồng kính
+                          2. Tinh chỉnh đèn &amp; mặt kính Tủ Đại sảnh
                         </h5>
 
                         <div>
                           <div className="flex items-center justify-between text-xs">
                             <label className="font-medium text-stone-200">
-                              Cường độ 3 đèn rọi lồng kính
+                              Cường độ 3 đèn rọi tủ kính
                             </label>
                             <span className="font-tabular font-semibold text-amber-300">
                               {(draftSettings.vitrineSpotIntensity ?? 0.55).toFixed(2)}
@@ -3615,7 +3517,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         <div>
                           <div className="flex items-center justify-between text-xs">
                             <label className="font-medium text-stone-200">
-                              Đèn trần &amp; Ánh sáng nền bên trong kính
+                              Đèn thanh trần &amp; Ánh sáng nền bên trong kính
                             </label>
                             <span className="font-tabular font-semibold text-amber-300">
                               {(draftSettings.vitrineInnerFill ?? 0.14).toFixed(2)}
@@ -3639,11 +3541,39 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             Giữ thấp (0.06 – 0.18) để bóng đổ dưới chân thiết bị đậm nét và không làm bạc màu lớp nhung.
                           </p>
                         </div>
+
+                        <div>
+                          <div className="flex items-center justify-between text-xs">
+                            <label className="font-medium text-stone-200">
+                              Độ mờ &amp; ánh bóng mặt kính ngoài tủ
+                            </label>
+                            <span className="font-tabular font-semibold text-amber-300">
+                              {(draftSettings.vitrineGlassOpacity ?? 0.08).toFixed(2)}
+                            </span>
+                          </div>
+                          <input
+                            type="range"
+                            min={0.02}
+                            max={0.24}
+                            step={0.01}
+                            value={draftSettings.vitrineGlassOpacity ?? 0.08}
+                            onChange={(e) =>
+                              setDraftSettings({
+                                ...draftSettings,
+                                vitrineGlassOpacity: parseFloat(e.target.value),
+                              })
+                            }
+                            className="mt-2 w-full accent-amber-400"
+                          />
+                          <p className="mt-1 text-[11px] text-stone-400">
+                            Kéo xuống 0.03 – 0.06 để kính trong suốt, hạn chế lớp sương sáng che 3 thiết bị bên trong.
+                          </p>
+                        </div>
                       </div>
 
                       <div className="space-y-4">
                         <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
-                          3. Nhiệt màu đèn lồng kính
+                          3. Nhiệt màu đèn Tủ kính Đại sảnh
                         </h5>
                         <div className="space-y-2.5">
                           {LIGHTING_WARMTH_OPTIONS.map((opt) => {
@@ -3684,24 +3614,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         </div>
 
                         <div className="rounded-lg border border-amber-500/20 bg-amber-950/20 p-3 text-xs leading-relaxed text-stone-300">
-                          <strong className="text-amber-200">Gợi ý để lồng kính nhìn thật nhất:</strong> Dùng{' '}
+                          <strong className="text-amber-200">Gợi ý để tủ kính nhìn thật nhất:</strong> Dùng{' '}
                           <em>Đèn rọi Tủ kính Cổ vật</em> hoặc <em>Trầm sâu Tương phản</em>, giữ Phản chiếu 3D quanh{' '}
-                          <span className="font-tabular text-amber-200">0.10 – 0.18</span> và Đèn nền trong kính{' '}
-                          <span className="font-tabular text-amber-200">0.08 – 0.16</span>.
+                          <span className="font-tabular text-amber-200">0.10 – 0.18</span>, Đèn nền trong kính{' '}
+                          <span className="font-tabular text-amber-200">0.08 – 0.16</span> và Mặt kính{' '}
+                          <span className="font-tabular text-amber-200">0.05 – 0.08</span>.
                         </div>
                       </div>
-                    </div>
-
-                    <div className="flex justify-end pt-1">
-                      <button
-                        type="button"
-                        onClick={handleSaveSettings}
-                        disabled={savingSettings}
-                        className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-5 py-2.5 text-xs font-semibold text-stone-950 disabled:opacity-60"
-                      >
-                        <Save className="h-4 w-4" />
-                        <span>{savingSettings ? 'Đang lưu...' : 'Lưu toàn bộ cấu hình đèn'}</span>
-                      </button>
                     </div>
                   </div>
                 </div>
@@ -3997,20 +3916,30 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           Chọn thiết bị cụ thể đặt vào từng bệ trong lồng kính trung tâm ngoài Đại sảnh (Trái · Giữa · Phải). Khách bấm vào thiết bị trong lồng kính sẽ xem 3D 360° và quay về thẳng Đại sảnh.
                         </p>
                       </div>
-                      {(draftSettings.lobbyVitrineExhibitIds || []).some((id) => Boolean(id)) && (
+                      <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
-                          onClick={() =>
-                            setDraftSettings({
-                              ...draftSettings,
-                              lobbyVitrineExhibitIds: [],
-                            })
-                          }
-                          className="rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs text-stone-300 hover:bg-stone-800 whitespace-nowrap"
+                          onClick={() => setActiveTab('vitrine-lighting')}
+                          className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-900/60 whitespace-nowrap"
                         >
-                          Đặt lại Tự động
+                          <Sparkles className="h-3.5 w-3.5" />
+                          <span>Chỉnh ánh sáng Tủ kính</span>
                         </button>
-                      )}
+                        {(draftSettings.lobbyVitrineExhibitIds || []).some((id) => Boolean(id)) && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setDraftSettings({
+                                ...draftSettings,
+                                lobbyVitrineExhibitIds: [],
+                              })
+                            }
+                            className="rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs text-stone-300 hover:bg-stone-800 whitespace-nowrap"
+                          >
+                            Đặt lại Tự động
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -5041,88 +4970,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           </p>
                         </div>
                       </button>
-                    </div>
-
-                    <div className="border-t border-stone-800 pt-4 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div>
-                          <h5 className="text-sm font-semibold text-amber-100">
-                            Đổi mật khẩu bảo trì trang
-                          </h5>
-                          <p className="text-xs text-stone-400">
-                            Mật khẩu dùng để khách mời / Ban quản lý mở khóa trang web khi đang bật chế độ Bảo trì.
-                          </p>
-                        </div>
-                        {(hasCustomMaintenancePasscode ||
-                          Boolean(settings.maintenancePasscodeHash && settings.maintenancePasscodeSalt)) &&
-                          !usingEnvMaintenancePasscode && (
-                            <span className="rounded-full border border-emerald-500/35 bg-emerald-950/50 px-2.5 py-0.5 text-[11px] font-medium text-emerald-200">
-                              Đã dùng mật khẩu tùy chỉnh
-                            </span>
-                          )}
-                      </div>
-
-                      {usingEnvMaintenancePasscode ? (
-                        <p className="text-xs text-stone-400">
-                          Mật khẩu bảo trì đang được khóa theo biến môi trường{' '}
-                          <code className="text-amber-300">MAINTENANCE_PASSCODE</code>. Hãy cập nhật trong phần Settings → Secrets nếu cần đổi.
-                        </p>
-                      ) : !firebaseUser && !backendAvailable ? (
-                        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-500/30 bg-amber-950/25 p-3">
-                          <p className="text-xs text-stone-300">
-                            Cần đăng nhập tài khoản Google chủ sở hữu để lưu mật khẩu bảo trì mới lên hệ thống.
-                          </p>
-                          <button
-                            type="button"
-                            onClick={() => void handleGoogleConnect()}
-                            className="museum-gold-sheen rounded-lg px-3.5 py-2 text-xs font-semibold text-stone-950"
-                          >
-                            Đăng nhập Google chủ sở hữu
-                          </button>
-                        </div>
-                      ) : (
-                        <form
-                          onSubmit={handleChangeMaintenancePassword}
-                          className="grid grid-cols-1 gap-3 sm:grid-cols-3"
-                        >
-                          <input
-                            type="password"
-                            required
-                            minLength={6}
-                            value={newMaintPwd}
-                            onChange={(e) => setNewMaintPwd(e.target.value)}
-                            placeholder="Mật khẩu bảo trì mới (≥ 6 ký tự)"
-                            className="w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
-                          />
-                          <input
-                            type="password"
-                            required
-                            minLength={6}
-                            value={confirmMaintPwd}
-                            onChange={(e) => setConfirmMaintPwd(e.target.value)}
-                            placeholder="Nhập lại mật khẩu bảo trì mới"
-                            className="w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
-                          />
-                          <button
-                            type="submit"
-                            disabled={savingMaintPwd}
-                            className="museum-gold-sheen rounded-lg px-4 py-2 text-xs font-semibold text-stone-950 disabled:opacity-60"
-                          >
-                            {savingMaintPwd ? 'Đang cập nhật...' : 'Lưu mật khẩu bảo trì'}
-                          </button>
-                        </form>
-                      )}
-                      {maintPwdFeedback && (
-                        <div
-                          className={`rounded-lg border px-3 py-2 text-xs ${
-                            maintPwdFeedback.type === 'ok'
-                              ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200'
-                              : 'border-red-500/40 bg-red-950/40 text-red-200'
-                          }`}
-                        >
-                          {maintPwdFeedback.text}
-                        </div>
-                      )}
                     </div>
                   </div>
                 </div>

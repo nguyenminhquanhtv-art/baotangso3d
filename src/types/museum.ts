@@ -95,6 +95,7 @@ export interface MuseumSettings {
   vitrineSpotIntensity?: number;
   vitrineModelReflection?: number;
   vitrineInnerFill?: number;
+  vitrineGlassOpacity?: number;
   vitrineWarmth?: LightingWarmth;
   maintenanceMode?: boolean;
   maintenanceMessage?: string;

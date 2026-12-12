@@ -227,6 +227,12 @@ export function subscribeMuseumSettings(
             0.8,
             DEFAULT_MUSEUM_SETTINGS.vitrineInnerFill ?? 0.14
           ),
+          vitrineGlassOpacity: clampLightingNumber(
+            rawVitrineLighting?.glassOpacity,
+            0.02,
+            0.24,
+            DEFAULT_MUSEUM_SETTINGS.vitrineGlassOpacity ?? 0.08
+          ),
           vitrineWarmth: sanitizeLightingWarmth(
             rawVitrineLighting?.warmth,
             DEFAULT_MUSEUM_SETTINGS.vitrineWarmth || 'warm-tungsten'
@@ -560,6 +566,7 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
         spotIntensity: clampLightingNumber(settings.vitrineSpotIntensity, 0.1, 1.8, 0.55),
         modelReflection: clampLightingNumber(settings.vitrineModelReflection, 0.04, 0.8, 0.18),
         innerFill: clampLightingNumber(settings.vitrineInnerFill, 0, 0.8, 0.14),
+        glassOpacity: clampLightingNumber(settings.vitrineGlassOpacity, 0.02, 0.24, 0.08),
         warmth: sanitizeLightingWarmth(settings.vitrineWarmth, 'warm-tungsten'),
       };
       return nextStyles;

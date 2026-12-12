@@ -1735,6 +1735,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let lobbyVitrineInnerPoint: THREE.PointLight | null = null;
     let vitrineBulbMat: THREE.MeshStandardMaterial | null = null;
     let vitrineGlowMatRef: THREE.MeshBasicMaterial | null = null;
+    let vitrineGlassMatRef: THREE.MeshPhysicalMaterial | null = null;
     let lobbyBeamShaderMat: THREE.ShaderMaterial | null = null;
     let carpetBeamShaderMat: THREE.ShaderMaterial | null = null;
     let currentVitrineReflection = computeVitrineLighting(settingsRef.current).modelReflection;
@@ -1820,6 +1821,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
       if (vitrineGlowMatRef) {
         vitrineGlowMatRef.opacity = vitrineCfg.riserGlowOpacity;
+      }
+      if (vitrineGlassMatRef) {
+        vitrineGlassMatRef.opacity = isSoftwareGl
+          ? Math.min(0.28, vitrineCfg.glassOpacity + 0.015)
+          : vitrineCfg.glassOpacity;
+        vitrineGlassMatRef.envMapIntensity = Math.min(0.65, 0.14 + vitrineCfg.glassOpacity * 2.4);
       }
       if (lobbyBeamShaderMat) {
         lobbyBeamShaderMat.uniforms.uColor.value.setHex(vitrineCfg.spotColor);
@@ -4165,6 +4172,16 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         scene.add(glowStrip);
       }
 
+      vitrineBulbMat = registerDisposable(
+        new THREE.MeshStandardMaterial({
+          color: 0x3b2c1a,
+          emissive: 0xffd78a,
+          emissiveIntensity: 0.34,
+          roughness: 0.38,
+          metalness: 0.1,
+        })
+      );
+
       // 4 Tall Golden Ceremonial Columns framing the corners of the Showcase Vitrine on the Gala Carpet
       for (const [cx, cz] of [
         [-4.72, vitrineZ - 2.38],
@@ -4197,7 +4214,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         const pGlowCap = new THREE.Mesh(
           registerDisposable(new THREE.CylinderGeometry(0.2, 0.2, 0.025, 24)),
-          sconceBulbMat
+          vitrineBulbMat
         );
         pGlowCap.position.set(cx, 1.7, cz);
         scene.add(pGlowCap);
@@ -4354,16 +4371,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         vitrineGroup.add(rz);
       }
 
-      vitrineBulbMat = registerDisposable(
-        new THREE.MeshStandardMaterial({
-          color: 0x3b2c1a,
-          emissive: 0xffd78a,
-          emissiveIntensity: 0.34,
-          roughness: 0.38,
-          metalness: 0.1,
-        })
-      );
-
       const innerLightBar = new THREE.Mesh(
         registerDisposable(new THREE.BoxGeometry(5.8, 0.018, 0.036)),
         vitrineBulbMat
@@ -4398,13 +4405,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           ior: 1.22,
           clearcoat: 0.58,
           clearcoatRoughness: 0.055,
-          envMapIntensity: 0.38,
+          envMapIntensity: 0.34,
           transparent: true,
-          opacity: isSoftwareGl ? 0.11 : 0.095,
+          opacity: isSoftwareGl ? 0.095 : 0.08,
           depthWrite: false,
           side: THREE.FrontSide,
         })
       );
+      vitrineGlassMatRef = glassMat;
 
       const frontBackGlassGeo = registerDisposable(new THREE.PlaneGeometry(vHalfW * 2 - 0.028, vHeight - 0.022));
       const leftRightGlassGeo = registerDisposable(new THREE.PlaneGeometry(vHalfD * 2 - 0.028, vHeight - 0.022));
@@ -6895,6 +6903,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     settings.vitrineSpotIntensity,
     settings.vitrineModelReflection,
     settings.vitrineInnerFill,
+    settings.vitrineGlassOpacity,
     settings.vitrineWarmth,
   ]);
 

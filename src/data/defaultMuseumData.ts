@@ -141,6 +141,7 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   vitrineSpotIntensity: 0.55,
   vitrineModelReflection: 0.18,
   vitrineInnerFill: 0.14,
+  vitrineGlassOpacity: 0.08,
   vitrineWarmth: 'warm-tungsten',
   maintenanceMode: false,
   maintenanceMessage: 'Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì',
