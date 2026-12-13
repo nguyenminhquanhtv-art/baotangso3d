@@ -29,7 +29,7 @@ import {
   TextStyleMap,
   VisitorGuestbookEntry,
 } from '../types/museum';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 
 const SETTINGS_DOC_PATH = 'settings/museum';
 const EXHIBITS_COLLECTION = 'exhibits';
@@ -571,7 +571,7 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       };
       return nextStyles;
     })(),
-    updatedBy: uid,
+    updatedBy: auth.currentUser?.uid || uid,
     updatedAt: serverTimestamp(),
   };
 
@@ -598,7 +598,7 @@ export async function saveMaintenancePasscodeToCloud(
         salt: cleanSalt,
         hash: cleanHash,
       },
-      updatedBy: uid,
+      updatedBy: auth.currentUser?.uid || uid,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -679,7 +679,7 @@ export async function saveExhibit(
     if (isNew) {
       await setDoc(doc(db, EXHIBITS_COLLECTION, safeId), {
         ...basePayload,
-        ownerUid: uid,
+        ownerUid: auth.currentUser?.uid || uid,
         createdAt: serverTimestamp(),
       });
     } else {
