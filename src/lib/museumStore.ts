@@ -261,7 +261,7 @@ export function subscribeMuseumSettings(
               ? raw.lobbyHistoryPaintings.slice(0, 16)
               : DEFAULT_MUSEUM_SETTINGS.lobbyHistoryPaintings,
           lobbyVitrineExhibitIds: sanitizeLobbyVitrineIds(raw.lobbyVitrineExhibitIds),
-          textStyles: sanitizeTextStyleMap(raw.textStyles, 38),
+          textStyles: sanitizeTextStyleMap(raw.textStyles, 36),
         },
         true
       );
@@ -372,7 +372,7 @@ function mapExhibitDoc(id: string, raw: Record<string, unknown>): MuseumExhibit 
 
 export async function saveMuseumSettings(settings: MuseumSettings, uid: string): Promise<void> {
   const payload = {
-    siteTitle: sanitizeString(settings.siteTitle.trim(), 120, 'Bảo tàng Thiết bị Cổ HTV'),
+    siteTitle: sanitizeString(settings.siteTitle.trim() || 'Bảo tàng Thiết bị Cổ HTV', 120),
     siteSubtitle: sanitizeString(settings.siteSubtitle.trim(), 200, ''),
     logoUrl: sanitizeString(settings.logoUrl.trim(), 1000, ''),
     logoDriveId: sanitizeString(settings.logoDriveId.trim(), 128, ''),
@@ -549,7 +549,7 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       }),
     lobbyVitrineExhibitIds: sanitizeLobbyVitrineIds(settings.lobbyVitrineExhibitIds),
     textStyles: (() => {
-      const nextStyles = sanitizeTextStyleMap(settings.textStyles, 38) as Record<string, unknown>;
+      const nextStyles = sanitizeTextStyleMap(settings.textStyles, 36) as Record<string, unknown>;
       if (
         settings.maintenancePasscodeSalt &&
         settings.maintenancePasscodeHash &&

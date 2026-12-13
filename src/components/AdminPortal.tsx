@@ -3919,6 +3919,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
+                          onClick={handleSaveSettings}
+                          disabled={savingSettings}
+                          className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-stone-950 disabled:opacity-60 whitespace-nowrap"
+                        >
+                          <Save className="h-3.5 w-3.5" />
+                          <span>{savingSettings ? 'Đang lưu...' : 'Lưu Lồng kính'}</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setActiveTab('vitrine-lighting')}
                           className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-900/60 whitespace-nowrap"
                         >

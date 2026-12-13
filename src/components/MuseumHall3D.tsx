@@ -1600,7 +1600,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
   useEffect(() => {
     const mount = containerRef.current;
-    setLobbyTvKeepAlive(false);
     return () => {
       if (!getLobbyTvKeepAlive()) {
         disposePersistedLobbyTv();
@@ -6297,6 +6296,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           if (rawT >= 1) {
             const nextRoom = doorAnim.target;
             doorAnim = null;
+            if (isTvPlaying && !persistedLobbyTvState.userStopped) {
+              setLobbyTvKeepAlive(true);
+            }
             onRoomChangeRef.current(nextRoom, -0.6);
           } else {
             needsMoreFrames = true;
@@ -6546,8 +6548,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         captureLobbyBackdropSnapshot();
         renderer.render(scene, camera);
       }
-      if (isTvPlaying) {
-        tvPauseForSideRoomFn(true, 1400);
+      if (!persistedLobbyTvState.userStopped && isTvPlaying) {
+        setLobbyTvKeepAlive(true);
       }
       onSideRoomEnterStartRef.current?.(target);
       lobbyGlideGoal = null;
@@ -6556,6 +6558,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       if (controls) controls.enabled = false;
       const targetHit = Array.from(clickTargets.values()).find((t) => t.portal === target);
       if (!targetHit || !targetHit.focusCamPos || !targetHit.focusLookAt) {
+        if (isTvPlaying && !persistedLobbyTvState.userStopped) {
+          setLobbyTvKeepAlive(true);
+        }
         onRoomChangeRef.current(target, -0.6);
         return;
       }
