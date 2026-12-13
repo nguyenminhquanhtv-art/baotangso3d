@@ -192,6 +192,52 @@ service cloud.firestore {
       data.updatedAt == request.time;
     }
 
+    function isValidLightingSettings(data) {
+      return data.keys().hasAll([
+        'lightingPreset',
+        'lightingExposure',
+        'lightingKeyIntensity',
+        'lightingAmbientIntensity',
+        'lightingWarmth',
+        'vitrineLightingPreset',
+        'vitrineSpotIntensity',
+        'vitrineModelReflection',
+        'vitrineInnerFill',
+        'vitrineGlassOpacity',
+        'vitrineWarmth',
+        'updatedBy',
+        'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'lightingPreset',
+        'lightingExposure',
+        'lightingKeyIntensity',
+        'lightingAmbientIntensity',
+        'lightingWarmth',
+        'vitrineLightingPreset',
+        'vitrineSpotIntensity',
+        'vitrineModelReflection',
+        'vitrineInnerFill',
+        'vitrineGlassOpacity',
+        'vitrineWarmth',
+        'updatedBy',
+        'updatedAt'
+      ]) &&
+      data.lightingPreset in ['antique-spot', 'warm-heritage', 'chiaroscuro', 'soft-museum', 'studio-restoration'] &&
+      data.lightingExposure is number && data.lightingExposure >= 0.45 && data.lightingExposure <= 1.35 &&
+      data.lightingKeyIntensity is number && data.lightingKeyIntensity >= 0.2 && data.lightingKeyIntensity <= 2.2 &&
+      data.lightingAmbientIntensity is number && data.lightingAmbientIntensity >= 0.05 && data.lightingAmbientIntensity <= 1.1 &&
+      data.lightingWarmth in ['candle-amber', 'warm-tungsten', 'neutral-gallery'] &&
+      data.vitrineLightingPreset in ['vitrine-pinspot', 'vitrine-dramatic', 'vitrine-warm-halo', 'vitrine-anti-glare', 'vitrine-inspection'] &&
+      data.vitrineSpotIntensity is number && data.vitrineSpotIntensity >= 0.1 && data.vitrineSpotIntensity <= 1.8 &&
+      data.vitrineModelReflection is number && data.vitrineModelReflection >= 0.04 && data.vitrineModelReflection <= 0.8 &&
+      data.vitrineInnerFill is number && data.vitrineInnerFill >= 0 && data.vitrineInnerFill <= 0.8 &&
+      data.vitrineGlassOpacity is number && data.vitrineGlassOpacity >= 0.02 && data.vitrineGlassOpacity <= 0.24 &&
+      data.vitrineWarmth in ['candle-amber', 'warm-tungsten', 'neutral-gallery'] &&
+      data.updatedBy is string && data.updatedBy == request.auth.uid &&
+      data.updatedAt == request.time;
+    }
+
     function isValidExhibit(data) {
       return data.keys().hasAll([
         'title',
@@ -299,63 +345,84 @@ service cloud.firestore {
     }
 
     match /settings/{settingId} {
-      allow get: if isValidId(settingId) && settingId == 'museum';
+      allow get: if isValidId(settingId) && (settingId == 'museum' || settingId == 'lighting');
       allow list: if false;
-      allow create: if isValidId(settingId) && settingId == 'museum' && isAdmin() && isValidSettings(incoming());
-      allow update: if isValidId(settingId) && settingId == 'museum' && isAdmin() && isValidSettings(incoming()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly([
-          'siteTitle',
-          'siteSubtitle',
-          'logoUrl',
-          'logoDriveId',
-          'lobbyPlaqueTitle',
-          'lobbyPlaqueSubtitle',
-          'leftHallTitle',
-          'rightHallTitle',
-          'guestbookHallTitle',
-          'guestbookInviteText',
-          'heroTitle',
-          'heroDescription',
-          'heroImageUrl',
-          'heritageEyebrow',
-          'heritageTitle',
-          'heritageDescription',
-          'footerText',
-          'primaryColor',
-          'accentColor',
-          'backgroundColor',
-          'themeMode',
-          'seasonalTheme',
-          'noelGreeting',
-          'tetGreeting',
-          'tetCoupletLeft',
-          'tetCoupletRight',
-          'bgMusicUrl',
-          'bgMusicTitle',
-          'bgMusicDriveId',
-          'lobbyTvVideoUrl',
-          'lobbyTvVideoDriveId',
-          'lobbyTvVideoTitle',
-          'lobbyTvIdleMessage',
-          'lightingPreset',
-          'lightingExposure',
-          'lightingKeyIntensity',
-          'lightingAmbientIntensity',
-          'lightingWarmth',
-          'maintenanceMode',
-          'maintenanceMessage',
-          'maintenancePasscodeSalt',
-          'maintenancePasscodeHash',
-          'driveFolderId',
-          'customFieldDefs',
-          'defaultPaintings',
-          'artGalleryPaintings',
-          'lobbyHistoryPaintings',
-          'lobbyVitrineExhibitIds',
-          'textStyles',
-          'updatedBy',
-          'updatedAt'
-        ]);
+      allow create: if isValidId(settingId) && isAdmin() && (
+        (settingId == 'museum' && isValidSettings(incoming())) ||
+        (settingId == 'lighting' && isValidLightingSettings(incoming()))
+      );
+      allow update: if isValidId(settingId) && isAdmin() && (
+        (settingId == 'museum' && isValidSettings(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'siteTitle',
+            'siteSubtitle',
+            'logoUrl',
+            'logoDriveId',
+            'lobbyPlaqueTitle',
+            'lobbyPlaqueSubtitle',
+            'leftHallTitle',
+            'rightHallTitle',
+            'guestbookHallTitle',
+            'guestbookInviteText',
+            'heroTitle',
+            'heroDescription',
+            'heroImageUrl',
+            'heritageEyebrow',
+            'heritageTitle',
+            'heritageDescription',
+            'footerText',
+            'primaryColor',
+            'accentColor',
+            'backgroundColor',
+            'themeMode',
+            'seasonalTheme',
+            'noelGreeting',
+            'tetGreeting',
+            'tetCoupletLeft',
+            'tetCoupletRight',
+            'bgMusicUrl',
+            'bgMusicTitle',
+            'bgMusicDriveId',
+            'lobbyTvVideoUrl',
+            'lobbyTvVideoDriveId',
+            'lobbyTvVideoTitle',
+            'lobbyTvIdleMessage',
+            'lightingPreset',
+            'lightingExposure',
+            'lightingKeyIntensity',
+            'lightingAmbientIntensity',
+            'lightingWarmth',
+            'maintenanceMode',
+            'maintenanceMessage',
+            'maintenancePasscodeSalt',
+            'maintenancePasscodeHash',
+            'driveFolderId',
+            'customFieldDefs',
+            'defaultPaintings',
+            'artGalleryPaintings',
+            'lobbyHistoryPaintings',
+            'lobbyVitrineExhibitIds',
+            'textStyles',
+            'updatedBy',
+            'updatedAt'
+          ])) ||
+        (settingId == 'lighting' && isValidLightingSettings(incoming()) &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'lightingPreset',
+            'lightingExposure',
+            'lightingKeyIntensity',
+            'lightingAmbientIntensity',
+            'lightingWarmth',
+            'vitrineLightingPreset',
+            'vitrineSpotIntensity',
+            'vitrineModelReflection',
+            'vitrineInnerFill',
+            'vitrineGlassOpacity',
+            'vitrineWarmth',
+            'updatedBy',
+            'updatedAt'
+          ]))
+      );
       allow delete: if false;
     }
 

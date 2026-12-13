@@ -110,6 +110,57 @@
         "updatedAt"
       ]
     },
+    "LightingSettings": {
+      "title": "LightingSettings",
+      "description": "Dedicated museum hall and lobby glass vitrine 3D lighting configuration.",
+      "type": "object",
+      "properties": {
+        "lightingPreset": {
+          "type": "string",
+          "enum": ["antique-spot", "warm-heritage", "chiaroscuro", "soft-museum", "studio-restoration"],
+          "maxLength": 32
+        },
+        "lightingExposure": { "type": "number" },
+        "lightingKeyIntensity": { "type": "number" },
+        "lightingAmbientIntensity": { "type": "number" },
+        "lightingWarmth": {
+          "type": "string",
+          "enum": ["candle-amber", "warm-tungsten", "neutral-gallery"],
+          "maxLength": 32
+        },
+        "vitrineLightingPreset": {
+          "type": "string",
+          "enum": ["vitrine-pinspot", "vitrine-dramatic", "vitrine-warm-halo", "vitrine-anti-glare", "vitrine-inspection"],
+          "maxLength": 32
+        },
+        "vitrineSpotIntensity": { "type": "number" },
+        "vitrineModelReflection": { "type": "number" },
+        "vitrineInnerFill": { "type": "number" },
+        "vitrineGlassOpacity": { "type": "number" },
+        "vitrineWarmth": {
+          "type": "string",
+          "enum": ["candle-amber", "warm-tungsten", "neutral-gallery"],
+          "maxLength": 32
+        },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "lightingPreset",
+        "lightingExposure",
+        "lightingKeyIntensity",
+        "lightingAmbientIntensity",
+        "lightingWarmth",
+        "vitrineLightingPreset",
+        "vitrineSpotIntensity",
+        "vitrineModelReflection",
+        "vitrineInnerFill",
+        "vitrineGlassOpacity",
+        "vitrineWarmth",
+        "updatedBy",
+        "updatedAt"
+      ]
+    },
     "MuseumExhibit": {
       "title": "MuseumExhibit",
       "description": "Vintage broadcast equipment artifact displayed in the 3D museum gallery.",

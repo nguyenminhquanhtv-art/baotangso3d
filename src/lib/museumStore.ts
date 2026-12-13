@@ -32,8 +32,87 @@ import {
 import { auth, db, handleFirestoreError, OperationType } from './firebase';
 
 const SETTINGS_DOC_PATH = 'settings/museum';
+const LIGHTING_DOC_PATH = 'settings/lighting';
 const EXHIBITS_COLLECTION = 'exhibits';
 const GUESTBOOK_COLLECTION = 'guestbook';
+
+type LightingSettingsFields = Pick<
+  MuseumSettings,
+  | 'lightingPreset'
+  | 'lightingExposure'
+  | 'lightingKeyIntensity'
+  | 'lightingAmbientIntensity'
+  | 'lightingWarmth'
+  | 'vitrineLightingPreset'
+  | 'vitrineSpotIntensity'
+  | 'vitrineModelReflection'
+  | 'vitrineInnerFill'
+  | 'vitrineGlassOpacity'
+  | 'vitrineWarmth'
+>;
+
+function sanitizeLightingFields(raw: Record<string, unknown>): LightingSettingsFields {
+  return {
+    lightingPreset: sanitizeLightingPreset(
+      raw.lightingPreset,
+      DEFAULT_MUSEUM_SETTINGS.lightingPreset
+    ),
+    lightingExposure: clampLightingNumber(
+      raw.lightingExposure,
+      0.45,
+      1.35,
+      DEFAULT_MUSEUM_SETTINGS.lightingExposure
+    ),
+    lightingKeyIntensity: clampLightingNumber(
+      raw.lightingKeyIntensity,
+      0.2,
+      2.2,
+      DEFAULT_MUSEUM_SETTINGS.lightingKeyIntensity
+    ),
+    lightingAmbientIntensity: clampLightingNumber(
+      raw.lightingAmbientIntensity,
+      0.05,
+      1.1,
+      DEFAULT_MUSEUM_SETTINGS.lightingAmbientIntensity
+    ),
+    lightingWarmth: sanitizeLightingWarmth(
+      raw.lightingWarmth,
+      DEFAULT_MUSEUM_SETTINGS.lightingWarmth
+    ),
+    vitrineLightingPreset: sanitizeVitrineLightingPreset(
+      raw.vitrineLightingPreset,
+      DEFAULT_MUSEUM_SETTINGS.vitrineLightingPreset || 'vitrine-pinspot'
+    ),
+    vitrineSpotIntensity: clampLightingNumber(
+      raw.vitrineSpotIntensity,
+      0.1,
+      1.8,
+      DEFAULT_MUSEUM_SETTINGS.vitrineSpotIntensity ?? 0.55
+    ),
+    vitrineModelReflection: clampLightingNumber(
+      raw.vitrineModelReflection,
+      0.04,
+      0.8,
+      DEFAULT_MUSEUM_SETTINGS.vitrineModelReflection ?? 0.18
+    ),
+    vitrineInnerFill: clampLightingNumber(
+      raw.vitrineInnerFill,
+      0,
+      0.8,
+      DEFAULT_MUSEUM_SETTINGS.vitrineInnerFill ?? 0.14
+    ),
+    vitrineGlassOpacity: clampLightingNumber(
+      raw.vitrineGlassOpacity,
+      0.02,
+      0.24,
+      DEFAULT_MUSEUM_SETTINGS.vitrineGlassOpacity ?? 0.08
+    ),
+    vitrineWarmth: sanitizeLightingWarmth(
+      raw.vitrineWarmth,
+      DEFAULT_MUSEUM_SETTINGS.vitrineWarmth || 'warm-tungsten'
+    ),
+  };
+}
 
 function sanitizeString(val: unknown, maxLen: number, fallback = ''): string {
   if (typeof val !== 'string') return fallback.normalize('NFC');
@@ -83,12 +162,24 @@ function sanitizeLobbyVitrineIds(raw: unknown): string[] {
 export function subscribeMuseumSettings(
   onData: (settings: MuseumSettings, existsInCloud: boolean) => void
 ) {
-  const ref = doc(db, 'settings', 'museum');
-  return onSnapshot(
-    ref,
+  let latestMuseum: MuseumSettings = DEFAULT_MUSEUM_SETTINGS;
+  let latestExists = false;
+  let latestLightingOverride: LightingSettingsFields | null = null;
+
+  const emit = () => {
+    onData(
+      latestLightingOverride ? { ...latestMuseum, ...latestLightingOverride } : latestMuseum,
+      latestExists
+    );
+  };
+
+  const unsubMuseum = onSnapshot(
+    doc(db, 'settings', 'museum'),
     (snapshot) => {
       if (!snapshot.exists()) {
-        onData(DEFAULT_MUSEUM_SETTINGS, false);
+        latestMuseum = DEFAULT_MUSEUM_SETTINGS;
+        latestExists = false;
+        emit();
         return;
       }
       const raw = snapshot.data();
@@ -110,166 +201,186 @@ export function subscribeMuseumSettings(
           : null;
       const rawSalt = String(rawMaintAuth?.salt || raw.maintenancePasscodeSalt || '').trim();
       const rawHash = String(rawMaintAuth?.hash || raw.maintenancePasscodeHash || '').trim();
-      onData(
-        {
-          siteTitle: sanitizeString(raw.siteTitle, 120, DEFAULT_MUSEUM_SETTINGS.siteTitle),
-          siteSubtitle: sanitizeString(raw.siteSubtitle, 200, DEFAULT_MUSEUM_SETTINGS.siteSubtitle),
-          logoUrl: sanitizeString(raw.logoUrl, 1000, ''),
-          logoDriveId: sanitizeString(raw.logoDriveId, 128, ''),
-          lobbyPlaqueTitle: sanitizeString(
-            raw.lobbyPlaqueTitle,
-            120,
-            DEFAULT_MUSEUM_SETTINGS.lobbyPlaqueTitle
-          ),
-          lobbyPlaqueSubtitle: sanitizeString(
-            raw.lobbyPlaqueSubtitle,
-            200,
-            DEFAULT_MUSEUM_SETTINGS.lobbyPlaqueSubtitle
-          ),
-          leftHallTitle: sanitizeString(
-            raw.leftHallTitle,
-            120,
-            DEFAULT_MUSEUM_SETTINGS.leftHallTitle
-          ),
-          rightHallTitle: sanitizeString(
-            raw.rightHallTitle,
-            120,
-            DEFAULT_MUSEUM_SETTINGS.rightHallTitle
-          ),
-          guestbookHallTitle: sanitizeString(
-            raw.guestbookHallTitle,
-            120,
-            DEFAULT_MUSEUM_SETTINGS.guestbookHallTitle || 'Phòng ảnh khách tham quan'
-          ),
-          guestbookInviteText: sanitizeString(
-            raw.guestbookInviteText,
-            200,
-            DEFAULT_MUSEUM_SETTINGS.guestbookInviteText ||
-              'MỜI BẠN THAM GIA CHỤP HÌNH LƯU NIỆM CÙNG VỚI BẢO TÀNG'
-          ),
-          heroTitle: sanitizeString(raw.heroTitle, 200, DEFAULT_MUSEUM_SETTINGS.heroTitle),
-          heroDescription: sanitizeString(raw.heroDescription, 600, DEFAULT_MUSEUM_SETTINGS.heroDescription),
-          heroImageUrl: sanitizeString(raw.heroImageUrl, 1000, DEFAULT_MUSEUM_SETTINGS.heroImageUrl),
-          heritageEyebrow: sanitizeString(raw.heritageEyebrow, 120, DEFAULT_MUSEUM_SETTINGS.heritageEyebrow),
-          heritageTitle: sanitizeString(raw.heritageTitle, 200, DEFAULT_MUSEUM_SETTINGS.heritageTitle),
-          heritageDescription: sanitizeString(raw.heritageDescription, 1000, DEFAULT_MUSEUM_SETTINGS.heritageDescription),
-          footerText: sanitizeString(raw.footerText, 300, DEFAULT_MUSEUM_SETTINGS.footerText),
-          primaryColor: sanitizeString(raw.primaryColor, 7, DEFAULT_MUSEUM_SETTINGS.primaryColor),
-          accentColor: sanitizeString(raw.accentColor, 7, DEFAULT_MUSEUM_SETTINGS.accentColor),
-          backgroundColor: sanitizeString(raw.backgroundColor, 7, DEFAULT_MUSEUM_SETTINGS.backgroundColor),
-          themeMode: raw.themeMode === 'archival-ivory' ? 'archival-ivory' : 'classical-dark',
-          seasonalTheme:
-            raw.seasonalTheme === 'noel' || raw.seasonalTheme === 'tet' ? raw.seasonalTheme : 'none',
-          noelGreeting: sanitizeString(raw.noelGreeting, 200, DEFAULT_MUSEUM_SETTINGS.noelGreeting),
-          tetGreeting: sanitizeString(raw.tetGreeting, 200, DEFAULT_MUSEUM_SETTINGS.tetGreeting),
-          tetCoupletLeft: sanitizeString(raw.tetCoupletLeft, 160, DEFAULT_MUSEUM_SETTINGS.tetCoupletLeft),
-          tetCoupletRight: sanitizeString(raw.tetCoupletRight, 160, DEFAULT_MUSEUM_SETTINGS.tetCoupletRight),
-          bgMusicUrl: sanitizeString(raw.bgMusicUrl, 1000, ''),
-          bgMusicTitle: sanitizeString(raw.bgMusicTitle, 160, DEFAULT_MUSEUM_SETTINGS.bgMusicTitle),
-          bgMusicDriveId: sanitizeString(raw.bgMusicDriveId, 128, ''),
-          lobbyTvVideoUrl: sanitizeString(raw.lobbyTvVideoUrl, 1000, ''),
-          lobbyTvVideoDriveId: sanitizeString(raw.lobbyTvVideoDriveId, 128, ''),
-          lobbyTvVideoTitle: sanitizeString(
-            raw.lobbyTvVideoTitle,
-            160,
-            DEFAULT_MUSEUM_SETTINGS.lobbyTvVideoTitle
-          ),
-          lobbyTvIdleMessage: sanitizeString(
-            raw.lobbyTvIdleMessage,
-            300,
-            DEFAULT_MUSEUM_SETTINGS.lobbyTvIdleMessage
-          ),
-          lightingPreset: sanitizeLightingPreset(
-            raw.lightingPreset,
-            DEFAULT_MUSEUM_SETTINGS.lightingPreset
-          ),
-          lightingExposure: clampLightingNumber(
-            raw.lightingExposure,
-            0.45,
-            1.35,
-            DEFAULT_MUSEUM_SETTINGS.lightingExposure
-          ),
-          lightingKeyIntensity: clampLightingNumber(
-            raw.lightingKeyIntensity,
-            0.2,
-            2.2,
-            DEFAULT_MUSEUM_SETTINGS.lightingKeyIntensity
-          ),
-          lightingAmbientIntensity: clampLightingNumber(
-            raw.lightingAmbientIntensity,
-            0.05,
-            1.1,
-            DEFAULT_MUSEUM_SETTINGS.lightingAmbientIntensity
-          ),
-          lightingWarmth: sanitizeLightingWarmth(
-            raw.lightingWarmth,
-            DEFAULT_MUSEUM_SETTINGS.lightingWarmth
-          ),
-          vitrineLightingPreset: sanitizeVitrineLightingPreset(
-            rawVitrineLighting?.preset,
-            DEFAULT_MUSEUM_SETTINGS.vitrineLightingPreset || 'vitrine-pinspot'
-          ),
-          vitrineSpotIntensity: clampLightingNumber(
-            rawVitrineLighting?.spotIntensity,
-            0.1,
-            1.8,
-            DEFAULT_MUSEUM_SETTINGS.vitrineSpotIntensity ?? 0.55
-          ),
-          vitrineModelReflection: clampLightingNumber(
-            rawVitrineLighting?.modelReflection,
-            0.04,
-            0.8,
-            DEFAULT_MUSEUM_SETTINGS.vitrineModelReflection ?? 0.18
-          ),
-          vitrineInnerFill: clampLightingNumber(
-            rawVitrineLighting?.innerFill,
-            0,
-            0.8,
-            DEFAULT_MUSEUM_SETTINGS.vitrineInnerFill ?? 0.14
-          ),
-          vitrineGlassOpacity: clampLightingNumber(
-            rawVitrineLighting?.glassOpacity,
-            0.02,
-            0.24,
-            DEFAULT_MUSEUM_SETTINGS.vitrineGlassOpacity ?? 0.08
-          ),
-          vitrineWarmth: sanitizeLightingWarmth(
-            rawVitrineLighting?.warmth,
-            DEFAULT_MUSEUM_SETTINGS.vitrineWarmth || 'warm-tungsten'
-          ),
-          maintenanceMode: Boolean(raw.maintenanceMode),
-          maintenanceMessage: sanitizeString(
-            raw.maintenanceMessage,
-            300,
-            DEFAULT_MUSEUM_SETTINGS.maintenanceMessage ||
-              'Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì'
-          ),
-          maintenancePasscodeSalt: /^[0-9a-f]{32}$/i.test(rawSalt) ? rawSalt.toLowerCase() : '',
-          maintenancePasscodeHash: /^[0-9a-f]{64}$/i.test(rawHash) ? rawHash.toLowerCase() : '',
-          driveFolderId: sanitizeString(raw.driveFolderId, 128, ''),
-          customFieldDefs: Array.isArray(raw.customFieldDefs)
-            ? raw.customFieldDefs.slice(0, 15)
-            : DEFAULT_MUSEUM_SETTINGS.customFieldDefs,
-          defaultPaintings: Array.isArray(raw.defaultPaintings) && raw.defaultPaintings.length > 0
-            ? raw.defaultPaintings.slice(0, 8)
-            : DEFAULT_MUSEUM_SETTINGS.defaultPaintings,
-          artGalleryPaintings: Array.isArray(raw.artGalleryPaintings)
-            ? raw.artGalleryPaintings.slice(0, 50)
-            : DEFAULT_MUSEUM_SETTINGS.artGalleryPaintings,
-          lobbyHistoryPaintings:
-            Array.isArray(raw.lobbyHistoryPaintings) && raw.lobbyHistoryPaintings.length > 0
-              ? raw.lobbyHistoryPaintings.slice(0, 16)
-              : DEFAULT_MUSEUM_SETTINGS.lobbyHistoryPaintings,
-          lobbyVitrineExhibitIds: sanitizeLobbyVitrineIds(raw.lobbyVitrineExhibitIds),
-          textStyles: sanitizeTextStyleMap(raw.textStyles, 36),
-        },
-        true
-      );
+      latestMuseum = {
+        siteTitle: sanitizeString(raw.siteTitle, 120, DEFAULT_MUSEUM_SETTINGS.siteTitle),
+        siteSubtitle: sanitizeString(raw.siteSubtitle, 200, DEFAULT_MUSEUM_SETTINGS.siteSubtitle),
+        logoUrl: sanitizeString(raw.logoUrl, 1000, ''),
+        logoDriveId: sanitizeString(raw.logoDriveId, 128, ''),
+        lobbyPlaqueTitle: sanitizeString(
+          raw.lobbyPlaqueTitle,
+          120,
+          DEFAULT_MUSEUM_SETTINGS.lobbyPlaqueTitle
+        ),
+        lobbyPlaqueSubtitle: sanitizeString(
+          raw.lobbyPlaqueSubtitle,
+          200,
+          DEFAULT_MUSEUM_SETTINGS.lobbyPlaqueSubtitle
+        ),
+        leftHallTitle: sanitizeString(
+          raw.leftHallTitle,
+          120,
+          DEFAULT_MUSEUM_SETTINGS.leftHallTitle
+        ),
+        rightHallTitle: sanitizeString(
+          raw.rightHallTitle,
+          120,
+          DEFAULT_MUSEUM_SETTINGS.rightHallTitle
+        ),
+        guestbookHallTitle: sanitizeString(
+          raw.guestbookHallTitle,
+          120,
+          DEFAULT_MUSEUM_SETTINGS.guestbookHallTitle || 'Phòng ảnh khách tham quan'
+        ),
+        guestbookInviteText: sanitizeString(
+          raw.guestbookInviteText,
+          200,
+          DEFAULT_MUSEUM_SETTINGS.guestbookInviteText ||
+            'MỜI BẠN THAM GIA CHỤP HÌNH LƯU NIỆM CÙNG VỚI BẢO TÀNG'
+        ),
+        heroTitle: sanitizeString(raw.heroTitle, 200, DEFAULT_MUSEUM_SETTINGS.heroTitle),
+        heroDescription: sanitizeString(raw.heroDescription, 600, DEFAULT_MUSEUM_SETTINGS.heroDescription),
+        heroImageUrl: sanitizeString(raw.heroImageUrl, 1000, DEFAULT_MUSEUM_SETTINGS.heroImageUrl),
+        heritageEyebrow: sanitizeString(raw.heritageEyebrow, 120, DEFAULT_MUSEUM_SETTINGS.heritageEyebrow),
+        heritageTitle: sanitizeString(raw.heritageTitle, 200, DEFAULT_MUSEUM_SETTINGS.heritageTitle),
+        heritageDescription: sanitizeString(raw.heritageDescription, 1000, DEFAULT_MUSEUM_SETTINGS.heritageDescription),
+        footerText: sanitizeString(raw.footerText, 300, DEFAULT_MUSEUM_SETTINGS.footerText),
+        primaryColor: sanitizeString(raw.primaryColor, 7, DEFAULT_MUSEUM_SETTINGS.primaryColor),
+        accentColor: sanitizeString(raw.accentColor, 7, DEFAULT_MUSEUM_SETTINGS.accentColor),
+        backgroundColor: sanitizeString(raw.backgroundColor, 7, DEFAULT_MUSEUM_SETTINGS.backgroundColor),
+        themeMode: raw.themeMode === 'archival-ivory' ? 'archival-ivory' : 'classical-dark',
+        seasonalTheme:
+          raw.seasonalTheme === 'noel' || raw.seasonalTheme === 'tet' ? raw.seasonalTheme : 'none',
+        noelGreeting: sanitizeString(raw.noelGreeting, 200, DEFAULT_MUSEUM_SETTINGS.noelGreeting),
+        tetGreeting: sanitizeString(raw.tetGreeting, 200, DEFAULT_MUSEUM_SETTINGS.tetGreeting),
+        tetCoupletLeft: sanitizeString(raw.tetCoupletLeft, 160, DEFAULT_MUSEUM_SETTINGS.tetCoupletLeft),
+        tetCoupletRight: sanitizeString(raw.tetCoupletRight, 160, DEFAULT_MUSEUM_SETTINGS.tetCoupletRight),
+        bgMusicUrl: sanitizeString(raw.bgMusicUrl, 1000, ''),
+        bgMusicTitle: sanitizeString(raw.bgMusicTitle, 160, DEFAULT_MUSEUM_SETTINGS.bgMusicTitle),
+        bgMusicDriveId: sanitizeString(raw.bgMusicDriveId, 128, ''),
+        lobbyTvVideoUrl: sanitizeString(raw.lobbyTvVideoUrl, 1000, ''),
+        lobbyTvVideoDriveId: sanitizeString(raw.lobbyTvVideoDriveId, 128, ''),
+        lobbyTvVideoTitle: sanitizeString(
+          raw.lobbyTvVideoTitle,
+          160,
+          DEFAULT_MUSEUM_SETTINGS.lobbyTvVideoTitle
+        ),
+        lobbyTvIdleMessage: sanitizeString(
+          raw.lobbyTvIdleMessage,
+          300,
+          DEFAULT_MUSEUM_SETTINGS.lobbyTvIdleMessage
+        ),
+        lightingPreset: sanitizeLightingPreset(
+          raw.lightingPreset,
+          DEFAULT_MUSEUM_SETTINGS.lightingPreset
+        ),
+        lightingExposure: clampLightingNumber(
+          raw.lightingExposure,
+          0.45,
+          1.35,
+          DEFAULT_MUSEUM_SETTINGS.lightingExposure
+        ),
+        lightingKeyIntensity: clampLightingNumber(
+          raw.lightingKeyIntensity,
+          0.2,
+          2.2,
+          DEFAULT_MUSEUM_SETTINGS.lightingKeyIntensity
+        ),
+        lightingAmbientIntensity: clampLightingNumber(
+          raw.lightingAmbientIntensity,
+          0.05,
+          1.1,
+          DEFAULT_MUSEUM_SETTINGS.lightingAmbientIntensity
+        ),
+        lightingWarmth: sanitizeLightingWarmth(
+          raw.lightingWarmth,
+          DEFAULT_MUSEUM_SETTINGS.lightingWarmth
+        ),
+        vitrineLightingPreset: sanitizeVitrineLightingPreset(
+          rawVitrineLighting?.preset,
+          DEFAULT_MUSEUM_SETTINGS.vitrineLightingPreset || 'vitrine-pinspot'
+        ),
+        vitrineSpotIntensity: clampLightingNumber(
+          rawVitrineLighting?.spotIntensity,
+          0.1,
+          1.8,
+          DEFAULT_MUSEUM_SETTINGS.vitrineSpotIntensity ?? 0.55
+        ),
+        vitrineModelReflection: clampLightingNumber(
+          rawVitrineLighting?.modelReflection,
+          0.04,
+          0.8,
+          DEFAULT_MUSEUM_SETTINGS.vitrineModelReflection ?? 0.18
+        ),
+        vitrineInnerFill: clampLightingNumber(
+          rawVitrineLighting?.innerFill,
+          0,
+          0.8,
+          DEFAULT_MUSEUM_SETTINGS.vitrineInnerFill ?? 0.14
+        ),
+        vitrineGlassOpacity: clampLightingNumber(
+          rawVitrineLighting?.glassOpacity,
+          0.02,
+          0.24,
+          DEFAULT_MUSEUM_SETTINGS.vitrineGlassOpacity ?? 0.08
+        ),
+        vitrineWarmth: sanitizeLightingWarmth(
+          rawVitrineLighting?.warmth,
+          DEFAULT_MUSEUM_SETTINGS.vitrineWarmth || 'warm-tungsten'
+        ),
+        maintenanceMode: Boolean(raw.maintenanceMode),
+        maintenanceMessage: sanitizeString(
+          raw.maintenanceMessage,
+          300,
+          DEFAULT_MUSEUM_SETTINGS.maintenanceMessage ||
+            'Bảo tàng đang trong thời gian bảo trì, vui lòng quay lại sau thời gian bảo trì'
+        ),
+        maintenancePasscodeSalt: /^[0-9a-f]{32}$/i.test(rawSalt) ? rawSalt.toLowerCase() : '',
+        maintenancePasscodeHash: /^[0-9a-f]{64}$/i.test(rawHash) ? rawHash.toLowerCase() : '',
+        driveFolderId: sanitizeString(raw.driveFolderId, 128, ''),
+        customFieldDefs: Array.isArray(raw.customFieldDefs)
+          ? raw.customFieldDefs.slice(0, 15)
+          : DEFAULT_MUSEUM_SETTINGS.customFieldDefs,
+        defaultPaintings: Array.isArray(raw.defaultPaintings) && raw.defaultPaintings.length > 0
+          ? raw.defaultPaintings.slice(0, 8)
+          : DEFAULT_MUSEUM_SETTINGS.defaultPaintings,
+        artGalleryPaintings: Array.isArray(raw.artGalleryPaintings)
+          ? raw.artGalleryPaintings.slice(0, 50)
+          : DEFAULT_MUSEUM_SETTINGS.artGalleryPaintings,
+        lobbyHistoryPaintings:
+          Array.isArray(raw.lobbyHistoryPaintings) && raw.lobbyHistoryPaintings.length > 0
+            ? raw.lobbyHistoryPaintings.slice(0, 16)
+            : DEFAULT_MUSEUM_SETTINGS.lobbyHistoryPaintings,
+        lobbyVitrineExhibitIds: sanitizeLobbyVitrineIds(raw.lobbyVitrineExhibitIds),
+        textStyles: sanitizeTextStyleMap(raw.textStyles, 36),
+      };
+      latestExists = true;
+      emit();
     },
     (error) => {
       console.warn('Museum settings subscription warning:', error.message);
     }
   );
+
+  const unsubLighting = onSnapshot(
+    doc(db, 'settings', 'lighting'),
+    (snapshot) => {
+      if (!snapshot.exists()) {
+        latestLightingOverride = null;
+        if (latestExists) emit();
+        return;
+      }
+      latestLightingOverride = sanitizeLightingFields(snapshot.data());
+      emit();
+    },
+    (error) => {
+      console.warn('Lighting settings subscription warning:', error.message);
+    }
+  );
+
+  return () => {
+    unsubMuseum();
+    unsubLighting();
+  };
 }
 
 export function subscribePublicExhibits(
@@ -583,6 +694,24 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
     await setDoc(doc(db, 'settings', 'museum'), payload, { merge: false });
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, SETTINGS_DOC_PATH);
+  }
+}
+
+export async function saveLightingSettings(
+  settings: Partial<MuseumSettings>,
+  uid: string
+): Promise<void> {
+  const sanitized = sanitizeLightingFields(settings as Record<string, unknown>);
+  const payload = {
+    ...sanitized,
+    updatedBy: auth.currentUser?.uid || uid,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'settings', 'lighting'), payload, { merge: false });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, LIGHTING_DOC_PATH);
   }
 }
 

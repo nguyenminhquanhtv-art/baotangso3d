@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
 import {
   ArrowDown,
@@ -58,6 +58,7 @@ import {
   getVietnamDateKey,
   resetAllVisitStats,
   saveExhibit,
+  saveLightingSettings,
   saveMuseumSettings,
   seedDefaultCollectionToCloud,
   subscribeVisitStats,
@@ -88,6 +89,7 @@ interface AdminPortalProps {
   firebaseUser: User | null;
   driveToken: string | null;
   onDriveSessionUpdated: (user: User | null, token: string | null) => void;
+  onLiveLightingPreview?: (patch: Partial<MuseumSettings> | null) => void;
 }
 
 type AdminTab =
@@ -159,6 +161,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   firebaseUser,
   driveToken,
   onDriveSessionUpdated,
+  onLiveLightingPreview,
 }) => {
   const [adminToken, setAdminToken] = useState<string | null>(null);
   const [backendAvailable, setBackendAvailable] = useState<boolean>(true);
@@ -189,7 +192,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   // Branding & Settings draft
   const [draftSettings, setDraftSettings] = useState<MuseumSettings>(settings);
+  const draftSettingsRef = useRef<MuseumSettings>(settings);
   const [savingSettings, setSavingSettings] = useState(false);
+  const [lightingAutoSaveState, setLightingAutoSaveState] = useState<
+    'idle' | 'saving' | 'saved' | 'preview-only' | 'error'
+  >('idle');
+  const [lightingAutoSaveError, setLightingAutoSaveError] = useState<string | null>(null);
+  const lightingAutoSaveTimerRef = useRef<number | null>(null);
+  const lightingEditSeqRef = useRef(0);
+  const lightingDirtyRef = useRef(false);
   const [newFieldLabel, setNewFieldLabel] = useState('');
   const [newFieldStyle, setNewFieldStyle] = useState<TextStyleConfig>({
     fontSize: 12,
@@ -217,9 +228,138 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
+  const extractLightingPatch = useCallback(
+    (source: MuseumSettings): Partial<MuseumSettings> => ({
+      lightingPreset: source.lightingPreset,
+      lightingExposure: source.lightingExposure,
+      lightingKeyIntensity: source.lightingKeyIntensity,
+      lightingAmbientIntensity: source.lightingAmbientIntensity,
+      lightingWarmth: source.lightingWarmth,
+      vitrineLightingPreset: source.vitrineLightingPreset,
+      vitrineSpotIntensity: source.vitrineSpotIntensity,
+      vitrineModelReflection: source.vitrineModelReflection,
+      vitrineInnerFill: source.vitrineInnerFill,
+      vitrineGlassOpacity: source.vitrineGlassOpacity,
+      vitrineWarmth: source.vitrineWarmth,
+    }),
+    []
+  );
+
   useEffect(() => {
-    setDraftSettings(settings);
-  }, [settings]);
+    setDraftSettings((prev) => {
+      const next = lightingDirtyRef.current
+        ? { ...settings, ...extractLightingPatch(prev) }
+        : settings;
+      draftSettingsRef.current = next;
+      return next;
+    });
+  }, [settings, extractLightingPatch]);
+
+  useEffect(() => {
+    draftSettingsRef.current = draftSettings;
+  }, [draftSettings]);
+
+  useEffect(() => {
+    return () => {
+      if (lightingAutoSaveTimerRef.current !== null) {
+        window.clearTimeout(lightingAutoSaveTimerRef.current);
+      }
+    };
+  }, []);
+
+  const applyAndAutoSaveLighting = useCallback(
+    (patch: Partial<MuseumSettings>, immediate = false) => {
+      const nextSettings: MuseumSettings = {
+        ...draftSettingsRef.current,
+        ...patch,
+      };
+      draftSettingsRef.current = nextSettings;
+      lightingDirtyRef.current = true;
+      const seq = ++lightingEditSeqRef.current;
+
+      setDraftSettings(nextSettings);
+      onLiveLightingPreview?.(extractLightingPatch(nextSettings));
+
+      if (lightingAutoSaveTimerRef.current !== null) {
+        window.clearTimeout(lightingAutoSaveTimerRef.current);
+        lightingAutoSaveTimerRef.current = null;
+      }
+
+      if (!firebaseUser) {
+        setLightingAutoSaveState('preview-only');
+        setLightingAutoSaveError(
+          'Đang xem trước trực tiếp 3D (đăng nhập Google ở thanh trên để tự lưu cấu hình lên đám mây).'
+        );
+        return;
+      }
+
+      setLightingAutoSaveState('saving');
+      setLightingAutoSaveError(null);
+
+      lightingAutoSaveTimerRef.current = window.setTimeout(async () => {
+        lightingAutoSaveTimerRef.current = null;
+        try {
+          await saveLightingSettings(nextSettings, firebaseUser.uid);
+          if (lightingEditSeqRef.current === seq) {
+            lightingDirtyRef.current = false;
+            onLiveLightingPreview?.(null);
+            setLightingAutoSaveState('saved');
+            setLightingAutoSaveError(null);
+          }
+        } catch (err) {
+          if (lightingEditSeqRef.current === seq) {
+            lightingDirtyRef.current = false;
+            setLightingAutoSaveState('error');
+            setLightingAutoSaveError(
+              err instanceof Error ? err.message : 'Không thể tự lưu cấu hình ánh sáng.'
+            );
+          }
+        }
+      }, immediate ? 120 : 380);
+    },
+    [extractLightingPatch, firebaseUser, onLiveLightingPreview]
+  );
+
+  const renderLightingAutoSaveBadge = () => {
+    if (lightingAutoSaveState === 'saving') {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-950/50 px-3 py-2 text-xs font-medium text-amber-200">
+          <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+          <span>Đang áp dụng &amp; tự lưu...</span>
+        </span>
+      );
+    }
+    if (lightingAutoSaveState === 'saved') {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-950/40 px-3 py-2 text-xs font-medium text-emerald-200">
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>Đã áp dụng tức thì &amp; tự lưu</span>
+        </span>
+      );
+    }
+    if (lightingAutoSaveState === 'error') {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/50 bg-red-950/50 px-3 py-2 text-xs font-medium text-red-200">
+          <ShieldAlert className="h-3.5 w-3.5" />
+          <span>Lỗi tự lưu</span>
+        </span>
+      );
+    }
+    if (lightingAutoSaveState === 'preview-only') {
+      return (
+        <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs font-medium text-amber-200">
+          <Sun className="h-3.5 w-3.5" />
+          <span>Đang xem trước 3D (chưa đăng nhập Google)</span>
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-950/25 px-3 py-2 text-xs font-medium text-emerald-200/90">
+        <Sparkles className="h-3.5 w-3.5" />
+        <span>Chỉnh là có tác dụng liền &amp; tự lưu</span>
+      </span>
+    );
+  };
 
   const checkAdminStatus = useCallback(async () => {
     try {
@@ -3224,7 +3364,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         Đánh đèn &amp; Ánh sáng Tổng thể Bảo tàng
                       </h3>
                       <p className="text-xs text-stone-400">
-                        Chọn kiểu ánh sáng chủ đạo cho toàn bộ không gian 3D (Đại sảnh, Phòng Tranh, Phòng Thiết bị và cửa sổ xem 360°).
+                        Mọi thay đổi được áp dụng trực tiếp vào không gian 3D ngay lập tức và tự động lưu lên Đám mây.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
@@ -3240,30 +3380,36 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         type="button"
                         onClick={() => {
                           const rec = LIGHTING_PRESETS['antique-spot'].recommended;
-                          setDraftSettings((prev) => ({
-                            ...prev,
-                            lightingPreset: 'antique-spot',
-                            lightingExposure: rec.exposure,
-                            lightingKeyIntensity: rec.keyIntensity,
-                            lightingAmbientIntensity: rec.ambientIntensity,
-                            lightingWarmth: rec.warmth,
-                          }));
+                          applyAndAutoSaveLighting(
+                            {
+                              lightingPreset: 'antique-spot',
+                              lightingExposure: rec.exposure,
+                              lightingKeyIntensity: rec.keyIntensity,
+                              lightingAmbientIntensity: rec.ambientIntensity,
+                              lightingWarmth: rec.warmth,
+                            },
+                            true
+                          );
                         }}
                         className="rounded-lg border border-stone-700 bg-stone-900 px-3.5 py-2 text-xs font-medium text-stone-200 hover:bg-stone-800"
                       >
                         Khôi phục chuẩn đồ cổ
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleSaveSettings}
-                        disabled={savingSettings}
-                        className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-stone-950 disabled:opacity-60"
-                      >
-                        <Save className="h-4 w-4" />
-                        <span>{savingSettings ? 'Đang lưu...' : 'Lưu cấu hình đánh đèn'}</span>
-                      </button>
+                      {renderLightingAutoSaveBadge()}
                     </div>
                   </div>
+
+                  {lightingAutoSaveError && (
+                    <div
+                      className={`rounded-xl border px-4 py-3 text-xs ${
+                        lightingAutoSaveState === 'error'
+                          ? 'border-red-500/40 bg-red-950/40 text-red-200'
+                          : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+                      }`}
+                    >
+                      {lightingAutoSaveError}
+                    </div>
+                  )}
 
                   {/* SECTION A: MUSEUM HALL LIGHTING */}
                   <div className="space-y-5 rounded-2xl border border-stone-800/90 bg-black/20 p-5">
@@ -3292,14 +3438,16 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               key={presetId}
                               type="button"
                               onClick={() =>
-                                setDraftSettings((prev) => ({
-                                  ...prev,
-                                  lightingPreset: presetId,
-                                  lightingExposure: preset.recommended.exposure,
-                                  lightingKeyIntensity: preset.recommended.keyIntensity,
-                                  lightingAmbientIntensity: preset.recommended.ambientIntensity,
-                                  lightingWarmth: preset.recommended.warmth,
-                                }))
+                                applyAndAutoSaveLighting(
+                                  {
+                                    lightingPreset: presetId,
+                                    lightingExposure: preset.recommended.exposure,
+                                    lightingKeyIntensity: preset.recommended.keyIntensity,
+                                    lightingAmbientIntensity: preset.recommended.ambientIntensity,
+                                    lightingWarmth: preset.recommended.warmth,
+                                  },
+                                  true
+                                )
                               }
                               className={`flex flex-col rounded-xl border p-4 text-left transition-all ${
                                 selected
@@ -3358,8 +3506,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             step={0.02}
                             value={draftSettings.lightingExposure}
                             onChange={(e) =>
-                              setDraftSettings({
-                                ...draftSettings,
+                              applyAndAutoSaveLighting({
                                 lightingExposure: parseFloat(e.target.value),
                               })
                             }
@@ -3386,8 +3533,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             step={0.05}
                             value={draftSettings.lightingKeyIntensity}
                             onChange={(e) =>
-                              setDraftSettings({
-                                ...draftSettings,
+                              applyAndAutoSaveLighting({
                                 lightingKeyIntensity: parseFloat(e.target.value),
                               })
                             }
@@ -3414,8 +3560,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             step={0.02}
                             value={draftSettings.lightingAmbientIntensity}
                             onChange={(e) =>
-                              setDraftSettings({
-                                ...draftSettings,
+                              applyAndAutoSaveLighting({
                                 lightingAmbientIntensity: parseFloat(e.target.value),
                               })
                             }
@@ -3439,7 +3584,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 key={opt.id}
                                 type="button"
                                 onClick={() =>
-                                  setDraftSettings({ ...draftSettings, lightingWarmth: opt.id })
+                                  applyAndAutoSaveLighting({ lightingWarmth: opt.id }, true)
                                 }
                                 className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${
                                   active
@@ -3483,39 +3628,53 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         Quản trị Ánh sáng Tủ kính ngoài Đại sảnh
                       </h3>
                       <p className="text-xs text-stone-400">
-                        Điều chỉnh riêng hệ thống đèn rọi, ánh sáng trong lồng kính, độ phản chiếu 3D và độ trong mặt kính cho tủ trưng bày 3 thiết bị trung tâm ngoài Đại sảnh.
+                        Chỉnh hiệu quả trực tiếp ngay trên tủ kính trung tâm Đại sảnh và tự động lưu lên Đám mây.
                       </p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
                       <button
                         type="button"
+                        onClick={() => setActiveTab('lighting')}
+                        className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3.5 py-2 text-xs font-medium text-amber-200 hover:bg-amber-950/70"
+                      >
+                        <Sun className="h-3.5 w-3.5" />
+                        <span>Đánh đèn Bảo tàng</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => {
                           const vRec = VITRINE_LIGHTING_PRESETS['vitrine-pinspot'].recommended;
-                          setDraftSettings((prev) => ({
-                            ...prev,
-                            vitrineLightingPreset: 'vitrine-pinspot',
-                            vitrineSpotIntensity: vRec.spotIntensity,
-                            vitrineModelReflection: vRec.modelReflection,
-                            vitrineInnerFill: vRec.innerFill,
-                            vitrineGlassOpacity: vRec.glassOpacity,
-                            vitrineWarmth: vRec.warmth,
-                          }));
+                          applyAndAutoSaveLighting(
+                            {
+                              vitrineLightingPreset: 'vitrine-pinspot',
+                              vitrineSpotIntensity: vRec.spotIntensity,
+                              vitrineModelReflection: vRec.modelReflection,
+                              vitrineInnerFill: vRec.innerFill,
+                              vitrineGlassOpacity: vRec.glassOpacity,
+                              vitrineWarmth: vRec.warmth,
+                            },
+                            true
+                          );
                         }}
                         className="rounded-lg border border-stone-700 bg-stone-900 px-3.5 py-2 text-xs font-medium text-stone-200 hover:bg-stone-800"
                       >
                         Đặt lại chuẩn tủ kính chân thực
                       </button>
-                      <button
-                        type="button"
-                        onClick={handleSaveSettings}
-                        disabled={savingSettings}
-                        className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-4 py-2 text-xs font-semibold text-stone-950 disabled:opacity-60"
-                      >
-                        <Save className="h-4 w-4" />
-                        <span>{savingSettings ? 'Đang lưu...' : 'Lưu ánh sáng Tủ kính'}</span>
-                      </button>
+                      {renderLightingAutoSaveBadge()}
                     </div>
                   </div>
+
+                  {lightingAutoSaveError && (
+                    <div
+                      className={`rounded-xl border px-4 py-3 text-xs ${
+                        lightingAutoSaveState === 'error'
+                          ? 'border-red-500/40 bg-red-950/40 text-red-200'
+                          : 'border-amber-500/40 bg-amber-950/30 text-amber-200'
+                      }`}
+                    >
+                      {lightingAutoSaveError}
+                    </div>
+                  )}
 
                   <div className="space-y-5 rounded-2xl border border-amber-500/30 bg-amber-950/10 p-5">
                     <div className="space-y-2.5">
@@ -3532,15 +3691,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               key={presetId}
                               type="button"
                               onClick={() =>
-                                setDraftSettings((prev) => ({
-                                  ...prev,
-                                  vitrineLightingPreset: presetId,
-                                  vitrineSpotIntensity: preset.recommended.spotIntensity,
-                                  vitrineModelReflection: preset.recommended.modelReflection,
-                                  vitrineInnerFill: preset.recommended.innerFill,
-                                  vitrineGlassOpacity: preset.recommended.glassOpacity,
-                                  vitrineWarmth: preset.recommended.warmth,
-                                }))
+                                applyAndAutoSaveLighting(
+                                  {
+                                    vitrineLightingPreset: presetId,
+                                    vitrineSpotIntensity: preset.recommended.spotIntensity,
+                                    vitrineModelReflection: preset.recommended.modelReflection,
+                                    vitrineInnerFill: preset.recommended.innerFill,
+                                    vitrineGlassOpacity: preset.recommended.glassOpacity,
+                                    vitrineWarmth: preset.recommended.warmth,
+                                  },
+                                  true
+                                )
                               }
                               className={`flex flex-col rounded-xl border p-4 text-left transition-all ${
                                 selected
@@ -3599,8 +3760,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             step={0.05}
                             value={draftSettings.vitrineSpotIntensity ?? 0.55}
                             onChange={(e) =>
-                              setDraftSettings({
-                                ...draftSettings,
+                              applyAndAutoSaveLighting({
                                 vitrineSpotIntensity: parseFloat(e.target.value),
                               })
                             }
@@ -3627,8 +3787,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             step={0.02}
                             value={draftSettings.vitrineModelReflection ?? 0.18}
                             onChange={(e) =>
-                              setDraftSettings({
-                                ...draftSettings,
+                              applyAndAutoSaveLighting({
                                 vitrineModelReflection: parseFloat(e.target.value),
                               })
                             }
@@ -3655,8 +3814,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             step={0.02}
                             value={draftSettings.vitrineInnerFill ?? 0.14}
                             onChange={(e) =>
-                              setDraftSettings({
-                                ...draftSettings,
+                              applyAndAutoSaveLighting({
                                 vitrineInnerFill: parseFloat(e.target.value),
                               })
                             }
@@ -3683,8 +3841,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             step={0.01}
                             value={draftSettings.vitrineGlassOpacity ?? 0.08}
                             onChange={(e) =>
-                              setDraftSettings({
-                                ...draftSettings,
+                              applyAndAutoSaveLighting({
                                 vitrineGlassOpacity: parseFloat(e.target.value),
                               })
                             }
@@ -3708,7 +3865,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 key={opt.id}
                                 type="button"
                                 onClick={() =>
-                                  setDraftSettings({ ...draftSettings, vitrineWarmth: opt.id })
+                                  applyAndAutoSaveLighting({ vitrineWarmth: opt.id }, true)
                                 }
                                 className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${
                                   active

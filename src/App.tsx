@@ -119,7 +119,13 @@ function clearStoredMaintenanceGrant(): void {
 
 function MuseumApp() {
   const [settings, setSettings] = useState<MuseumSettings>(DEFAULT_MUSEUM_SETTINGS);
+  const [lightingPreview, setLightingPreview] = useState<Partial<MuseumSettings> | null>(null);
   const [settingsInCloud, setSettingsInCloud] = useState(false);
+
+  const effectiveSettings = useMemo(
+    () => (lightingPreview ? { ...settings, ...lightingPreview } : settings),
+    [settings, lightingPreview]
+  );
 
   const [exhibits, setExhibits] = useState<MuseumExhibit[]>(DEFAULT_EXHIBITS);
   const [exhibitsInCloud, setExhibitsInCloud] = useState(false);
@@ -618,7 +624,7 @@ function MuseumApp() {
                 }
               >
                 <MuseumHall3D
-                  settings={settings}
+                  settings={effectiveSettings}
                   exhibits={exhibits}
                   guestbookEntries={guestbookEntries}
                   visitOverview={visitOverview}
@@ -671,7 +677,7 @@ function MuseumApp() {
               <MuseumViewer3D
                 exhibit={selectedExhibit}
                 defaultPaintings={settings.defaultPaintings}
-                lightingSettings={settings}
+                lightingSettings={effectiveSettings}
                 origin={selectedExhibitOrigin}
                 isMusicPlaying={isMusicPlaying}
                 onToggleMusic={handleToggleMusic}
@@ -714,6 +720,7 @@ function MuseumApp() {
               setFirebaseUser(u);
               setDriveToken(t);
             }}
+            onLiveLightingPreview={setLightingPreview}
           />
         </Suspense>
       )}
