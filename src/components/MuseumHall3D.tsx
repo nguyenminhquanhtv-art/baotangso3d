@@ -4529,11 +4529,17 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       topGlass.renderOrder = 4;
       vitrineGroup.add(topGlass);
 
-      // Resolve up to 3 Lobby Vitrine slots: respect Admin selection if set, otherwise auto-pick up to 3 featured .GLB exhibits
+      // Resolve up to 3 Lobby Vitrine slots: prioritize per-exhibit lobbyVitrineSlot (1=Left, 2=Center, 3=Right),
+      // falling back to legacy settings.lobbyVitrineExhibitIds or auto-picking up to 3 featured .GLB exhibits.
+      const publicExhibits = exhibits.filter((ex) => ex.visibility !== 'draft');
+      const perExhibitAssigned = [1, 2, 3].map(
+        (slotNum) => publicExhibits.find((ex) => ex.lobbyVitrineSlot === slotNum) || null
+      );
+      const hasPerExhibitVitrine = perExhibitAssigned.some((ex) => Boolean(ex));
       const configuredVitrineIds = settings.lobbyVitrineExhibitIds || [];
       const hasCustomVitrineConfig = configuredVitrineIds.some((id) => Boolean(id && id.trim()));
-      const autoGlbPool = [...exhibits]
-        .filter((ex) => ex.visibility !== 'draft' && Boolean(ex.glbUrl && ex.glbUrl.trim().length > 0))
+      const autoGlbPool = [...publicExhibits]
+        .filter((ex) => Boolean(ex.glbUrl && ex.glbUrl.trim().length > 0))
         .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)));
 
       type ResolvedVitrineSlot = {
@@ -4543,7 +4549,17 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       };
       const vitrineSlotsToRender: ResolvedVitrineSlot[] = [];
 
-      if (hasCustomVitrineConfig) {
+      if (hasPerExhibitVitrine) {
+        const defaultXs = [-2.02, 0, 2.02];
+        const defaultYaws = [0.28, 0.08, -0.28];
+        for (let i = 0; i < 3; i++) {
+          vitrineSlotsToRender.push({
+            sx: defaultXs[i],
+            yaw: defaultYaws[i],
+            exhibit: perExhibitAssigned[i],
+          });
+        }
+      } else if (hasCustomVitrineConfig) {
         const defaultXs = [-2.02, 0, 2.02];
         const defaultYaws = [0.28, 0.08, -0.28];
         const usedIds = new Set<string>();

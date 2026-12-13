@@ -363,6 +363,10 @@ function mapExhibitDoc(id: string, raw: Record<string, unknown>): MuseumExhibit 
     paintings: Array.isArray(raw.paintings) ? raw.paintings.slice(0, 8) : [],
     customFields: Array.isArray(raw.customFields) ? raw.customFields.slice(0, 15) : [],
     featured: Boolean(raw.featured),
+    lobbyVitrineSlot:
+      raw.lobbyVitrineSlot === 1 || raw.lobbyVitrineSlot === 2 || raw.lobbyVitrineSlot === 3
+        ? raw.lobbyVitrineSlot
+        : 0,
     orderIndex: typeof raw.orderIndex === 'number' ? raw.orderIndex : 0,
     visibility: raw.visibility === 'draft' ? 'draft' : 'public',
     ownerUid: sanitizeString(raw.ownerUid, 128, ''),
@@ -670,6 +674,12 @@ export async function saveExhibit(
     }),
     textStyles: sanitizeTextStyleMap(exhibit.textStyles, 20),
     featured: Boolean(exhibit.featured),
+    lobbyVitrineSlot:
+      exhibit.lobbyVitrineSlot === 1 ||
+      exhibit.lobbyVitrineSlot === 2 ||
+      exhibit.lobbyVitrineSlot === 3
+        ? exhibit.lobbyVitrineSlot
+        : 0,
     orderIndex: Number(exhibit.orderIndex) || 0,
     visibility: exhibit.visibility === 'draft' ? 'draft' : 'public',
     updatedAt: serverTimestamp(),

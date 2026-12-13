@@ -139,6 +139,7 @@ export interface MuseumExhibit {
   paintings: GalleryPainting[];
   customFields: CustomFieldValue[];
   featured: boolean;
+  lobbyVitrineSlot?: 0 | 1 | 2 | 3;
   orderIndex: number;
   visibility: 'public' | 'draft';
   ownerUid: string;

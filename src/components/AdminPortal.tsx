@@ -131,6 +131,7 @@ const EMPTY_EXHIBIT = (
   })),
   textStyles: {},
   featured: false,
+  lobbyVitrineSlot: 0,
   hasGlassCase: false,
   hasSpotlights: false,
   hasVelvetStanchions: false,
@@ -690,9 +691,24 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       if (!settingsInCloud) {
         await saveMuseumSettings(draftSettings, firebaseUser.uid);
       }
+      const nextSlot =
+        editingExhibit.lobbyVitrineSlot === 1 ||
+        editingExhibit.lobbyVitrineSlot === 2 ||
+        editingExhibit.lobbyVitrineSlot === 3
+          ? editingExhibit.lobbyVitrineSlot
+          : 0;
+      if (nextSlot > 0) {
+        const conflicting = exhibits.filter(
+          (ex) => ex.id !== editingExhibit.id && ex.lobbyVitrineSlot === nextSlot
+        );
+        for (const prevEx of conflicting) {
+          await saveExhibit({ ...prevEx, lobbyVitrineSlot: 0 }, firebaseUser.uid, false);
+        }
+      }
       await saveExhibit(
         {
           ...editingExhibit,
+          lobbyVitrineSlot: nextSlot,
           glbUrl: finalGlbUrl,
           glbDriveId: finalGlbId,
           turntableVideoUrl: finalTurntableUrl,
@@ -710,6 +726,52 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       });
     } finally {
       setSavingExhibit(false);
+    }
+  };
+
+  const [updatingVitrineId, setUpdatingVitrineId] = useState<string | null>(null);
+  const handleQuickAssignVitrineSlot = async (
+    item: MuseumExhibit,
+    nextSlot: 0 | 1 | 2 | 3
+  ) => {
+    if (!firebaseUser) {
+      setStatusMessage({ type: 'err', text: 'Vui lòng đăng nhập Google để lưu vị trí lồng kính.' });
+      return;
+    }
+    setUpdatingVitrineId(item.id);
+    setStatusMessage(null);
+    try {
+      if (nextSlot > 0) {
+        const conflicting = exhibits.filter(
+          (ex) => ex.id !== item.id && ex.lobbyVitrineSlot === nextSlot
+        );
+        for (const prevEx of conflicting) {
+          await saveExhibit({ ...prevEx, lobbyVitrineSlot: 0 }, firebaseUser.uid, false);
+        }
+      }
+      await saveExhibit({ ...item, lobbyVitrineSlot: nextSlot }, firebaseUser.uid, false);
+      const slotLabel =
+        nextSlot === 1
+          ? 'Vị trí 1 (Bên trái lồng kính)'
+          : nextSlot === 2
+          ? 'Vị trí 2 (Trung tâm lồng kính)'
+          : nextSlot === 3
+          ? 'Vị trí 3 (Bên phải lồng kính)'
+          : 'Không đặt trong lồng kính';
+      setStatusMessage({
+        type: 'ok',
+        text:
+          nextSlot > 0
+            ? `Đã đưa "${item.title}" vào Lồng kính Đại sảnh · ${slotLabel}!`
+            : `Đã gỡ "${item.title}" khỏi Lồng kính Đại sảnh.`,
+      });
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Không thể cập nhật vị trí lồng kính.',
+      });
+    } finally {
+      setUpdatingVitrineId(null);
     }
   };
 
@@ -1457,6 +1519,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             referrerPolicy="no-referrer"
                             className="h-full w-full object-cover"
                           />
+                          {(item.lobbyVitrineSlot === 1 ||
+                            item.lobbyVitrineSlot === 2 ||
+                            item.lobbyVitrineSlot === 3) && (
+                            <span className="absolute left-2.5 top-2.5 rounded-md border border-amber-400/50 bg-stone-950/90 px-2 py-0.5 text-[10px] font-semibold text-amber-200 shadow">
+                              Lồng kính Đại sảnh · Vị trí {item.lobbyVitrineSlot}
+                            </span>
+                          )}
                         </div>
                         <div className="flex flex-1 flex-col p-4">
                           <p className="font-tabular text-[11px] text-amber-400">
@@ -1476,7 +1545,27 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               : `Mô hình 3D mẫu (${item.proceduralModelKey})`}
                           </p>
 
-                          <div className="mt-4 flex items-center gap-2 pt-2 border-t border-stone-800">
+                          <div className="mt-3 rounded-lg border border-stone-800/90 bg-black/35 p-2">
+                            <label className="block text-[10px] font-medium text-amber-200/90">
+                              Đặt vào Lồng kính Đại sảnh
+                            </label>
+                            <select
+                              value={String(item.lobbyVitrineSlot || 0)}
+                              disabled={updatingVitrineId === item.id}
+                              onChange={(e) => {
+                                const nextSlot = Number(e.target.value) as 0 | 1 | 2 | 3;
+                                void handleQuickAssignVitrineSlot(item, nextSlot);
+                              }}
+                              className="mt-1 w-full rounded border border-stone-700 bg-black/60 px-2 py-1 text-[11px] text-stone-100 outline-none focus:border-amber-500 disabled:opacity-60"
+                            >
+                              <option value="0">Không đặt trong lồng kính</option>
+                              <option value="1">Vị trí 1 (Bên trái lồng kính)</option>
+                              <option value="2">Vị trí 2 (Trung tâm lồng kính)</option>
+                              <option value="3">Vị trí 3 (Bên phải lồng kính)</option>
+                            </select>
+                          </div>
+
+                          <div className="mt-3 flex items-center gap-2 pt-2 border-t border-stone-800">
                             <button
                               type="button"
                               onClick={() => {
@@ -1988,6 +2077,42 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           <option value="static">Không tự xoay (chỉ xoay khi khách tự kéo chuột)</option>
                         </select>
                       </div>
+                    </div>
+
+                    <div className="border-t border-stone-800/80 pt-3">
+                      <label className="block text-xs font-medium text-amber-200">
+                        Cho thiết bị này vào Lồng kính Đại sảnh
+                      </label>
+                      <p className="mt-0.5 text-[11px] text-stone-400">
+                        Chọn vị trí (Trái · Giữa · Phải) để trưng bày thiết bị này trực tiếp trong lồng kính trung tâm ngoài Đại sảnh.
+                      </p>
+                      <select
+                        value={String(editingExhibit.lobbyVitrineSlot || 0)}
+                        onChange={(e) =>
+                          setEditingExhibit({
+                            ...editingExhibit,
+                            lobbyVitrineSlot: Number(e.target.value) as 0 | 1 | 2 | 3,
+                          })
+                        }
+                        className="mt-1.5 w-full rounded-lg border border-amber-500/30 bg-black/60 px-3 py-2 text-xs text-white outline-none focus:border-amber-400"
+                      >
+                        <option value="0">Không đặt trong Lồng kính Đại sảnh</option>
+                        {[
+                          { slot: 1, label: 'Vị trí 1 (Bên trái lồng kính)' },
+                          { slot: 2, label: 'Vị trí 2 (Trung tâm lồng kính)' },
+                          { slot: 3, label: 'Vị trí 3 (Bên phải lồng kính)' },
+                        ].map(({ slot, label }) => {
+                          const occupant = exhibits.find(
+                            (ex) => ex.id !== editingExhibit.id && ex.lobbyVitrineSlot === slot
+                          );
+                          return (
+                            <option key={slot} value={String(slot)}>
+                              {label}
+                              {occupant ? ` — đang đặt: ${occupant.title}` : ' — đang trống'}
+                            </option>
+                          );
+                        })}
+                      </select>
                     </div>
                   </div>
 
@@ -3902,146 +4027,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           onChange={(next) => updateSettingTextStyle('guestbookInviteText', next)}
                         />
                       </div>
-                    </div>
-                  </div>
-
-                  {/* Lobby Glass Vitrine Exhibit Selection (up to 3 slots) */}
-                  <div className="rounded-xl border border-amber-500/30 bg-black/35 p-5 space-y-4">
-                    <div className="flex flex-wrap items-start justify-between gap-3">
-                      <div>
-                        <h4 className="text-sm font-semibold text-amber-200">
-                          Thiết bị trưng bày trong Lồng kính Đại sảnh (tối đa 3 vị trí)
-                        </h4>
-                        <p className="mt-0.5 text-xs text-stone-400">
-                          Chọn thiết bị cụ thể đặt vào từng bệ trong lồng kính trung tâm ngoài Đại sảnh (Trái · Giữa · Phải). Khách bấm vào thiết bị trong lồng kính sẽ xem 3D 360° và quay về thẳng Đại sảnh.
-                        </p>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={handleSaveSettings}
-                          disabled={savingSettings}
-                          className="museum-gold-sheen flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-stone-950 disabled:opacity-60 whitespace-nowrap"
-                        >
-                          <Save className="h-3.5 w-3.5" />
-                          <span>{savingSettings ? 'Đang lưu...' : 'Lưu Lồng kính'}</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('vitrine-lighting')}
-                          className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/50 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-900/60 whitespace-nowrap"
-                        >
-                          <Sparkles className="h-3.5 w-3.5" />
-                          <span>Chỉnh ánh sáng Tủ kính</span>
-                        </button>
-                        {(draftSettings.lobbyVitrineExhibitIds || []).some((id) => Boolean(id)) && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setDraftSettings({
-                                ...draftSettings,
-                                lobbyVitrineExhibitIds: [],
-                              })
-                            }
-                            className="rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs text-stone-300 hover:bg-stone-800 whitespace-nowrap"
-                          >
-                            Đặt lại Tự động
-                          </button>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-                      {[
-                        { idx: 0, label: 'Vị trí 1 (Bên trái lồng kính)' },
-                        { idx: 1, label: 'Vị trí 2 (Trung tâm lồng kính)' },
-                        { idx: 2, label: 'Vị trí 3 (Bên phải lồng kính)' },
-                      ].map(({ idx, label }) => {
-                        const slots = draftSettings.lobbyVitrineExhibitIds || [];
-                        const currentVal = slots[idx] ?? '';
-                        const selectedExhibitObj =
-                          currentVal && currentVal !== '__empty__'
-                            ? exhibits.find((ex) => ex.id === currentVal)
-                            : undefined;
-
-                        return (
-                          <div
-                            key={idx}
-                            className="rounded-lg border border-stone-800 bg-black/40 p-3.5 space-y-2"
-                          >
-                            <label className="block text-xs font-medium text-amber-100">
-                              {label}
-                            </label>
-                            <select
-                              value={currentVal}
-                              onChange={(e) => {
-                                const nextSlots = [
-                                  slots[0] ?? '',
-                                  slots[1] ?? '',
-                                  slots[2] ?? '',
-                                ];
-                                nextSlots[idx] = e.target.value;
-                                setDraftSettings({
-                                  ...draftSettings,
-                                  lobbyVitrineExhibitIds: nextSlots,
-                                });
-                              }}
-                              className="w-full rounded-lg border border-stone-700 bg-black/60 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
-                            >
-                              <option value="">Tự động (ưu tiên .GLB nổi bật)</option>
-                              <option value="__empty__">— Để trống bệ này —</option>
-                              {exhibits.map((ex) => {
-                                const modelTag =
-                                  ex.glbUrl && ex.glbUrl.trim()
-                                    ? '[.GLB 3D]'
-                                    : ex.proceduralModelKey && ex.proceduralModelKey !== 'none'
-                                    ? '[Mẫu 3D]'
-                                    : '[Ảnh/Video]';
-                                const draftTag = ex.visibility === 'draft' ? ' (Nháp)' : '';
-                                return (
-                                  <option key={ex.id} value={ex.id}>
-                                    {ex.title} · {ex.accessionCode} {modelTag}
-                                    {draftTag}
-                                  </option>
-                                );
-                              })}
-                            </select>
-
-                            {selectedExhibitObj ? (
-                              <div className="flex items-center gap-2.5 pt-1">
-                                {selectedExhibitObj.thumbnailUrl && (
-                                  <img
-                                    src={resolveDriveMediaUrl(selectedExhibitObj.thumbnailUrl)}
-                                    alt={selectedExhibitObj.title}
-                                    referrerPolicy="no-referrer"
-                                    className="h-9 w-9 shrink-0 rounded border border-amber-500/30 object-cover bg-stone-900"
-                                  />
-                                )}
-                                <div className="min-w-0">
-                                  <p className="truncate text-[11px] font-medium text-amber-200">
-                                    {selectedExhibitObj.title}
-                                  </p>
-                                  <p className="truncate text-[10px] text-stone-400">
-                                    {selectedExhibitObj.glbUrl?.trim()
-                                      ? 'Hiển thị file .GLB trong lồng kính'
-                                      : selectedExhibitObj.proceduralModelKey !== 'none'
-                                      ? `Hiển thị mô hình 3D mẫu (${selectedExhibitObj.proceduralModelKey})`
-                                      : 'Chưa có file .GLB — chỉ hiện bệ & bảng tên'}
-                                  </p>
-                                </div>
-                              </div>
-                            ) : currentVal === '__empty__' ? (
-                              <p className="text-[11px] text-stone-500">
-                                Bệ này sẽ giữ trống trong lồng kính.
-                              </p>
-                            ) : (
-                              <p className="text-[11px] text-stone-400">
-                                Tự lấy hiện vật nổi bật có file .GLB chưa trùng vị trí khác.
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })}
                     </div>
                   </div>
 

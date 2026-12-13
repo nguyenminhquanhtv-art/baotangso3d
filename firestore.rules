@@ -29,7 +29,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isVerified() && (
-        (request.auth.token.email is string && request.auth.token.email.lower() == 'nguyenminhquanhtv@gmail.com') ||
+        request.auth.token.email == 'nguyenminhquanhtv@gmail.com' ||
         exists(/databases/$(database)/documents/admins/$(request.auth.uid))
       );
     }
@@ -247,6 +247,7 @@ service cloud.firestore {
         'paintings',
         'customFields',
         'featured',
+        'lobbyVitrineSlot',
         'orderIndex',
         'visibility',
         'ownerUid',
@@ -283,6 +284,7 @@ service cloud.firestore {
       data.customFields is list && data.customFields.size() <= 15 &&
       (data.customFields.size() == 0 || data.customFields[0] is map) &&
       data.featured is bool &&
+      (!('lobbyVitrineSlot' in data) || data.lobbyVitrineSlot in [0, 1, 2, 3]) &&
       data.orderIndex is number &&
       data.visibility in ['public', 'draft'] &&
       data.ownerUid is string && data.ownerUid.size() <= 128 &&
@@ -396,6 +398,7 @@ service cloud.firestore {
           'paintings',
           'customFields',
           'featured',
+          'lobbyVitrineSlot',
           'orderIndex',
           'visibility',
           'textStyles',

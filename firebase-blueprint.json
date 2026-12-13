@@ -146,6 +146,7 @@
         "paintings": { "type": "array" },
         "customFields": { "type": "array" },
         "featured": { "type": "boolean" },
+        "lobbyVitrineSlot": { "type": "number" },
         "orderIndex": { "type": "number" },
         "visibility": { "type": "string", "enum": ["public", "draft"], "maxLength": 16 },
         "ownerUid": { "type": "string", "maxLength": 128 },
