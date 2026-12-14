@@ -7513,7 +7513,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         }}
       />
 
-      {room === 'lobby' &&
+      {!isGuidedTourActive &&
+        room === 'lobby' &&
         focusedLobbyPaintingIdx !== null &&
         activePaintingModal === null &&
         lobbyHistoryList[focusedLobbyPaintingIdx] && (
@@ -7610,7 +7611,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         </div>
       )}
 
-      {room !== 'lobby' && (
+      {!isGuidedTourActive && room !== 'lobby' && (
         <div className="pointer-events-none fixed bottom-4 left-1/2 z-20 w-full max-w-5xl -translate-x-1/2 px-3">
           <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-[#14100d]/92 px-4 py-2.5 shadow-2xl">
             <div className="flex items-center gap-2">

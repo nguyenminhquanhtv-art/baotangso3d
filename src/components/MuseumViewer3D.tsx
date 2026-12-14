@@ -2279,7 +2279,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
       {/* 3D WebGL displays the standing Gold Board in-scene; Turntable Video displays its Gold Board side-by-side above */}
 
-      {/* Collapsible Unified Bottom Control Dock */}
+      {/* Collapsible Unified Bottom Control Dock (hidden during Guided Tour so bottom-left Tour HUD stays clear) */}
+      {!isGuidedTourActive && (
       <div className="fixed bottom-4 left-1/2 z-20 flex -translate-x-1/2 flex-col items-center">
         <button
           type="button"
@@ -2406,11 +2407,32 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
           </div>
         )}
       </div>
+      )}
 
-      {isGuidedTourActive && hasAudioGuide && narrationState === 'playing' && (
-        <div className="pointer-events-none fixed right-4 top-20 z-20 hidden sm:flex items-center gap-2 rounded-full border border-sky-400/40 bg-[#121920]/90 px-3.5 py-1.5 text-xs text-sky-100 shadow-lg">
-          <AudioLines className="h-3.5 w-3.5 animate-pulse text-sky-300" />
-          <span>Đang phát thuyết minh thiết bị…</span>
+      {isGuidedTourActive && hasAudioGuide && (
+        <div className="fixed bottom-3 right-3 z-20 sm:bottom-4 sm:right-4">
+          <button
+            type="button"
+            onClick={handleToggleNarration}
+            className={`flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-medium shadow-xl backdrop-blur-md transition-colors whitespace-nowrap ${
+              narrationState === 'playing'
+                ? 'border border-sky-400/50 bg-sky-950/90 text-sky-100'
+                : 'border border-sky-500/40 bg-[#14100d]/92 text-sky-200 hover:bg-sky-950/80'
+            }`}
+          >
+            {narrationState === 'playing' ? (
+              <>
+                <Pause className="h-3.5 w-3.5 text-sky-300" />
+                <AudioLines className="h-3.5 w-3.5 animate-pulse text-sky-300" />
+                <span className="hidden sm:inline">Đang thuyết minh</span>
+              </>
+            ) : (
+              <>
+                <Play className="h-3.5 w-3.5 text-sky-300" />
+                <span>{narrationState === 'ended' ? 'Nghe lại' : 'Thuyết minh'}</span>
+              </>
+            )}
+          </button>
         </div>
       )}
     </div>
