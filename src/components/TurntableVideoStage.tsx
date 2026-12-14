@@ -1,5 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { formatBytes, resolveDriveMediaUrl } from '../lib/driveService';
+import {
+  formatBytes,
+  resolveDriveMediaFallbackUrl,
+  resolveDriveMediaUrl,
+} from '../lib/driveService';
 import { computeViewerLighting } from '../lib/lightingPresets';
 import { ExhibitLightingPreset, MuseumSettings } from '../types/museum';
 
@@ -29,6 +33,37 @@ const MAX_PARALLEL_MP4_CHUNKS = 6;
 
 const sessionMp4BlobCache = new Map<string, Blob>();
 const sessionExtractedFramesCache = new Map<string, HTMLCanvasElement[]>();
+
+function detectLegacyIOS(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (!/iPhone|iPad|iPod/i.test(ua)) return false;
+  const m = ua.match(/OS\s+(\d+)[_\d]*/i);
+  const major = m ? Number(m[1]) : 99;
+  return Number.isFinite(major) && major <= 13;
+}
+
+function drawRoundedRectPath(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number
+) {
+  const radius = Math.max(0, Math.min(r, w / 2, h / 2));
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.lineTo(x + w - radius, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + radius);
+  ctx.lineTo(x + w, y + h - radius);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - radius, y + h);
+  ctx.lineTo(x + radius, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - radius);
+  ctx.lineTo(x, y + radius);
+  ctx.quadraticCurveTo(x, y, x + radius, y);
+  ctx.closePath();
+}
 
 function getMp4CacheKey(url: string): string {
   try {
@@ -68,8 +103,9 @@ async function readCachedMp4Blob(key: string): Promise<Blob | null> {
       const cache = await window.caches.open(MP4_CACHE_NAME);
       const match = await cache.match(key);
       if (match) {
+        const expectedLen = Number(match.headers.get('x-complete-size') || 0);
         const ab = await match.arrayBuffer();
-        if (isLikelyVideoPayload(ab)) {
+        if (isLikelyVideoPayload(ab) && (!expectedLen || ab.byteLength >= expectedLen)) {
           const blob = new Blob([ab], { type: match.headers.get('Content-Type') || 'video/mp4' });
           saveSessionMp4Blob(key, blob);
           return blob;
@@ -95,6 +131,7 @@ async function writeCachedMp4Blob(key: string, blob: Blob): Promise<void> {
           headers: {
             'Content-Type': blob.type || 'video/mp4',
             'Cache-Control': 'public, max-age=604800',
+            'X-Complete-Size': String(blob.size),
           },
         })
       );
@@ -639,12 +676,25 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   const [fallbackDuration, setFallbackDuration] = useState(0);
 
   const resolvedUrl = resolveDriveMediaUrl(videoUrl, 'video');
+  const fallbackDriveUrl = resolveDriveMediaFallbackUrl(videoUrl, 'video');
+  const [activeFallbackSrc, setActiveFallbackSrc] = useState(resolvedUrl);
+  const [fallbackPlayBlocked, setFallbackPlayBlocked] = useState(false);
+  const fallbackPlayBlockedRef = useRef(false);
+  fallbackPlayBlockedRef.current = fallbackPlayBlocked;
+  const lastManualSeekAtRef = useRef(0);
   const computedLight = computeViewerLighting(activePreset, lightingSettings, usePresetDefaults);
+
+  useEffect(() => {
+    setActiveFallbackSrc(resolvedUrl);
+    setFallbackPlayBlocked(false);
+    setFallbackDuration(0);
+  }, [resolvedUrl]);
 
   useEffect(() => {
     let cancelled = false;
     const abortController = new AbortController();
     let objectBlobUrl: string | null = null;
+    const isLegacyIOS = detectLegacyIOS();
 
     const frameCacheKey = `${resolvedUrl}|${chromaRemove ? 1 : 0}|${cropMargin || 0}`;
     const cachedFrames = sessionExtractedFramesCache.get(frameCacheKey);
@@ -667,90 +717,161 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     autoDirRef.current = 1;
     velocityRef.current = 0;
 
+    // On legacy iOS (<=13, e.g. iPhone 7 iOS 12), <video src="blob:..."> hangs at loadeddata.
+    // Stream directly with native HTTP Range <video> when chroma-keying isn't required.
+    if (isLegacyIOS && !chromaRemove) {
+      setLoadingState({ percent: 35 });
+      setFallbackVideoMode(true);
+      return;
+    }
+
     const video = document.createElement('video');
     video.muted = true;
     video.playsInline = true;
+    video.setAttribute('playsinline', 'true');
+    video.setAttribute('webkit-playsinline', 'true');
     video.preload = 'auto';
+    video.style.position = 'fixed';
+    video.style.left = '-10px';
+    video.style.top = '-10px';
+    video.style.width = '2px';
+    video.style.height = '2px';
+    video.style.opacity = '0.001';
+    video.style.pointerEvents = 'none';
+    video.style.zIndex = '-1';
+    if (typeof document !== 'undefined' && document.body) {
+      document.body.appendChild(video);
+    }
 
-    const waitForSeek = (targetTime: number) =>
-      new Promise<void>((resolve) => {
+    const waitForSeek = (targetTime: number): Promise<boolean> =>
+      new Promise<boolean>((resolve) => {
+        if (Math.abs(video.currentTime - targetTime) < 0.015 && video.readyState >= 2) {
+          resolve(true);
+          return;
+        }
         let done = false;
-        const finish = () => {
+        const finish = (seekedOk: boolean) => {
           if (done) return;
           done = true;
-          video.removeEventListener('seeked', finish);
+          video.removeEventListener('seeked', onSeeked);
           clearTimeout(timer);
-          resolve();
+          resolve(seekedOk);
         };
-        const timer = window.setTimeout(finish, 420);
-        video.addEventListener('seeked', finish);
+        const onSeeked = () => finish(true);
+        const timer = window.setTimeout(() => finish(false), isLegacyIOS ? 700 : 450);
+        video.addEventListener('seeked', onSeeked);
         try {
           video.currentTime = targetTime;
         } catch {
-          finish();
+          finish(false);
+        }
+      });
+
+    const waitForVideoReady = (src: string, useCors: boolean, timeoutMs: number) =>
+      new Promise<void>((resolve, reject) => {
+        let done = false;
+        const cleanup = () => {
+          video.removeEventListener('loadeddata', onLoaded);
+          video.removeEventListener('canplay', onLoaded);
+          video.removeEventListener('error', onErr);
+          clearTimeout(timer);
+        };
+        const onLoaded = () => {
+          if (done) return;
+          done = true;
+          cleanup();
+          resolve();
+        };
+        const onErr = () => {
+          if (done) return;
+          done = true;
+          cleanup();
+          reject(new Error('Không thể nạp video MP4 vào bộ giải mã.'));
+        };
+        const timer = window.setTimeout(() => {
+          if (done) return;
+          done = true;
+          cleanup();
+          reject(new Error('Quá thời gian nạp dữ liệu khung hình MP4.'));
+        }, timeoutMs);
+
+        if (useCors) {
+          video.crossOrigin = 'anonymous';
+        } else {
+          video.removeAttribute('crossorigin');
+        }
+        video.addEventListener('loadeddata', onLoaded);
+        video.addEventListener('canplay', onLoaded);
+        video.addEventListener('error', onErr);
+        video.src = src;
+        try {
+          video.load();
+        } catch {
+          // ignore load error, error listener or timeout handles it
+        }
+        if (video.readyState >= 2) {
+          onLoaded();
         }
       });
 
     const extractFrames = async () => {
       try {
-        // Step 1: Parallel HTTP/2 chunked download into RAM Blob (0-55% of loading progress)
-        let sourceUrlForVideo = resolvedUrl;
-        try {
-          const blob = await loadMp4BlobFast(
-            resolvedUrl,
-            abortController.signal,
-            (dlPct, loadedBytes, totalBytes, speedBps) => {
-              if (!cancelled) {
-                setLoadingState({
-                  percent: Math.max(4, Math.min(55, Math.round(dlPct * 0.55))),
-                  loadedBytes,
-                  totalBytes,
-                  speedBps,
-                });
+        let sourceLoaded = false;
+
+        // Step 1: On modern browsers, download MP4 fast into RAM Blob (0-55%).
+        // Skip blob: video decoding on legacy iOS (<=13) where AVPlayer stalls on blob: URLs.
+        if (!isLegacyIOS) {
+          try {
+            const blob = await loadMp4BlobFast(
+              resolvedUrl,
+              abortController.signal,
+              (dlPct, loadedBytes, totalBytes, speedBps) => {
+                if (!cancelled) {
+                  setLoadingState({
+                    percent: Math.max(4, Math.min(55, Math.round(dlPct * 0.55))),
+                    loadedBytes,
+                    totalBytes,
+                    speedBps,
+                  });
+                }
               }
+            );
+            if (cancelled) return;
+            objectBlobUrl = URL.createObjectURL(blob);
+            await waitForVideoReady(objectBlobUrl, false, 6000);
+            sourceLoaded = true;
+          } catch (blobErr) {
+            if (cancelled || (blobErr as Error)?.name === 'AbortError') return;
+            if (objectBlobUrl) {
+              URL.revokeObjectURL(objectBlobUrl);
+              objectBlobUrl = null;
             }
-          );
-          if (cancelled) return;
-          objectBlobUrl = URL.createObjectURL(blob);
-          sourceUrlForVideo = objectBlobUrl;
-        } catch (dlErr) {
-          if (cancelled || (dlErr as Error)?.name === 'AbortError') return;
-          // If cross-origin fetch blocked, fall back to direct <video> stream
-          const isSameOrigin =
-            resolvedUrl.startsWith('/') || resolvedUrl.startsWith(window.location.origin);
-          if (!isSameOrigin) {
-            video.crossOrigin = 'anonymous';
           }
         }
 
-        video.src = sourceUrlForVideo;
-
-        await new Promise<void>((resolve, reject) => {
-          const onLoaded = () => {
-            cleanup();
-            resolve();
-          };
-          const onErr = () => {
-            cleanup();
-            reject(new Error('Không thể tải dữ liệu video MP4.'));
-          };
-          const timer = window.setTimeout(() => {
-            cleanup();
-            reject(new Error('Quá thời gian nạp video MP4.'));
-          }, 15000);
-          const cleanup = () => {
-            video.removeEventListener('loadeddata', onLoaded);
-            video.removeEventListener('error', onErr);
-            clearTimeout(timer);
-          };
-          if (video.readyState >= 2) {
-            cleanup();
-            resolve();
-          } else {
-            video.addEventListener('loadeddata', onLoaded);
-            video.addEventListener('error', onErr);
+        // Fallback to direct HTTP Range stream if blob: decode failed or on legacy iOS
+        if (!sourceLoaded) {
+          const isSameOrigin =
+            resolvedUrl.startsWith('/') || resolvedUrl.startsWith(window.location.origin);
+          if (!cancelled) {
+            setLoadingState({ percent: 55 });
           }
-        });
+          await waitForVideoReady(resolvedUrl, !isSameOrigin, isLegacyIOS ? 7000 : 12000);
+        }
+
+        if (cancelled) return;
+
+        // Prime hardware decoder briefly on iOS WebKit so subsequent seeks decode crisp frames
+        try {
+          const playPromise = video.play();
+          if (playPromise && typeof playPromise.then === 'function') {
+            await playPromise.then(() => {
+              video.pause();
+            }).catch(() => undefined);
+          }
+        } catch {
+          // ignore autoplay rejection during silent background prime
+        }
 
         if (cancelled) return;
 
@@ -763,21 +884,35 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         const sw = Math.max(16, Math.round(vw * (1 - safeCrop * 2)));
         const sh = Math.max(16, Math.round(vh * (1 - safeCrop * 2)));
 
-        const maxDim = window.innerWidth < 768 ? 560 : 800;
+        const maxDim = isLegacyIOS ? 448 : window.innerWidth < 768 ? 560 : 800;
         const scale = Math.min(1, maxDim / Math.max(sw, sh));
         const outW = Math.max(64, Math.round(sw * scale));
         const outH = Math.max(64, Math.round(sh * scale));
 
-        const frameCount = Math.min(TARGET_FRAME_COUNT, Math.max(24, Math.round(duration * 7)));
+        const targetMaxFrames = isLegacyIOS ? 18 : TARGET_FRAME_COUNT;
+        const frameCount = Math.min(
+          targetMaxFrames,
+          Math.max(isLegacyIOS ? 14 : 24, Math.round(duration * (isLegacyIOS ? 4 : 7)))
+        );
         const extracted: HTMLCanvasElement[] = [];
         let allowChroma = chromaRemove;
+        let consecutiveSeekTimeouts = 0;
 
-        // Step 2: Rapid frame extraction from local RAM Blob (55-100%)
+        // Step 2: Frame extraction (55-100%)
         for (let i = 0; i < frameCount; i++) {
           if (cancelled) return;
           const t = Math.min(duration - 0.04, (i / frameCount) * duration);
-          await waitForSeek(Math.max(0, t));
+          const seekedOk = await waitForSeek(Math.max(0, t));
           if (cancelled) return;
+
+          if (!seekedOk && i > 0) {
+            consecutiveSeekTimeouts += 1;
+            if (consecutiveSeekTimeouts >= 3) {
+              throw new Error('Trình duyệt không hỗ trợ tua từng khung hình MP4.');
+            }
+          } else {
+            consecutiveSeekTimeouts = 0;
+          }
 
           const frameCanvas = document.createElement('canvas');
           frameCanvas.width = outW;
@@ -787,7 +922,10 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
             fCtx.drawImage(video, sx, sy, sw, sh, 0, 0, outW, outH);
             if (allowChroma) {
               const ok = processChromaFrame(fCtx, outW, outH);
-              if (!ok) allowChroma = false;
+              if (!ok) {
+                // Canvas tainted by CORS or failed pixel access; fall back to direct <video> playback
+                throw new Error('Chroma canvas access unavailable');
+              }
             }
           }
           extracted.push(frameCanvas);
@@ -807,12 +945,21 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         }
       } catch {
         if (!cancelled) {
-          setLoadingState(null);
+          framesRef.current = [];
+          setLoadingState({ percent: 65 });
           setFallbackVideoMode(true);
         }
       } finally {
-        video.removeAttribute('src');
-        video.load();
+        try {
+          video.pause();
+          video.removeAttribute('src');
+          video.load();
+        } catch {
+          // ignore cleanup
+        }
+        if (video.parentNode) {
+          video.parentNode.removeChild(video);
+        }
         if (objectBlobUrl) {
           URL.revokeObjectURL(objectBlobUrl);
           objectBlobUrl = null;
@@ -825,8 +972,16 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     return () => {
       cancelled = true;
       abortController.abort();
-      video.removeAttribute('src');
-      video.load();
+      try {
+        video.pause();
+        video.removeAttribute('src');
+        video.load();
+      } catch {
+        // ignore cleanup
+      }
+      if (video.parentNode) {
+        video.parentNode.removeChild(video);
+      }
       if (objectBlobUrl) {
         URL.revokeObjectURL(objectBlobUrl);
       }
@@ -946,8 +1101,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         ctx.imageSmoothingQuality = 'high';
         if (!chromaRemove) {
           const r = 16 * dpr;
-          ctx.beginPath();
-          ctx.roundRect(drawX, drawY, drawW, drawH, r);
+          drawRoundedRectPath(ctx, drawX, drawY, drawW, drawH, r);
           ctx.clip();
         }
         ctx.drawImage(frame, drawX, drawY, drawW, drawH);
@@ -968,38 +1122,119 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
 
   useEffect(() => {
     if (!fallbackVideoMode || !fallbackVideoRef.current || fallbackDuration <= 0) return;
+    const vid = fallbackVideoRef.current;
     let rafId = 0;
     let last = performance.now();
+    let lastReverseSeekAt = 0;
+
+    const tryPlayForward = () => {
+      if (!vid.paused || fallbackPlayBlockedRef.current) return;
+      const p = vid.play();
+      if (p && typeof p.then === 'function') {
+        p.then(() => {
+          setFallbackPlayBlocked(false);
+        }).catch(() => {
+          setFallbackPlayBlocked(true);
+        });
+      }
+    };
+
+    if (autoRotateRef.current && autoDirRef.current === 1 && !isDraggingRef.current) {
+      tryPlayForward();
+    }
+
     const step = (now: number) => {
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
+
       if (!isDraggingRef.current && autoRotateRef.current && fallbackVideoRef.current) {
+        const video = fallbackVideoRef.current;
         const speed = guidedTourRef.current ? 0.14 : 0.11;
-        let next = progressRef.current + autoDirRef.current * dt * speed;
-        if (next >= 1) {
-          next = 1;
-          autoDirRef.current = -1;
-        } else if (next <= 0) {
-          next = 0;
-          autoDirRef.current = 1;
+
+        if (autoDirRef.current === 1) {
+          if (video.paused && !fallbackPlayBlockedRef.current) {
+            tryPlayForward();
+          }
+          if (fallbackPlayBlockedRef.current) {
+            // Autoplay blocked (e.g. Low Power Mode): gently step forward at ~11fps
+            if (!video.seeking && now - lastReverseSeekAt >= 90) {
+              lastReverseSeekAt = now;
+              const next = progressRef.current + 0.09 * speed;
+              if (next >= 0.99) {
+                progressRef.current = 1;
+                autoDirRef.current = -1;
+              } else {
+                progressRef.current = next;
+                video.currentTime = Math.min(fallbackDuration - 0.04, next * fallbackDuration);
+              }
+            }
+          } else {
+            progressRef.current = Math.min(1, Math.max(0, video.currentTime / fallbackDuration));
+            if (video.ended || video.currentTime >= fallbackDuration - 0.08) {
+              video.pause();
+              progressRef.current = 1;
+              autoDirRef.current = -1;
+              lastReverseSeekAt = now;
+            }
+          }
+        } else {
+          // Reverse sweep: pause native playback & throttle seeks so iOS 12 AVPlayer never stalls
+          if (!video.paused) {
+            video.pause();
+          }
+          if (!video.seeking && now - lastReverseSeekAt >= 90) {
+            const stepSec = Math.min(0.25, (now - lastReverseSeekAt) / 1000);
+            lastReverseSeekAt = now;
+            const next = progressRef.current - stepSec * speed;
+            if (next <= 0.02) {
+              progressRef.current = 0;
+              autoDirRef.current = 1;
+              video.currentTime = 0;
+              tryPlayForward();
+            } else {
+              progressRef.current = next;
+              video.currentTime = Math.max(0, next * fallbackDuration);
+            }
+          }
         }
-        progressRef.current = next;
-        fallbackVideoRef.current.currentTime = Math.min(
-          Math.max(0, fallbackDuration - 0.04),
-          progressRef.current * fallbackDuration
-        );
+      } else if (!autoRotateRef.current && !isDraggingRef.current && !vid.paused) {
+        vid.pause();
       }
       rafId = requestAnimationFrame(step);
     };
     rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [fallbackVideoMode, fallbackDuration]);
+    return () => {
+      cancelAnimationFrame(rafId);
+      try {
+        vid.pause();
+      } catch {
+        // ignore
+      }
+    };
+  }, [fallbackVideoMode, fallbackDuration, autoRotate]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     isDraggingRef.current = true;
     lastPointerXRef.current = e.clientX;
     velocityRef.current = 0;
-    e.currentTarget.setPointerCapture(e.pointerId);
+    if (fallbackVideoMode && fallbackVideoRef.current) {
+      if (fallbackPlayBlockedRef.current) {
+        const p = fallbackVideoRef.current.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            setFallbackPlayBlocked(false);
+            if (autoDirRef.current === -1) fallbackVideoRef.current?.pause();
+          }).catch(() => undefined);
+        }
+      } else {
+        fallbackVideoRef.current.pause();
+      }
+    }
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1012,7 +1247,15 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     velocityRef.current = delta * 32;
 
     if (fallbackVideoMode && fallbackVideoRef.current && fallbackDuration > 0) {
-      fallbackVideoRef.current.currentTime = progressRef.current * fallbackDuration;
+      const now = performance.now();
+      const vid = fallbackVideoRef.current;
+      if (!vid.seeking && now - lastManualSeekAtRef.current >= 40) {
+        lastManualSeekAtRef.current = now;
+        vid.currentTime = Math.min(
+          Math.max(0, fallbackDuration - 0.04),
+          progressRef.current * fallbackDuration
+        );
+      }
     }
   };
 
@@ -1070,26 +1313,63 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       ) : (
         <div className="flex h-full w-full items-center justify-center px-4 pb-16 pt-16">
           <div
-            className="overflow-hidden rounded-2xl border border-amber-500/30 bg-black shadow-2xl transition-transform duration-150"
+            className="relative overflow-hidden rounded-2xl border border-amber-500/30 bg-black shadow-2xl transition-transform duration-150"
             style={{ transform: `scale(${zoomLevel})` }}
           >
             <video
-              ref={fallbackVideoRef}
-              src={resolvedUrl}
+              ref={(el) => {
+                fallbackVideoRef.current = el;
+                if (el) {
+                  el.setAttribute('webkit-playsinline', 'true');
+                }
+              }}
+              src={activeFallbackSrc}
+              autoPlay
               muted
               playsInline
               preload="auto"
               onLoadedMetadata={(e) => {
                 setFallbackDuration(e.currentTarget.duration || 0);
               }}
-              onError={() =>
+              onLoadedData={() => {
+                setLoadingState(null);
+                setErrorMsg(null);
+              }}
+              onCanPlay={() => {
+                setLoadingState(null);
+              }}
+              onPlaying={() => {
+                setLoadingState(null);
+                setErrorMsg(null);
+              }}
+              onError={() => {
+                if (fallbackDriveUrl && activeFallbackSrc !== fallbackDriveUrl) {
+                  setActiveFallbackSrc(fallbackDriveUrl);
+                  return;
+                }
+                setLoadingState(null);
                 setErrorMsg(
                   'Không thể tải video xoay 360°. Vui lòng kiểm tra quyền chia sẻ Google Drive hoặc định dạng .MP4.'
-                )
-              }
+                );
+              }}
               className="max-h-[62vh] max-w-full object-contain pointer-events-none"
               style={{ filter: `brightness(${exposureFilter})` }}
             />
+            {fallbackPlayBlocked && (
+              <button
+                type="button"
+                onClick={(ev) => {
+                  ev.stopPropagation();
+                  const vid = fallbackVideoRef.current;
+                  if (vid) {
+                    void vid.play().then(() => setFallbackPlayBlocked(false)).catch(() => undefined);
+                  }
+                }}
+                className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-amber-400/50 bg-black/80 px-3.5 py-1.5 text-[11px] font-medium text-amber-200 shadow-lg"
+              >
+                Chạm để phát xoay 360°
+              </button>
+            )}
           </div>
         </div>
       )}

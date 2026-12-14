@@ -536,69 +536,104 @@ async function preloadAudioAsset(rawUrl: string, signal: AbortSignal): Promise<v
   }
 }
 
+function isLegacyIOSBrowser(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (!/iPhone|iPad|iPod/i.test(ua)) return false;
+  const m = ua.match(/OS\s+(\d+)[_\d]*/i);
+  const major = m ? Number(m[1]) : 99;
+  return Number.isFinite(major) && major <= 13;
+}
+
 async function preloadVideoMetadata(rawUrl: string, signal: AbortSignal): Promise<void> {
   const url = resolveDriveMediaUrl(rawUrl, 'video');
   if (!url) return;
+  if (isLegacyIOSBrowser()) {
+    // Legacy iOS (<=13) streams MP4 directly via HTTP Range; avoid bloating Safari RAM with blob cache
+    return;
+  }
   const cacheKey = getGlbCacheKey(url);
   try {
     if (typeof window !== 'undefined' && 'caches' in window) {
       const cache = await window.caches.open('htv-museum-mp4-v1');
       const hit = await cache.match(cacheKey);
-      if (hit) return;
-      const res = await fetch(url, { signal });
-      if (res.ok) {
-        const blob = await res.blob();
+      if (hit) {
+        const expectedLen = Number(hit.headers.get('x-complete-size') || 0);
+        const hitBuf = await hit.arrayBuffer();
+        if (hitBuf.byteLength > 64 && (!expectedLen || hitBuf.byteLength >= expectedLen)) {
+          return;
+        }
+        await cache.delete(cacheKey);
+      }
+
+      const firstRes = await fetch(url, {
+        headers: { Range: `bytes=0-${INITIAL_GLB_CHUNK_SIZE - 1}` },
+        signal,
+      });
+      if (firstRes.status === 200) {
+        const blob = await firstRes.blob();
         if (blob.size > 64 && blob.size <= 45 * 1024 * 1024) {
           await cache.put(
             cacheKey,
             new Response(blob, {
               headers: {
-                'Content-Type': res.headers.get('content-type') || 'video/mp4',
+                'Content-Type': firstRes.headers.get('content-type') || 'video/mp4',
                 'Cache-Control': 'public, max-age=604800',
+                'X-Complete-Size': String(blob.size),
               },
             })
           );
         }
         return;
       }
+
+      if (firstRes.status === 206) {
+        const mimeType = firstRes.headers.get('content-type') || 'video/mp4';
+        const contentRange = firstRes.headers.get('content-range') || '';
+        const match = contentRange.match(/bytes\s+(\d+)-(\d+)\/(\d+|\*)/i);
+        const totalBytes = match && match[3] !== '*' ? Number(match[3]) : 0;
+        const firstBuf = new Uint8Array(await firstRes.arrayBuffer());
+
+        if (totalBytes > 64 && totalBytes <= 45 * 1024 * 1024) {
+          const fullBytes = new Uint8Array(totalBytes);
+          const startByte = match ? Number(match[1]) : 0;
+          fullBytes.set(firstBuf, startByte);
+          let cursor = startByte + firstBuf.byteLength;
+          const serverMaxChunk = Number(firstRes.headers.get('x-max-chunk-bytes') || 0);
+          const chunkStep =
+            Number.isFinite(serverMaxChunk) && serverMaxChunk >= 1024 * 1024
+              ? Math.min(serverMaxChunk, MAX_GLB_CHUNK_SIZE)
+              : INITIAL_GLB_CHUNK_SIZE;
+
+          while (cursor < totalBytes) {
+            if (signal.aborted) throw new DOMException('Aborted', 'AbortError');
+            const end = Math.min(totalBytes - 1, cursor + chunkStep - 1);
+            const part = await fetchChunkWithRetry(url, cursor, end, signal, () => undefined);
+            if (part.byteLength === 0) break;
+            fullBytes.set(part, cursor);
+            cursor += part.byteLength;
+          }
+
+          if (cursor >= totalBytes) {
+            const completeBlob = new Blob([fullBytes.buffer], { type: mimeType });
+            await cache.put(
+              cacheKey,
+              new Response(completeBlob, {
+                headers: {
+                  'Content-Type': mimeType,
+                  'Cache-Control': 'public, max-age=604800',
+                  'X-Complete-Size': String(totalBytes),
+                },
+              })
+            );
+            return;
+          }
+        }
+      }
     }
   } catch (err) {
     if ((err as Error)?.name === 'AbortError' || signal.aborted) throw err;
   }
-  await new Promise<void>((resolve) => {
-    if (signal.aborted) {
-      resolve();
-      return;
-    }
-    let settled = false;
-    const video = document.createElement('video');
-    video.preload = 'auto';
-    video.muted = true;
-    video.playsInline = true;
-    const cleanup = () => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener('abort', onAbort);
-      window.clearTimeout(timer);
-      video.removeEventListener('canplaythrough', cleanup);
-      video.removeEventListener('loadeddata', cleanup);
-      video.removeEventListener('error', cleanup);
-      video.src = '';
-      resolve();
-    };
-    const onAbort = () => cleanup();
-    const timer = window.setTimeout(cleanup, 15000);
-    signal.addEventListener('abort', onAbort, { once: true });
-    video.addEventListener('canplaythrough', cleanup, { once: true });
-    video.addEventListener('loadeddata', cleanup, { once: true });
-    video.addEventListener('error', cleanup, { once: true });
-    video.src = url;
-    try {
-      video.load();
-    } catch {
-      cleanup();
-    }
-  });
 }
 
 export async function preloadMuseumTourAssets(
