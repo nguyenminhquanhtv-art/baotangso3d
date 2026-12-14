@@ -2732,7 +2732,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const maxCorridorZ = 2.6;
     let corridorFocusCam: THREE.Vector3 | null = null;
     let corridorFocusLook: THREE.Vector3 | null = null;
-    let corridorCurrentLook: THREE.Vector3 | null = null;
+    let corridorFocusYaw: number | null = null;
+    let corridorFocusPitch: number | null = null;
     const corridorItemPoses: Array<{ camPos: THREE.Vector3; lookAt: THREE.Vector3 }> = [];
 
     if (room === 'lobby') {
@@ -6454,40 +6455,68 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           const camEyeY = 2.15;
           const camLookY = 2.4;
           if (corridorFocusCam && corridorFocusLook) {
-            const posLambda = isGuidedTourActiveRef.current ? 1.8 : 5.5;
-            const lookLambda = isGuidedTourActiveRef.current ? 2.1 : 6.5;
+            const isGentlePaintings = isGuidedTourActiveRef.current && room === 'paintings';
+            const posLambda = isGentlePaintings
+              ? 1.15
+              : isGuidedTourActiveRef.current
+              ? 1.8
+              : 5.5;
+            const lookLambda = isGentlePaintings
+              ? 1.25
+              : isGuidedTourActiveRef.current
+              ? 2.0
+              : 6.5;
+
             camera.position.x = THREE.MathUtils.damp(camera.position.x, corridorFocusCam.x, posLambda, dt);
             camera.position.y = THREE.MathUtils.damp(camera.position.y, corridorFocusCam.y, posLambda, dt);
             camera.position.z = THREE.MathUtils.damp(camera.position.z, corridorFocusCam.z, posLambda, dt);
-            if (!corridorCurrentLook) {
-              corridorCurrentLook = corridorFocusLook.clone();
+
+            const tgtDx = corridorFocusLook.x - corridorFocusCam.x;
+            const tgtDy = corridorFocusLook.y - corridorFocusCam.y;
+            const tgtDz = corridorFocusLook.z - corridorFocusCam.z;
+            const targetYaw = Math.atan2(tgtDx, -tgtDz);
+            const targetPitch = Math.atan2(tgtDy, Math.max(0.1, Math.hypot(tgtDx, tgtDz)));
+
+            if (corridorFocusYaw === null || corridorFocusPitch === null) {
+              corridorFocusYaw = targetYaw;
+              corridorFocusPitch = targetPitch;
             } else {
-              corridorCurrentLook.x = THREE.MathUtils.damp(
-                corridorCurrentLook.x,
-                corridorFocusLook.x,
+              let diffYaw = targetYaw - corridorFocusYaw;
+              diffYaw = Math.atan2(Math.sin(diffYaw), Math.cos(diffYaw));
+              // If turning 180 deg between opposite walls, always pan gently via the front of the hall (yaw 0)
+              if (Math.abs(Math.abs(diffYaw) - Math.PI) < 0.08) {
+                diffYaw = corridorFocusYaw <= 0 ? Math.PI : -Math.PI;
+              }
+              corridorFocusYaw = THREE.MathUtils.damp(
+                corridorFocusYaw,
+                corridorFocusYaw + diffYaw,
                 lookLambda,
                 dt
               );
-              corridorCurrentLook.y = THREE.MathUtils.damp(
-                corridorCurrentLook.y,
-                corridorFocusLook.y,
-                lookLambda,
-                dt
-              );
-              corridorCurrentLook.z = THREE.MathUtils.damp(
-                corridorCurrentLook.z,
-                corridorFocusLook.z,
+              corridorFocusPitch = THREE.MathUtils.damp(
+                corridorFocusPitch,
+                targetPitch,
                 lookLambda,
                 dt
               );
             }
-            _lookGoal.copy(corridorCurrentLook);
+
+            const cosP = Math.cos(corridorFocusPitch);
+            _lookGoal.set(
+              camera.position.x + Math.sin(corridorFocusYaw) * cosP * 5.0,
+              camera.position.y + Math.sin(corridorFocusPitch) * 5.0,
+              camera.position.z - Math.cos(corridorFocusYaw) * cosP * 5.0
+            );
             camera.lookAt(_lookGoal);
             corridorCurrentZ = camera.position.z;
             corridorTargetZ = camera.position.z;
+
+            const remYaw = Math.abs(Math.atan2(Math.sin(targetYaw - corridorFocusYaw), Math.cos(targetYaw - corridorFocusYaw)));
+            const remPitch = Math.abs(targetPitch - corridorFocusPitch);
             if (
               camera.position.distanceTo(corridorFocusCam) > 0.025 ||
-              corridorCurrentLook.distanceTo(corridorFocusLook) > 0.025
+              remYaw > 0.008 ||
+              remPitch > 0.008
             ) {
               needsMoreFrames = true;
             }
@@ -6686,7 +6715,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       if (room === 'lobby' || returnAnim) return;
       corridorFocusCam = null;
       corridorFocusLook = null;
-      corridorCurrentLook = null;
+      corridorFocusYaw = null;
+      corridorFocusPitch = null;
       setHoveredTarget(null);
       setActivePaintingModal(null);
       setPhotoBoothOpen(false);
@@ -6761,10 +6791,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           setActivePaintingModal(null);
           const pose = corridorItemPoses[index];
           if (!pose) return;
-          if (!corridorCurrentLook) {
-            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-            const dist = Math.max(2.5, camera.position.distanceTo(pose.lookAt));
-            corridorCurrentLook = camera.position.clone().addScaledVector(forward, dist);
+          if (corridorFocusYaw === null || corridorFocusPitch === null) {
+            const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+            corridorFocusYaw = Math.atan2(fwd.x, -fwd.z);
+            corridorFocusPitch = Math.atan2(fwd.y, Math.max(0.1, Math.hypot(fwd.x, fwd.z)));
           }
           corridorFocusCam = pose.camPos;
           corridorFocusLook = pose.lookAt;
@@ -6776,10 +6806,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           setActivePaintingModal(null);
           const targetCam = new THREE.Vector3(-0.28, 1.86, -1.18);
           const targetLook = new THREE.Vector3(-2.35, 1.72, -3.55);
-          if (!corridorCurrentLook) {
-            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-            const dist = Math.max(2.5, camera.position.distanceTo(targetLook));
-            corridorCurrentLook = camera.position.clone().addScaledVector(forward, dist);
+          if (corridorFocusYaw === null || corridorFocusPitch === null) {
+            const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+            corridorFocusYaw = Math.atan2(fwd.x, -fwd.z);
+            corridorFocusPitch = Math.atan2(fwd.y, Math.max(0.1, Math.hypot(fwd.x, fwd.z)));
           }
           corridorFocusCam = targetCam;
           corridorFocusLook = targetLook;
@@ -6804,7 +6834,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (returnAnim) return;
         corridorFocusCam = null;
         corridorFocusLook = null;
-        corridorCurrentLook = null;
+        corridorFocusYaw = null;
+        corridorFocusPitch = null;
         corridorTargetZ = Math.max(minCorridorZ, Math.min(maxCorridorZ, corridorTargetZ + deltaZ));
         liveCorridorPoseRef.current.z = corridorTargetZ;
         requestRender();
@@ -6813,7 +6844,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (returnAnim) return;
         corridorFocusCam = null;
         corridorFocusLook = null;
-        corridorCurrentLook = null;
+        corridorFocusYaw = null;
+        corridorFocusPitch = null;
         corridorTargetYaw = Math.max(-1.45, Math.min(1.45, corridorTargetYaw + deltaYaw));
         liveCorridorPoseRef.current.yaw = corridorTargetYaw;
         requestRender();
@@ -6822,10 +6854,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (returnAnim) return;
         const pose = corridorItemPoses[index];
         if (!pose) return;
-        if (!corridorCurrentLook) {
-          const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
-          const dist = Math.max(2.5, camera.position.distanceTo(pose.lookAt));
-          corridorCurrentLook = camera.position.clone().addScaledVector(forward, dist);
+        if (corridorFocusYaw === null || corridorFocusPitch === null) {
+          const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+          corridorFocusYaw = Math.atan2(fwd.x, -fwd.z);
+          corridorFocusPitch = Math.atan2(fwd.y, Math.max(0.1, Math.hypot(fwd.x, fwd.z)));
         }
         corridorFocusCam = pose.camPos;
         corridorFocusLook = pose.lookAt;
@@ -6886,7 +6918,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         lastDragPos = { x: e.clientX, y: e.clientY };
         corridorFocusCam = null;
         corridorFocusLook = null;
-        corridorCurrentLook = null;
+        corridorFocusYaw = null;
+        corridorFocusPitch = null;
         corridorTargetYaw = Math.max(-1.48, Math.min(1.48, corridorTargetYaw - dx * 0.0045));
         corridorTargetPitch = Math.max(-0.34, Math.min(0.38, corridorTargetPitch + dy * 0.0025));
         if (Math.abs(dy) > 1.5 && e.pointerType === 'touch') {
@@ -6994,7 +7027,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       e.preventDefault();
       corridorFocusCam = null;
       corridorFocusLook = null;
-      corridorCurrentLook = null;
+      corridorFocusYaw = null;
+      corridorFocusPitch = null;
       const delta = e.deltaY * 0.008;
       corridorTargetZ = Math.max(minCorridorZ, Math.min(maxCorridorZ, corridorTargetZ - delta));
       liveCorridorPoseRef.current.z = corridorTargetZ;

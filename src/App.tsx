@@ -341,8 +341,21 @@ function MuseumApp() {
       });
     });
 
-    // 2. Phòng Tranh
-    artPaintings.slice(0, 6).forEach((p, idx) => {
+    // 2. Phòng Tranh: đi hết dãy tranh bên trái (từ ngoài vào trong cùng), quay nhẹ sang tranh trong cùng bên phải rồi ra dần ngoài cửa
+    const tourArtPaintings = artPaintings.slice(0, 12);
+    const leftWallIndices: number[] = [];
+    const rightWallIndices: number[] = [];
+    tourArtPaintings.forEach((_p, idx) => {
+      if (idx % 2 === 0) leftWallIndices.push(idx);
+      else rightWallIndices.push(idx);
+    });
+    rightWallIndices.reverse();
+    const orderedPaintingIndices = [...leftWallIndices, ...rightWallIndices];
+
+    orderedPaintingIndices.forEach((idx, orderPos) => {
+      const p = tourArtPaintings[idx];
+      if (!p) return;
+      const isCrossWallTurn = orderPos === leftWallIndices.length && leftWallIndices.length > 0;
       steps.push({
         id: `wing-painting-${idx}`,
         room: 'paintings',
@@ -351,7 +364,7 @@ function MuseumApp() {
         subtitle: [p.artist, p.year, p.caption].filter(Boolean).join(' · ') || 'Tác phẩm trưng bày',
         roomLabel: leftTitle,
         itemIndex: idx,
-        durationMs: 5400,
+        durationMs: isCrossWallTurn ? 6500 : 5600,
       });
     });
 
