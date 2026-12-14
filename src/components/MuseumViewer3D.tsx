@@ -896,7 +896,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         const dt = Math.min(clock.getDelta(), 0.05);
 
         if (autoRotateRef.current && !isSoftwareGl) {
-          exhibitHolder.rotation.y += dt * 0.35;
+          exhibitHolder.rotation.y += dt * (isGuidedTourActive ? 0.22 : 0.35);
         }
         if (activeModelUpdate) {
           activeModelUpdate(dt);

@@ -315,7 +315,7 @@ function MuseumApp() {
       title: 'Đại sảnh Danh dự Bảo tàng Số HTV',
       subtitle: 'Khởi hành tham quan tổng quan không gian rotunda cổ điển và kiến trúc trưng bày.',
       roomLabel: 'Đại sảnh 3D',
-      durationMs: 3800,
+      durationMs: 4800,
     });
 
     steps.push({
@@ -325,7 +325,7 @@ function MuseumApp() {
       title: settings.lobbyPlaqueTitle || 'Tủ kính Trung tâm Đại sảnh',
       subtitle: settings.lobbyPlaqueSubtitle || 'Chiêm ngưỡng các hiện vật tiêu biểu đặt tại bệ trung tâm.',
       roomLabel: 'Đại sảnh 3D',
-      durationMs: 4800,
+      durationMs: 5600,
     });
 
     lobbyHistory.slice(0, 4).forEach((p, idx) => {
@@ -337,7 +337,7 @@ function MuseumApp() {
         subtitle: [p.year, p.caption].filter(Boolean).join(' · ') || 'Tranh tư liệu Đại sảnh',
         roomLabel: 'Đại sảnh 3D',
         itemIndex: idx,
-        durationMs: 4200,
+        durationMs: 5200,
       });
     });
 
@@ -351,7 +351,7 @@ function MuseumApp() {
         subtitle: [p.artist, p.year, p.caption].filter(Boolean).join(' · ') || 'Tác phẩm trưng bày',
         roomLabel: leftTitle,
         itemIndex: idx,
-        durationMs: 4500,
+        durationMs: 5400,
       });
     });
 
@@ -368,7 +368,7 @@ function MuseumApp() {
         roomLabel: rightTitle,
         itemIndex: idx,
         exhibitId: ex.id,
-        durationMs: 1600,
+        durationMs: 3000,
       });
       steps.push({
         id: `exhibit-viewer-${ex.id}`,
@@ -384,7 +384,7 @@ function MuseumApp() {
         itemIndex: idx,
         exhibitId: ex.id,
         hasAudioGuide: hasAudio,
-        durationMs: hasAudio ? 0 : hasVideoOnly ? 14500 : 7500,
+        durationMs: hasAudio ? 0 : hasVideoOnly ? 17500 : 8500,
       });
     });
 
@@ -399,7 +399,7 @@ function MuseumApp() {
         roomLabel: guestbookTitle,
         isFinalRoom: true,
         itemIndex: idx,
-        durationMs: 4200,
+        durationMs: 5000,
       });
     });
 

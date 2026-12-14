@@ -2732,6 +2732,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const maxCorridorZ = 2.6;
     let corridorFocusCam: THREE.Vector3 | null = null;
     let corridorFocusLook: THREE.Vector3 | null = null;
+    let corridorCurrentLook: THREE.Vector3 | null = null;
     const corridorItemPoses: Array<{ camPos: THREE.Vector3; lookAt: THREE.Vector3 }> = [];
 
     if (room === 'lobby') {
@@ -6398,12 +6399,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           }
         } else if (room === 'lobby') {
           if (lobbyGlideGoal && controls) {
-            camera.position.x = THREE.MathUtils.damp(camera.position.x, lobbyGlideGoal.camPos.x, 5.5, dt);
-            camera.position.y = THREE.MathUtils.damp(camera.position.y, lobbyGlideGoal.camPos.y, 5.5, dt);
-            camera.position.z = THREE.MathUtils.damp(camera.position.z, lobbyGlideGoal.camPos.z, 5.5, dt);
-            controls.target.x = THREE.MathUtils.damp(controls.target.x, lobbyGlideGoal.targetPos.x, 5.5, dt);
-            controls.target.y = THREE.MathUtils.damp(controls.target.y, lobbyGlideGoal.targetPos.y, 5.5, dt);
-            controls.target.z = THREE.MathUtils.damp(controls.target.z, lobbyGlideGoal.targetPos.z, 5.5, dt);
+            const lobbyLambda = isGuidedTourActiveRef.current ? 2.2 : 5.5;
+            camera.position.x = THREE.MathUtils.damp(camera.position.x, lobbyGlideGoal.camPos.x, lobbyLambda, dt);
+            camera.position.y = THREE.MathUtils.damp(camera.position.y, lobbyGlideGoal.camPos.y, lobbyLambda, dt);
+            camera.position.z = THREE.MathUtils.damp(camera.position.z, lobbyGlideGoal.camPos.z, lobbyLambda, dt);
+            controls.target.x = THREE.MathUtils.damp(controls.target.x, lobbyGlideGoal.targetPos.x, lobbyLambda, dt);
+            controls.target.y = THREE.MathUtils.damp(controls.target.y, lobbyGlideGoal.targetPos.y, lobbyLambda, dt);
+            controls.target.z = THREE.MathUtils.damp(controls.target.z, lobbyGlideGoal.targetPos.z, lobbyLambda, dt);
             if (
               camera.position.distanceTo(lobbyGlideGoal.camPos) < 0.04 &&
               controls.target.distanceTo(lobbyGlideGoal.targetPos) < 0.04
@@ -6452,14 +6454,41 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           const camEyeY = 2.15;
           const camLookY = 2.4;
           if (corridorFocusCam && corridorFocusLook) {
-            camera.position.x = THREE.MathUtils.damp(camera.position.x, corridorFocusCam.x, 6.5, dt);
-            camera.position.y = THREE.MathUtils.damp(camera.position.y, corridorFocusCam.y, 6.5, dt);
-            camera.position.z = THREE.MathUtils.damp(camera.position.z, corridorFocusCam.z, 6.5, dt);
-            _lookGoal.copy(corridorFocusLook);
+            const posLambda = isGuidedTourActiveRef.current ? 1.8 : 5.5;
+            const lookLambda = isGuidedTourActiveRef.current ? 2.1 : 6.5;
+            camera.position.x = THREE.MathUtils.damp(camera.position.x, corridorFocusCam.x, posLambda, dt);
+            camera.position.y = THREE.MathUtils.damp(camera.position.y, corridorFocusCam.y, posLambda, dt);
+            camera.position.z = THREE.MathUtils.damp(camera.position.z, corridorFocusCam.z, posLambda, dt);
+            if (!corridorCurrentLook) {
+              corridorCurrentLook = corridorFocusLook.clone();
+            } else {
+              corridorCurrentLook.x = THREE.MathUtils.damp(
+                corridorCurrentLook.x,
+                corridorFocusLook.x,
+                lookLambda,
+                dt
+              );
+              corridorCurrentLook.y = THREE.MathUtils.damp(
+                corridorCurrentLook.y,
+                corridorFocusLook.y,
+                lookLambda,
+                dt
+              );
+              corridorCurrentLook.z = THREE.MathUtils.damp(
+                corridorCurrentLook.z,
+                corridorFocusLook.z,
+                lookLambda,
+                dt
+              );
+            }
+            _lookGoal.copy(corridorCurrentLook);
             camera.lookAt(_lookGoal);
             corridorCurrentZ = camera.position.z;
             corridorTargetZ = camera.position.z;
-            if (camera.position.distanceTo(corridorFocusCam) > 0.02) {
+            if (
+              camera.position.distanceTo(corridorFocusCam) > 0.025 ||
+              corridorCurrentLook.distanceTo(corridorFocusLook) > 0.025
+            ) {
               needsMoreFrames = true;
             }
           } else {
@@ -6577,7 +6606,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const lookP1 = lookP0.clone().lerp(lookP2, 0.55);
 
       const dist = camP0.distanceTo(camP1) + camP1.distanceTo(camP2) + camP2.distanceTo(camP3);
-      const walkDuration = THREE.MathUtils.clamp(dist / 8.5, 1.15, 2.45);
+      const walkDuration = isGuidedTourActiveRef.current
+        ? THREE.MathUtils.clamp(dist / 4.0, 2.3, 4.2)
+        : THREE.MathUtils.clamp(dist / 8.5, 1.15, 2.45);
 
       lobbyWalkAnim = {
         elapsed: 0,
@@ -6632,7 +6663,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       lookP2.y = 2.4;
 
       const travelDist = camP0.distanceTo(camP2) + camP2.distanceTo(camP3);
-      const walkDuration = THREE.MathUtils.clamp(travelDist / 9.0, 2.3, 3.6);
+      const walkDuration = isGuidedTourActiveRef.current
+        ? THREE.MathUtils.clamp(travelDist / 4.8, 3.2, 4.8)
+        : THREE.MathUtils.clamp(travelDist / 9.0, 2.3, 3.6);
 
       doorAnim = {
         target,
@@ -6653,6 +6686,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       if (room === 'lobby' || returnAnim) return;
       corridorFocusCam = null;
       corridorFocusLook = null;
+      corridorCurrentLook = null;
       setHoveredTarget(null);
       setActivePaintingModal(null);
       setPhotoBoothOpen(false);
@@ -6727,6 +6761,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           setActivePaintingModal(null);
           const pose = corridorItemPoses[index];
           if (!pose) return;
+          if (!corridorCurrentLook) {
+            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+            const dist = Math.max(2.5, camera.position.distanceTo(pose.lookAt));
+            corridorCurrentLook = camera.position.clone().addScaledVector(forward, dist);
+          }
           corridorFocusCam = pose.camPos;
           corridorFocusLook = pose.lookAt;
           liveCorridorPoseRef.current.z = pose.camPos.z;
@@ -6735,8 +6774,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         focusPhotobooth: () => {
           if (room !== 'guestbook' || returnAnim) return;
           setActivePaintingModal(null);
-          corridorFocusCam = new THREE.Vector3(-0.28, 1.86, -1.18);
-          corridorFocusLook = new THREE.Vector3(-2.35, 1.72, -3.55);
+          const targetCam = new THREE.Vector3(-0.28, 1.86, -1.18);
+          const targetLook = new THREE.Vector3(-2.35, 1.72, -3.55);
+          if (!corridorCurrentLook) {
+            const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+            const dist = Math.max(2.5, camera.position.distanceTo(targetLook));
+            corridorCurrentLook = camera.position.clone().addScaledVector(forward, dist);
+          }
+          corridorFocusCam = targetCam;
+          corridorFocusLook = targetLook;
           liveCorridorPoseRef.current.z = -1.18;
           requestRender();
         },
@@ -6758,6 +6804,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (returnAnim) return;
         corridorFocusCam = null;
         corridorFocusLook = null;
+        corridorCurrentLook = null;
         corridorTargetZ = Math.max(minCorridorZ, Math.min(maxCorridorZ, corridorTargetZ + deltaZ));
         liveCorridorPoseRef.current.z = corridorTargetZ;
         requestRender();
@@ -6766,6 +6813,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (returnAnim) return;
         corridorFocusCam = null;
         corridorFocusLook = null;
+        corridorCurrentLook = null;
         corridorTargetYaw = Math.max(-1.45, Math.min(1.45, corridorTargetYaw + deltaYaw));
         liveCorridorPoseRef.current.yaw = corridorTargetYaw;
         requestRender();
@@ -6774,6 +6822,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (returnAnim) return;
         const pose = corridorItemPoses[index];
         if (!pose) return;
+        if (!corridorCurrentLook) {
+          const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+          const dist = Math.max(2.5, camera.position.distanceTo(pose.lookAt));
+          corridorCurrentLook = camera.position.clone().addScaledVector(forward, dist);
+        }
         corridorFocusCam = pose.camPos;
         corridorFocusLook = pose.lookAt;
         liveCorridorPoseRef.current.z = pose.camPos.z;
@@ -6833,6 +6886,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         lastDragPos = { x: e.clientX, y: e.clientY };
         corridorFocusCam = null;
         corridorFocusLook = null;
+        corridorCurrentLook = null;
         corridorTargetYaw = Math.max(-1.48, Math.min(1.48, corridorTargetYaw - dx * 0.0045));
         corridorTargetPitch = Math.max(-0.34, Math.min(0.38, corridorTargetPitch + dy * 0.0025));
         if (Math.abs(dy) > 1.5 && e.pointerType === 'touch') {
@@ -6940,6 +6994,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       e.preventDefault();
       corridorFocusCam = null;
       corridorFocusLook = null;
+      corridorCurrentLook = null;
       const delta = e.deltaY * 0.008;
       corridorTargetZ = Math.max(minCorridorZ, Math.min(maxCorridorZ, corridorTargetZ - delta));
       liveCorridorPoseRef.current.z = corridorTargetZ;

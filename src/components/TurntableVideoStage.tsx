@@ -1031,7 +1031,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
           progressRef.current = (progressRef.current + velocityRef.current * dt + 10) % 1;
           velocityRef.current *= Math.pow(0.06, dt);
         } else if (autoRotateRef.current) {
-          const speed = guidedTourRef.current ? 0.14 : 0.11;
+          const speed = guidedTourRef.current ? 0.115 : 0.11;
           let next = progressRef.current + autoDirRef.current * dt * speed;
           if (next >= 1) {
             next = 1;
@@ -1149,7 +1149,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
 
       if (!isDraggingRef.current && autoRotateRef.current && fallbackVideoRef.current) {
         const video = fallbackVideoRef.current;
-        const speed = guidedTourRef.current ? 0.14 : 0.11;
+        const speed = guidedTourRef.current ? 0.115 : 0.11;
 
         if (autoDirRef.current === 1) {
           if (video.paused && !fallbackPlayBlockedRef.current) {
