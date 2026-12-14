@@ -9,8 +9,50 @@ class MuseumAudioController {
   private masterGain: GainNode | null = null;
   private fadeTimer: number | null = null;
   private isPlaying = false;
+  private isDucked = false;
   private currentUrl = '';
   private listeners = new Set<(playing: boolean) => void>();
+
+  private getTargetElVolume(): number {
+    return this.isDucked ? 0.065 : 0.35;
+  }
+
+  private getTargetSynthGain(): number {
+    return this.isDucked ? 0.018 : 0.08;
+  }
+
+  public setDucked(ducked: boolean) {
+    if (this.isDucked === ducked) return;
+    this.isDucked = ducked;
+    if (!this.isPlaying) return;
+    this.clearFade();
+    const audio = this.audioEl;
+    if (audio) {
+      const startVol = audio.volume;
+      const targetVol = this.getTargetElVolume();
+      const startedAt = performance.now();
+      const duration = 350;
+      this.fadeTimer = window.setInterval(() => {
+        if (!this.audioEl || this.audioEl !== audio || !this.isPlaying) {
+          this.clearFade();
+          return;
+        }
+        const t = Math.min(1, (performance.now() - startedAt) / duration);
+        audio.volume = startVol + (targetVol - startVol) * t;
+        if (t >= 1) this.clearFade();
+      }, 30);
+    }
+    if (this.audioCtx && this.masterGain) {
+      try {
+        const now = this.audioCtx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setValueAtTime(this.masterGain.gain.value, now);
+        this.masterGain.gain.linearRampToValueAtTime(this.getTargetSynthGain(), now + 0.35);
+      } catch {
+        // ignore
+      }
+    }
+  }
 
   public getPlaying(): boolean {
     return this.isPlaying;
@@ -62,7 +104,7 @@ class MuseumAudioController {
       try {
         const audio = new Audio(url);
         audio.loop = true;
-        const targetVol = 0.35;
+        const targetVol = this.getTargetElVolume();
         audio.volume = fadeInMs > 0 ? 0.01 : targetVol;
         await audio.play();
         this.audioEl = audio;
@@ -78,7 +120,8 @@ class MuseumAudioController {
             }
             const t = Math.min(1, (performance.now() - startedAt) / fadeInMs);
             const eased = t * t * (3 - 2 * t);
-            audio.volume = Math.max(0.01, Math.min(targetVol, targetVol * eased));
+            const curTarget = this.getTargetElVolume();
+            audio.volume = Math.max(0.01, Math.min(curTarget, curTarget * eased));
             if (t >= 1) {
               this.clearFade();
             }
@@ -127,7 +170,7 @@ class MuseumAudioController {
     }
 
     const master = ctx.createGain();
-    const targetGain = 0.08;
+    const targetGain = this.getTargetSynthGain();
     const nowCtx = ctx.currentTime;
     if (fadeInMs > 0) {
       master.gain.setValueAtTime(0.001, nowCtx);

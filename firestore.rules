@@ -290,6 +290,10 @@ service cloud.firestore {
         'turntableFileSize',
         'turntableChromaRemove',
         'turntableCropMargin',
+        'audioGuideUrl',
+        'audioGuideDriveId',
+        'audioGuideFileName',
+        'audioGuideFileSize',
         'paintings',
         'customFields',
         'featured',
@@ -325,6 +329,10 @@ service cloud.firestore {
       (!('turntableFileSize' in data) || (data.turntableFileSize is number && data.turntableFileSize >= 0)) &&
       (!('turntableChromaRemove' in data) || data.turntableChromaRemove is bool) &&
       (!('turntableCropMargin' in data) || (data.turntableCropMargin is number && data.turntableCropMargin >= 0 && data.turntableCropMargin <= 0.25)) &&
+      (!('audioGuideUrl' in data) || (data.audioGuideUrl is string && data.audioGuideUrl.size() <= 1000)) &&
+      (!('audioGuideDriveId' in data) || (data.audioGuideDriveId is string && data.audioGuideDriveId.size() <= 128)) &&
+      (!('audioGuideFileName' in data) || (data.audioGuideFileName is string && data.audioGuideFileName.size() <= 255)) &&
+      (!('audioGuideFileSize' in data) || (data.audioGuideFileSize is number && data.audioGuideFileSize >= 0)) &&
       data.paintings is list && data.paintings.size() <= 8 &&
       (data.paintings.size() == 0 || data.paintings[0] is map) &&
       data.customFields is list && data.customFields.size() <= 15 &&
@@ -462,6 +470,10 @@ service cloud.firestore {
           'turntableFileSize',
           'turntableChromaRemove',
           'turntableCropMargin',
+          'audioGuideUrl',
+          'audioGuideDriveId',
+          'audioGuideFileName',
+          'audioGuideFileSize',
           'paintings',
           'customFields',
           'featured',

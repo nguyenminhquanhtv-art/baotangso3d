@@ -50,7 +50,7 @@ function saveSessionCache(key: string, buf: ArrayBuffer) {
   if (mobile && buf.byteLength > 18 * 1024 * 1024) {
     return;
   }
-  const maxEntries = mobile ? 1 : 3;
+  const maxEntries = mobile ? 1 : 10;
   while (sessionGlbCache.size >= maxEntries) {
     const oldest = sessionGlbCache.keys().next().value;
     if (oldest) sessionGlbCache.delete(oldest);
@@ -455,3 +455,238 @@ export async function loadGlbArrayBufferWithChunks(
     throw primaryErr;
   }
 }
+
+export interface TourPreloadItem {
+  kind: 'glb' | 'audio' | 'image' | 'video';
+  rawUrl: string;
+  label: string;
+}
+
+export interface TourPreloadProgress {
+  completedCount: number;
+  totalCount: number;
+  percent: number;
+  currentLabel: string;
+  failedCount: number;
+}
+
+async function preloadImageAsset(rawUrl: string, signal: AbortSignal): Promise<void> {
+  const url = resolveDriveMediaUrl(rawUrl, 'image');
+  if (!url) return;
+  await new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    let settled = false;
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.referrerPolicy = 'no-referrer';
+    const done = () => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const onAbort = () => {
+      img.src = '';
+      done();
+    };
+    const timer = window.setTimeout(done, 12000);
+    signal.addEventListener('abort', onAbort, { once: true });
+    img.onload = done;
+    img.onerror = done;
+    img.src = url;
+  });
+}
+
+async function preloadAudioAsset(rawUrl: string, signal: AbortSignal): Promise<void> {
+  const url = resolveDriveMediaUrl(rawUrl, 'audio');
+  if (!url) return;
+  const cacheKey = getGlbCacheKey(url);
+  try {
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      const cache = await window.caches.open(GLB_CACHE_NAME);
+      const hit = await cache.match(cacheKey);
+      if (hit) return;
+      const res = await fetch(url, { signal });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 0 && blob.size <= 30 * 1024 * 1024) {
+          await cache.put(
+            cacheKey,
+            new Response(blob, {
+              headers: {
+                'Content-Type': res.headers.get('content-type') || 'audio/mpeg',
+                'Cache-Control': 'public, max-age=604800',
+              },
+            })
+          );
+        }
+        return;
+      }
+    }
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError' || signal.aborted) throw err;
+  }
+  const res = await fetch(url, { signal });
+  if (res.ok) {
+    await res.arrayBuffer();
+  }
+}
+
+async function preloadVideoMetadata(rawUrl: string, signal: AbortSignal): Promise<void> {
+  const url = resolveDriveMediaUrl(rawUrl, 'video');
+  if (!url) return;
+  await new Promise<void>((resolve) => {
+    if (signal.aborted) {
+      resolve();
+      return;
+    }
+    let settled = false;
+    const video = document.createElement('video');
+    video.preload = 'auto';
+    video.muted = true;
+    video.playsInline = true;
+    const cleanup = () => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      window.clearTimeout(timer);
+      video.removeEventListener('canplaythrough', cleanup);
+      video.removeEventListener('loadeddata', cleanup);
+      video.removeEventListener('error', cleanup);
+      video.src = '';
+      resolve();
+    };
+    const onAbort = () => cleanup();
+    const timer = window.setTimeout(cleanup, 15000);
+    signal.addEventListener('abort', onAbort, { once: true });
+    video.addEventListener('canplaythrough', cleanup, { once: true });
+    video.addEventListener('loadeddata', cleanup, { once: true });
+    video.addEventListener('error', cleanup, { once: true });
+    video.src = url;
+    try {
+      video.load();
+    } catch {
+      cleanup();
+    }
+  });
+}
+
+export async function preloadMuseumTourAssets(
+  items: TourPreloadItem[],
+  signal: AbortSignal,
+  onProgress?: (progress: TourPreloadProgress) => void
+): Promise<{ totalCount: number; failedCount: number }> {
+  // Deduplicate by kind + normalized rawUrl
+  const seen = new Set<string>();
+  const queue: TourPreloadItem[] = [];
+  for (const item of items) {
+    const trimmed = (item.rawUrl || '').trim();
+    if (!trimmed) continue;
+    const key = `${item.kind}:${trimmed}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    queue.push({ ...item, rawUrl: trimmed });
+  }
+
+  // Prioritize GLB models and audio narration first so progress reflects heavy downloads clearly
+  const orderWeight: Record<TourPreloadItem['kind'], number> = {
+    glb: 0,
+    audio: 1,
+    video: 2,
+    image: 3,
+  };
+  queue.sort((a, b) => orderWeight[a.kind] - orderWeight[b.kind]);
+
+  const totalCount = queue.length;
+  if (totalCount === 0) {
+    onProgress?.({
+      completedCount: 0,
+      totalCount: 0,
+      percent: 100,
+      currentLabel: 'Không gian tham quan đã sẵn sàng',
+      failedCount: 0,
+    });
+    return { totalCount: 0, failedCount: 0 };
+  }
+
+  let completedCount = 0;
+  let failedCount = 0;
+  let nextIdx = 0;
+  const activeFractions = new Map<number, number>();
+  let currentLabel = queue[0].label;
+
+  const emitProgress = (labelOverride?: string) => {
+    if (labelOverride) currentLabel = labelOverride;
+    let inFlightFrac = 0;
+    for (const frac of activeFractions.values()) {
+      inFlightFrac += frac;
+    }
+    const rawPct = Math.round(((completedCount + inFlightFrac) / totalCount) * 100);
+    onProgress?.({
+      completedCount,
+      totalCount,
+      percent: Math.min(99, Math.max(0, completedCount >= totalCount ? 100 : rawPct)),
+      currentLabel,
+      failedCount,
+    });
+  };
+
+  emitProgress(queue[0].label);
+
+  const concurrency = isMobileBrowser() ? 1 : 2;
+  const workers = Array.from({ length: Math.min(concurrency, totalCount) }, async () => {
+    while (nextIdx < queue.length) {
+      if (signal.aborted) return;
+      const idx = nextIdx++;
+      const item = queue[idx];
+      activeFractions.set(idx, 0);
+      emitProgress(item.label);
+
+      try {
+        if (item.kind === 'glb') {
+          await loadGlbArrayBufferWithChunks(item.rawUrl, signal, (pct) => {
+            activeFractions.set(idx, Math.max(0, Math.min(0.99, pct / 100)));
+            emitProgress(item.label);
+          });
+        } else if (item.kind === 'audio') {
+          await preloadAudioAsset(item.rawUrl, signal);
+        } else if (item.kind === 'video') {
+          await preloadVideoMetadata(item.rawUrl, signal);
+        } else {
+          await preloadImageAsset(item.rawUrl, signal);
+        }
+      } catch (err) {
+        if ((err as Error)?.name === 'AbortError' || signal.aborted) {
+          throw err;
+        }
+        failedCount += 1;
+        console.warn(`Tour preload warning (${item.label}):`, err);
+      } finally {
+        activeFractions.delete(idx);
+        completedCount += 1;
+        emitProgress();
+      }
+    }
+  });
+
+  await Promise.all(workers);
+
+  if (signal.aborted) {
+    throw new DOMException('Aborted', 'AbortError');
+  }
+
+  onProgress?.({
+    completedCount: totalCount,
+    totalCount,
+    percent: 100,
+    currentLabel: 'Đã hoàn tất chuẩn bị tất cả mô hình 3D & tư liệu!',
+    failedCount,
+  });
+
+  return { totalCount, failedCount };
+}
+

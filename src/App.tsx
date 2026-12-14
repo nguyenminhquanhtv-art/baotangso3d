@@ -1,13 +1,29 @@
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { User } from 'firebase/auth';
-import { Lock, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
+import { Lock, Compass, ShieldCheck, Volume2, VolumeX } from 'lucide-react';
 import { ErrorBoundary } from './components/ErrorBoundary';
-import type { HallRoom, MuseumHallActions } from './components/MuseumHall3D';
+import {
+  GuidedTourPhase,
+  GuidedTourStep,
+  TourHudBar,
+  TourPreloadModal,
+} from './components/GuidedTourOverlay';
+import type { HallRoom, MuseumHallActions, SideRoom } from './components/MuseumHall3D';
 import { SeasonalBanner, SeasonalParticles } from './components/SeasonalOverlay';
-import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS } from './data/defaultMuseumData';
+import {
+  DEFAULT_EXHIBITS,
+  DEFAULT_LOBBY_HISTORY_PAINTINGS,
+  DEFAULT_MUSEUM_SETTINGS,
+  DEFAULT_PAINTINGS,
+} from './data/defaultMuseumData';
 import { museumAudio } from './lib/ambientAudio';
 import { resolveDriveMediaUrl } from './lib/driveService';
 import { initAuth } from './lib/firebase';
+import {
+  TourPreloadItem,
+  TourPreloadProgress,
+  preloadMuseumTourAssets,
+} from './lib/glbLoader';
 import {
   disposePersistedLobbyTv,
   pausePersistedLobbyTv,
@@ -157,6 +173,23 @@ function MuseumApp() {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [driveToken, setDriveToken] = useState<string | null>(null);
 
+  // Guided Tour state
+  const [tourPhase, setTourPhase] = useState<GuidedTourPhase>('idle');
+  const [tourStepIndex, setTourStepIndex] = useState(0);
+  const [tourPaused, setTourPaused] = useState(false);
+  const [tourTransitioning, setTourTransitioning] = useState(false);
+  const [tourPreloadProgress, setTourPreloadProgress] = useState<TourPreloadProgress>({
+    completedCount: 0,
+    totalCount: 0,
+    percent: 0,
+    currentLabel: 'Đang kiểm tra dữ liệu bảo tàng…',
+    failedCount: 0,
+  });
+  const tourPreloadAbortRef = useRef<AbortController | null>(null);
+  const tourReadyTimerRef = useRef<number | null>(null);
+  const tourStepTimerRef = useRef<number | null>(null);
+  const tourActionDelayRef = useRef<number | null>(null);
+
   const maintenancePassSig = getMaintenancePasscodeSig(settings);
   const effectiveMaintenanceToken =
     maintenanceToken ||
@@ -241,9 +274,11 @@ function MuseumApp() {
     museumAudio.setSourceUrl(resolvedMusicUrl);
   }, [resolvedMusicUrl]);
 
-  // Stop music & Lobby TV immediately if museum enters maintenance mode
+  // Stop music, Lobby TV & Guided Tour immediately if museum enters maintenance mode
   useEffect(() => {
     if (isMaintenanceLocked) {
+      tourPreloadAbortRef.current?.abort();
+      setTourPhase('idle');
       pausePersistedLobbyTv(300);
       if (museumAudio.getPlaying()) {
         museumAudio.stop();
@@ -251,6 +286,382 @@ function MuseumApp() {
       }
     }
   }, [isMaintenanceLocked]);
+
+  // Build ordered Guided Tour itinerary ending at Phòng ảnh khách tham quan (final room)
+  const tourSteps = useMemo<GuidedTourStep[]>(() => {
+    const steps: GuidedTourStep[] = [];
+    const lobbyHistory =
+      settings.lobbyHistoryPaintings && settings.lobbyHistoryPaintings.length > 0
+        ? settings.lobbyHistoryPaintings
+        : DEFAULT_LOBBY_HISTORY_PAINTINGS;
+    const artPaintings =
+      settings.artGalleryPaintings && settings.artGalleryPaintings.length > 0
+        ? settings.artGalleryPaintings
+        : settings.defaultPaintings && settings.defaultPaintings.length > 0
+        ? settings.defaultPaintings
+        : DEFAULT_PAINTINGS;
+    const leftTitle = settings.leftHallTitle || 'Phòng Tranh Truyền thống';
+    const rightTitle = settings.rightHallTitle || 'Phòng Thiết bị Cổ HTV';
+    const guestbookTitle = (settings.guestbookHallTitle || '').trim() || 'Phòng ảnh khách tham quan';
+
+    // 1. Đại sảnh 3D
+    steps.push({
+      id: 'lobby-overview',
+      room: 'lobby',
+      kind: 'lobby-overview',
+      title: 'Đại sảnh Danh dự Bảo tàng Số HTV',
+      subtitle: 'Khởi hành tham quan tổng quan không gian rotunda cổ điển và kiến trúc trưng bày.',
+      roomLabel: 'Đại sảnh 3D',
+      durationMs: 3800,
+    });
+
+    steps.push({
+      id: 'lobby-vitrine',
+      room: 'lobby',
+      kind: 'lobby-vitrine',
+      title: settings.lobbyPlaqueTitle || 'Tủ kính Trung tâm Đại sảnh',
+      subtitle: settings.lobbyPlaqueSubtitle || 'Chiêm ngưỡng các hiện vật tiêu biểu đặt tại bệ trung tâm.',
+      roomLabel: 'Đại sảnh 3D',
+      durationMs: 4800,
+    });
+
+    if (settings.lobbyTvVideoUrl && settings.lobbyTvVideoUrl.trim().length > 0) {
+      steps.push({
+        id: 'lobby-tv',
+        room: 'lobby',
+        kind: 'lobby-tv',
+        title: settings.lobbyTvVideoTitle || 'Tivi Tư liệu Đại sảnh 16:9',
+        subtitle: 'Phát tư liệu giới thiệu lịch sử Đài Truyền hình TP.HCM ngay tại Đại sảnh.',
+        roomLabel: 'Đại sảnh 3D',
+        durationMs: 6500,
+      });
+    }
+
+    lobbyHistory.slice(0, 4).forEach((p, idx) => {
+      steps.push({
+        id: `lobby-painting-${idx}`,
+        room: 'lobby',
+        kind: 'lobby-painting',
+        title: p.title,
+        subtitle: [p.year, p.caption].filter(Boolean).join(' · ') || 'Tranh tư liệu Đại sảnh',
+        roomLabel: 'Đại sảnh 3D',
+        itemIndex: idx,
+        durationMs: 4200,
+      });
+    });
+
+    // 2. Phòng Tranh
+    artPaintings.slice(0, 6).forEach((p, idx) => {
+      steps.push({
+        id: `wing-painting-${idx}`,
+        room: 'paintings',
+        kind: 'wing-painting',
+        title: p.title,
+        subtitle: [p.artist, p.year, p.caption].filter(Boolean).join(' · ') || 'Tác phẩm trưng bày',
+        roomLabel: leftTitle,
+        itemIndex: idx,
+        durationMs: 4500,
+      });
+    });
+
+    // 3. Phòng Thiết bị Cổ + 360° Viewer (kèm thuyết minh MP3 nếu có)
+    exhibits.forEach((ex, idx) => {
+      const hasAudio = Boolean(ex.audioGuideUrl && ex.audioGuideUrl.trim().length > 0);
+      steps.push({
+        id: `exhibit-corridor-${ex.id}`,
+        room: 'exhibits',
+        kind: 'exhibit-corridor',
+        title: ex.title,
+        subtitle: `Di chuyển đến bục trưng bày ${ex.accessionCode} (${ex.era})`,
+        roomLabel: rightTitle,
+        itemIndex: idx,
+        exhibitId: ex.id,
+        durationMs: 1600,
+      });
+      steps.push({
+        id: `exhibit-viewer-${ex.id}`,
+        room: 'exhibits',
+        kind: 'exhibit-viewer',
+        title: ex.title,
+        subtitle: hasAudio
+          ? 'Đang mở mô hình 3D 360° và phát lời thuyết minh thiết bị…'
+          : `${ex.accessionCode} · ${ex.era}${ex.manufacturer ? ` · ${ex.manufacturer}` : ''}`,
+        roomLabel: rightTitle,
+        itemIndex: idx,
+        exhibitId: ex.id,
+        hasAudioGuide: hasAudio,
+        durationMs: hasAudio ? 120000 : 7500,
+      });
+    });
+
+    // 4. Phòng cuối cùng: Phòng ảnh khách tham quan
+    guestbookEntries.slice(0, 3).forEach((entry, idx) => {
+      steps.push({
+        id: `guestbook-photo-${entry.id}`,
+        room: 'guestbook',
+        kind: 'guestbook-photo',
+        title: `Lưu niệm của ${entry.visitorName}`,
+        subtitle: entry.message,
+        roomLabel: guestbookTitle,
+        isFinalRoom: true,
+        itemIndex: idx,
+        durationMs: 4200,
+      });
+    });
+
+    steps.push({
+      id: 'guestbook-photobooth',
+      room: 'guestbook',
+      kind: 'guestbook-photobooth',
+      title: 'Điểm dừng cuối: Chụp ảnh lưu niệm cùng Bảo tàng',
+      subtitle:
+        settings.guestbookInviteText ||
+        'Mời bạn chụp ảnh lưu niệm tại máy chụp ảnh 3D và treo lời nhắn lên tường kỷ niệm!',
+      roomLabel: guestbookTitle,
+      isFinalRoom: true,
+      durationMs: 0,
+    });
+
+    return steps;
+  }, [settings, exhibits, guestbookEntries]);
+
+  const exitGuidedTour = () => {
+    tourPreloadAbortRef.current?.abort();
+    tourPreloadAbortRef.current = null;
+    if (tourReadyTimerRef.current !== null) {
+      window.clearTimeout(tourReadyTimerRef.current);
+      tourReadyTimerRef.current = null;
+    }
+    if (tourStepTimerRef.current !== null) {
+      window.clearTimeout(tourStepTimerRef.current);
+      tourStepTimerRef.current = null;
+    }
+    if (tourActionDelayRef.current !== null) {
+      window.clearTimeout(tourActionDelayRef.current);
+      tourActionDelayRef.current = null;
+    }
+    setTourPhase('idle');
+    setTourPaused(false);
+    setTourTransitioning(false);
+  };
+
+  const handleStartGuidedTour = async () => {
+    if (isMaintenanceLocked || tourPhase === 'preloading') return;
+
+    exitGuidedTour();
+    hallActionsRef.current?.closeModals();
+    setSelectedExhibit(null);
+
+    const items: TourPreloadItem[] = [];
+    exhibits.forEach((ex) => {
+      if (ex.glbUrl?.trim()) {
+        items.push({
+          kind: 'glb',
+          rawUrl: ex.glbUrl,
+          label: `Mô hình 3D: ${ex.title}`,
+        });
+      } else if (ex.turntableVideoUrl?.trim()) {
+        items.push({
+          kind: 'video',
+          rawUrl: ex.turntableVideoUrl,
+          label: `Video xoay 360°: ${ex.title}`,
+        });
+      }
+      if (ex.audioGuideUrl?.trim()) {
+        items.push({
+          kind: 'audio',
+          rawUrl: ex.audioGuideUrl,
+          label: `Thuyết minh MP3: ${ex.title}`,
+        });
+      }
+      if (ex.thumbnailUrl?.trim()) {
+        items.push({
+          kind: 'image',
+          rawUrl: ex.thumbnailUrl,
+          label: `Ảnh thiết bị: ${ex.title}`,
+        });
+      }
+      (ex.paintings || []).forEach((p) => {
+        if (p.imageUrl?.trim()) {
+          items.push({ kind: 'image', rawUrl: p.imageUrl, label: `Tranh: ${p.title}` });
+        }
+      });
+    });
+
+    const lobbyHistory =
+      settings.lobbyHistoryPaintings && settings.lobbyHistoryPaintings.length > 0
+        ? settings.lobbyHistoryPaintings
+        : DEFAULT_LOBBY_HISTORY_PAINTINGS;
+    lobbyHistory.forEach((p) => {
+      if (p.imageUrl?.trim()) {
+        items.push({ kind: 'image', rawUrl: p.imageUrl, label: `Tư liệu Đại sảnh: ${p.title}` });
+      }
+    });
+
+    const artPaintings =
+      settings.artGalleryPaintings && settings.artGalleryPaintings.length > 0
+        ? settings.artGalleryPaintings
+        : settings.defaultPaintings && settings.defaultPaintings.length > 0
+        ? settings.defaultPaintings
+        : DEFAULT_PAINTINGS;
+    artPaintings.forEach((p) => {
+      if (p.imageUrl?.trim()) {
+        items.push({ kind: 'image', rawUrl: p.imageUrl, label: `Tranh triển lãm: ${p.title}` });
+      }
+    });
+
+    if (settings.bgMusicUrl?.trim()) {
+      items.push({ kind: 'audio', rawUrl: settings.bgMusicUrl, label: 'Nhạc nền bảo tàng' });
+    }
+
+    const controller = new AbortController();
+    tourPreloadAbortRef.current = controller;
+    setTourPreloadProgress({
+      completedCount: 0,
+      totalCount: items.length,
+      percent: 0,
+      currentLabel: 'Đang kết nối tải dữ liệu 3D…',
+      failedCount: 0,
+    });
+    setTourPhase('preloading');
+
+    try {
+      await preloadMuseumTourAssets(items, controller.signal, (prog) => {
+        setTourPreloadProgress(prog);
+      });
+      if (controller.signal.aborted) return;
+      setTourPhase('ready_notice');
+      tourReadyTimerRef.current = window.setTimeout(() => {
+        setTourStepIndex(0);
+        setTourPaused(false);
+        setTourPhase('active');
+        if (!museumAudio.getPlaying() && resolvedMusicUrl) {
+          void museumAudio.play(resolvedMusicUrl).then((playing) => setIsMusicPlaying(playing));
+        }
+      }, 1500);
+    } catch (err) {
+      if ((err as Error)?.name === 'AbortError' || controller.signal.aborted) {
+        return;
+      }
+      setTourPhase('ready_notice');
+      tourReadyTimerRef.current = window.setTimeout(() => {
+        setTourStepIndex(0);
+        setTourPaused(false);
+        setTourPhase('active');
+      }, 1500);
+    }
+  };
+
+  // Guided Tour Orchestrator Effect
+  useEffect(() => {
+    if (tourStepTimerRef.current !== null) {
+      window.clearTimeout(tourStepTimerRef.current);
+      tourStepTimerRef.current = null;
+    }
+    if (tourActionDelayRef.current !== null) {
+      window.clearTimeout(tourActionDelayRef.current);
+      tourActionDelayRef.current = null;
+    }
+    if (tourPhase !== 'active') return;
+
+    const step = tourSteps[tourStepIndex];
+    if (!step) {
+      exitGuidedTour();
+      return;
+    }
+
+    // Close 360° viewer if current step is not this exhibit's viewer
+    if (
+      selectedExhibit !== null &&
+      (step.kind !== 'exhibit-viewer' || selectedExhibit.id !== step.exhibitId)
+    ) {
+      setSelectedExhibit(null);
+      return;
+    }
+
+    // Move to the target room first if we're in a different room
+    if (currentRoom !== step.room) {
+      setTourTransitioning(true);
+      if (step.room !== 'lobby') {
+        pausePersistedLobbyTv(350);
+      }
+      if (
+        currentRoom === 'lobby' &&
+        step.room !== 'lobby' &&
+        hallActionsRef.current?.enterRoomSlowly(step.room as SideRoom)
+      ) {
+        return;
+      }
+      tourActionDelayRef.current = window.setTimeout(() => {
+        setCurrentRoom(step.room);
+        setCorridorZ(step.room === 'lobby' ? 1.8 : -0.6);
+        if (step.room !== 'lobby') {
+          void recordVisitEvent(step.room);
+        }
+      }, 90);
+      return;
+    }
+
+    setTourTransitioning(false);
+
+    // Handle 360° Exhibit Viewer step
+    if (step.kind === 'exhibit-viewer') {
+      const targetExhibit = exhibits.find((e) => e.id === step.exhibitId);
+      if (!targetExhibit) {
+        setTourStepIndex((idx) => idx + 1);
+        return;
+      }
+      if (selectedExhibit?.id !== targetExhibit.id) {
+        setSelectedExhibitOrigin('exhibits');
+        setSelectedExhibit(targetExhibit);
+        void recordVisitEvent('viewer360');
+        return;
+      }
+      if (!tourPaused && step.durationMs > 0) {
+        tourStepTimerRef.current = window.setTimeout(() => {
+          setTourStepIndex((idx) => idx + 1);
+        }, step.durationMs);
+      }
+      return;
+    }
+
+    // Trigger camera walk / focus inside MuseumHall3D
+    tourActionDelayRef.current = window.setTimeout(() => {
+      const actions = hallActionsRef.current;
+      if (!actions) return;
+      if (step.kind === 'lobby-overview') {
+        actions.focusLobbyOverview();
+      } else if (step.kind === 'lobby-vitrine') {
+        actions.focusLobbyVitrine();
+      } else if (step.kind === 'lobby-tv') {
+        actions.focusLobbyTv();
+        actions.setLobbyTvPlaying(true);
+      } else if (step.kind === 'lobby-painting') {
+        actions.focusLobbyPainting(step.itemIndex ?? 0);
+      } else if (step.kind === 'wing-painting' || step.kind === 'exhibit-corridor' || step.kind === 'guestbook-photo') {
+        actions.focusCorridorItem(step.itemIndex ?? 0);
+      } else if (step.kind === 'guestbook-photobooth') {
+        actions.focusPhotobooth();
+      }
+    }, 180);
+
+    if (!tourPaused && step.durationMs > 0) {
+      tourStepTimerRef.current = window.setTimeout(() => {
+        setTourStepIndex((idx) => idx + 1);
+      }, step.durationMs);
+    }
+
+    return () => {
+      if (tourStepTimerRef.current !== null) {
+        window.clearTimeout(tourStepTimerRef.current);
+        tourStepTimerRef.current = null;
+      }
+      if (tourActionDelayRef.current !== null) {
+        window.clearTimeout(tourActionDelayRef.current);
+        tourActionDelayRef.current = null;
+      }
+    };
+  }, [tourPhase, tourStepIndex, tourSteps, currentRoom, selectedExhibit, tourPaused, exhibits]);
 
   const handleMaintenanceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -334,6 +745,7 @@ function MuseumApp() {
   };
 
   const handleNavigateToLobby = () => {
+    if (tourPhase !== 'idle') exitGuidedTour();
     setLobbyTvKeepAlive(
       !persistedLobbyTvState.userStopped &&
         Boolean(persistedLobbyTvState.videoEl && !persistedLobbyTvState.videoEl.paused)
@@ -401,6 +813,7 @@ function MuseumApp() {
               <button
                 type="button"
                 onClick={() => {
+                  if (tourPhase !== 'idle') exitGuidedTour();
                   const keepTv =
                     !persistedLobbyTvState.userStopped &&
                     Boolean(persistedLobbyTvState.videoEl && !persistedLobbyTvState.videoEl.paused);
@@ -432,6 +845,7 @@ function MuseumApp() {
               <button
                 type="button"
                 onClick={() => {
+                  if (tourPhase !== 'idle') exitGuidedTour();
                   const keepTv =
                     !persistedLobbyTvState.userStopped &&
                     Boolean(persistedLobbyTvState.videoEl && !persistedLobbyTvState.videoEl.paused);
@@ -467,6 +881,7 @@ function MuseumApp() {
               <button
                 type="button"
                 onClick={() => {
+                  if (tourPhase !== 'idle') exitGuidedTour();
                   const keepTv =
                     !persistedLobbyTvState.userStopped &&
                     Boolean(persistedLobbyTvState.videoEl && !persistedLobbyTvState.videoEl.paused);
@@ -503,8 +918,30 @@ function MuseumApp() {
             </div>
           )}
 
-          {/* Zone 3: Audio toggle + Primary Admin CTA */}
+          {/* Zone 3: Guided Tour + Audio toggle + Primary Admin CTA */}
           <div className="flex items-center gap-2 shrink-0">
+            {!isMaintenanceLocked && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (tourPhase === 'active') {
+                    exitGuidedTour();
+                  } else {
+                    void handleStartGuidedTour();
+                  }
+                }}
+                title="Tham quan Bảo tàng Tự động (Tải trước 3D mượt mà)"
+                className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  tourPhase === 'active'
+                    ? 'border-amber-400 bg-amber-900/60 text-amber-100'
+                    : 'border-amber-500/40 bg-amber-950/50 text-amber-200 hover:bg-amber-900/60'
+                }`}
+              >
+                <Compass className="h-3.5 w-3.5 text-amber-300" />
+                <span>{tourPhase === 'active' ? 'Đang Tour' : 'Guided Tour'}</span>
+              </button>
+            )}
+
             {!isMaintenanceLocked && (
               <button
                 type="button"
@@ -659,6 +1096,8 @@ function MuseumApp() {
                     await createGuestbookEntry(input);
                   }}
                   onLobbyTvPlaybackChange={handleLobbyTvPlaybackChange}
+                  onStartGuidedTour={() => void handleStartGuidedTour()}
+                  isGuidedTourActive={tourPhase === 'active'}
                   hallActionsRef={hallActionsRef}
                 />
               </Suspense>
@@ -681,7 +1120,27 @@ function MuseumApp() {
                 origin={selectedExhibitOrigin}
                 isMusicPlaying={isMusicPlaying}
                 onToggleMusic={handleToggleMusic}
+                isGuidedTourActive={tourPhase === 'active'}
+                onAudioGuideEnded={() => {
+                  if (tourPhase === 'active' && !tourPaused) {
+                    const currentStep = tourSteps[tourStepIndex];
+                    if (
+                      currentStep?.kind === 'exhibit-viewer' &&
+                      currentStep.exhibitId === selectedExhibit.id
+                    ) {
+                      if (tourStepTimerRef.current !== null) {
+                        window.clearTimeout(tourStepTimerRef.current);
+                      }
+                      tourStepTimerRef.current = window.setTimeout(() => {
+                        setTourStepIndex((idx) => idx + 1);
+                      }, 1100);
+                    }
+                  }
+                }}
                 onClose={() => {
+                  if (tourPhase === 'active') {
+                    exitGuidedTour();
+                  }
                   const origin = selectedExhibitOrigin;
                   setSelectedExhibit(null);
                   if (origin === 'lobby') {
@@ -691,6 +1150,53 @@ function MuseumApp() {
                 }}
               />
             </Suspense>
+          )}
+
+          {/* Guided Tour Preloader & Ready Notification */}
+          {(tourPhase === 'preloading' || tourPhase === 'ready_notice') && (
+            <TourPreloadModal
+              phase={tourPhase}
+              progress={tourPreloadProgress}
+              onCancel={exitGuidedTour}
+              onStartNow={() => {
+                if (tourReadyTimerRef.current !== null) {
+                  window.clearTimeout(tourReadyTimerRef.current);
+                  tourReadyTimerRef.current = null;
+                }
+                setTourStepIndex(0);
+                setTourPaused(false);
+                setTourPhase('active');
+                if (!museumAudio.getPlaying() && resolvedMusicUrl) {
+                  void museumAudio.play(resolvedMusicUrl).then((playing) => setIsMusicPlaying(playing));
+                }
+              }}
+            />
+          )}
+
+          {/* Guided Tour Floating Controls */}
+          {tourPhase === 'active' && tourSteps[tourStepIndex] && (
+            <TourHudBar
+              step={tourSteps[tourStepIndex]}
+              stepIndex={tourStepIndex}
+              totalSteps={tourSteps.length}
+              isPaused={tourPaused}
+              isTransitioning={tourTransitioning}
+              inViewer={Boolean(selectedExhibit)}
+              onPrev={() => setTourStepIndex((idx) => Math.max(0, idx - 1))}
+              onNext={() => {
+                if (tourStepIndex >= tourSteps.length - 1) {
+                  exitGuidedTour();
+                } else {
+                  setTourStepIndex((idx) => idx + 1);
+                }
+              }}
+              onTogglePause={() => setTourPaused((p) => !p)}
+              onExit={exitGuidedTour}
+              onOpenPhotobooth={() => {
+                exitGuidedTour();
+                hallActionsRef.current?.openPhotobooth();
+              }}
+            />
           )}
         </>
       )}

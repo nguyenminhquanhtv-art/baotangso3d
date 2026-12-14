@@ -12,6 +12,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Compass,
   Frame,
   HelpCircle,
   Images,
@@ -58,6 +59,15 @@ export type SideRoom = 'paintings' | 'exhibits' | 'guestbook';
 export interface MuseumHallActions {
   enterRoomSlowly: (target: SideRoom) => boolean;
   returnToLobbySlowly: () => boolean;
+  focusLobbyOverview: () => void;
+  focusLobbyVitrine: () => void;
+  focusLobbyTv: () => void;
+  focusLobbyPainting: (index: number) => void;
+  closeModals: () => void;
+  focusCorridorItem: (index: number) => void;
+  focusPhotobooth: () => void;
+  openPhotobooth: () => void;
+  setLobbyTvPlaying: (playing: boolean) => void;
 }
 
 interface MuseumHall3DProps {
@@ -77,6 +87,8 @@ interface MuseumHall3DProps {
   onLobbyTvPlaybackChange?: (playing: boolean) => void;
   onSideRoomEnterStart?: (target: SideRoom) => void;
   onLobbyReturnStart?: () => void;
+  onStartGuidedTour?: () => void;
+  isGuidedTourActive?: boolean;
   hallActionsRef?: React.MutableRefObject<MuseumHallActions | null>;
 }
 
@@ -1502,6 +1514,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   onLobbyTvPlaybackChange,
   onSideRoomEnterStart,
   onLobbyReturnStart,
+  onStartGuidedTour,
+  isGuidedTourActive = false,
   hallActionsRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -2683,6 +2697,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let isTvAutoMutedPending = false;
     let tvToggleFn: () => void = () => {};
     let tvStopFn: (notifyParent?: boolean) => void = () => {};
+    let tvSetPlayingFn: (playing: boolean) => void = () => {};
+    let tvFocusCamPos: THREE.Vector3 | null = null;
+    let tvFocusLookPos: THREE.Vector3 | null = null;
     let tvPauseForSideRoomFn: (notifyParent?: boolean, smoothFadeMs?: number) => void = () => {};
     let cancelTvVolumeFadeFn: () => void = () => {};
     let lobbyResolvedTvUrlForCleanup = '';
@@ -5141,6 +5158,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       tvGroup.updateMatrixWorld(true);
       const tvViewCamPos = new THREE.Vector3(0.15, 2.54, 5.45).applyMatrix4(tvGroup.matrixWorld);
       const tvViewLookPos = new THREE.Vector3(0, 2.46, 0).applyMatrix4(tvGroup.matrixWorld);
+      tvFocusCamPos = tvViewCamPos.clone();
+      tvFocusLookPos = tvViewLookPos.clone();
 
       isTvAutoMutedPending = false;
 
@@ -5448,6 +5467,22 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           return;
         }
         startTvPlayback(true, false);
+      };
+
+      tvSetPlayingFn = (playing: boolean) => {
+        if (playing) {
+          if (!isTvPlaying) {
+            startTvPlayback(false, false);
+          } else if (isTvAutoMutedPending && tvVideoEl) {
+            tvVideoEl.muted = false;
+            isTvAutoMutedPending = false;
+            cleanupTvAutoUnmute();
+            cleanupTvAutoUnmute = () => {};
+            tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
+          }
+        } else if (isTvPlaying) {
+          tvStopFn(true);
+        }
       };
 
       // Auto-start or seamlessly reattach the 16:9 Lobby TV once scene, controls, and render loop are initialized
@@ -6653,6 +6688,66 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           startReturnToLobbyTransition();
           return true;
         },
+        focusLobbyOverview: () => {
+          if (room !== 'lobby') return;
+          setActivePaintingModal(null);
+          setFocusedLobbyPaintingIdx(null);
+          startLobbyWalk(new THREE.Vector3(0, 3.65, 13.5), new THREE.Vector3(0, 2.1, -2.5), null);
+        },
+        focusLobbyVitrine: () => {
+          if (room !== 'lobby') return;
+          setActivePaintingModal(null);
+          setFocusedLobbyPaintingIdx(null);
+          startLobbyWalk(new THREE.Vector3(0, 2.45, 5.15), new THREE.Vector3(0, 1.52, -1.4), null);
+        },
+        focusLobbyTv: () => {
+          if (room !== 'lobby' || !tvFocusCamPos || !tvFocusLookPos) return;
+          setActivePaintingModal(null);
+          setFocusedLobbyPaintingIdx(null);
+          startLobbyWalk(tvFocusCamPos.clone(), tvFocusLookPos.clone(), null);
+        },
+        focusLobbyPainting: (index: number) => {
+          if (room !== 'lobby') return;
+          setActivePaintingModal(null);
+          const pose = lobbyPaintingPoses[index];
+          if (!pose) return;
+          startLobbyWalk(pose.camPos, pose.lookAt, index);
+        },
+        closeModals: () => {
+          setActivePaintingModal(null);
+          setPhotoBoothOpen(false);
+          setGuestbookListOpen(false);
+          setLobbyGuideOpen(false);
+          setFocusedLobbyPaintingIdx(null);
+        },
+        focusCorridorItem: (index: number) => {
+          if (room === 'lobby' || returnAnim) return;
+          setActivePaintingModal(null);
+          const pose = corridorItemPoses[index];
+          if (!pose) return;
+          corridorFocusCam = pose.camPos;
+          corridorFocusLook = pose.lookAt;
+          liveCorridorPoseRef.current.z = pose.camPos.z;
+          requestRender();
+        },
+        focusPhotobooth: () => {
+          if (room !== 'guestbook' || returnAnim) return;
+          setActivePaintingModal(null);
+          corridorFocusCam = new THREE.Vector3(-0.28, 1.86, -1.18);
+          corridorFocusLook = new THREE.Vector3(-2.35, 1.72, -3.55);
+          liveCorridorPoseRef.current.z = -1.18;
+          requestRender();
+        },
+        openPhotobooth: () => {
+          if (room !== 'guestbook') return;
+          setActivePaintingModal(null);
+          setGuestbookListOpen(false);
+          setPhotoBoothOpen(true);
+        },
+        setLobbyTvPlaying: (playing: boolean) => {
+          if (room !== 'lobby') return;
+          tvSetPlayingFn(playing);
+        },
       };
     }
 
@@ -7629,6 +7724,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       )}
 
       {room === 'lobby' &&
+        !isGuidedTourActive &&
         activePaintingModal === null &&
         !photoBoothOpen &&
         !guestbookListOpen &&
@@ -7706,6 +7802,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         )}
 
       {room === 'lobby' &&
+        !isGuidedTourActive &&
         !lobbyGuideOpen &&
         activePaintingModal === null &&
         !photoBoothOpen &&
@@ -7871,15 +7968,30 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-800 bg-black/30 px-5 py-3.5">
               <div className="flex items-center gap-2 text-[11px] text-stone-400">
                 <Volume2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                <span>Nhạc nền tự phát khi vào các phòng bên trong · Bấm nút loa góc trên để bật/tắt.</span>
+                <span>Nhạc nền tự phát khi vào các phòng bên trong · Phòng ảnh khách là điểm kết thúc tham quan.</span>
               </div>
-              <button
-                type="button"
-                onClick={() => setLobbyGuideOpen(false)}
-                className="museum-gold-sheen ml-auto rounded-lg px-4 py-2 text-xs font-semibold text-stone-950"
-              >
-                Đã hiểu · Tham quan ngay
-              </button>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                {onStartGuidedTour && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLobbyGuideOpen(false);
+                      onStartGuidedTour();
+                    }}
+                    className="flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-950/60 px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-900/70"
+                  >
+                    <Compass className="h-3.5 w-3.5 text-amber-300" />
+                    <span>Đi Guided Tour tự động</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setLobbyGuideOpen(false)}
+                  className="museum-gold-sheen rounded-lg px-4 py-2 text-xs font-semibold text-stone-950"
+                >
+                  Đã hiểu · Tham quan ngay
+                </button>
+              </div>
             </div>
           </div>
         </div>

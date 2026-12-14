@@ -7,10 +7,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import {
   ArrowLeft,
+  AudioLines,
   ChevronDown,
   ChevronUp,
   Compass,
   FileText,
+  Pause,
+  Play,
   RotateCw,
   Sun,
   Volume2,
@@ -18,8 +21,10 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_PAINTINGS } from '../data/defaultMuseumData';
+import { museumAudio } from '../lib/ambientAudio';
 import { formatBytes, resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from '../lib/driveService';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
+import { pausePersistedLobbyTv } from '../lib/lobbyTvMedia';
 import {
   LIGHTING_PRESETS,
   LIGHTING_PRESET_ORDER,
@@ -50,6 +55,8 @@ interface MuseumViewer3DProps {
   isMusicPlaying: boolean;
   onToggleMusic: () => void;
   onClose: () => void;
+  isGuidedTourActive?: boolean;
+  onAudioGuideEnded?: () => void;
 }
 
 const _camTargetPos = new THREE.Vector3();
@@ -604,6 +611,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   isMusicPlaying,
   onToggleMusic,
   onClose,
+  isGuidedTourActive = false,
+  onAudioGuideEnded,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
 
@@ -615,6 +624,15 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   const hasGlbModel = Boolean(exhibit.glbUrl && exhibit.glbUrl.trim().length > 0);
   const hasTurntableVideo =
     !hasGlbModel && Boolean(exhibit.turntableVideoUrl && exhibit.turntableVideoUrl.trim().length > 0);
+
+  const rawAudioGuideUrl = (exhibit.audioGuideUrl || '').trim();
+  const primaryAudioGuideUrl = rawAudioGuideUrl
+    ? resolveDriveMediaUrl(rawAudioGuideUrl, 'audio')
+    : '';
+  const fallbackAudioGuideUrl = rawAudioGuideUrl
+    ? resolveDriveMediaFallbackUrl(rawAudioGuideUrl, 'audio')
+    : null;
+  const hasAudioGuide = primaryAudioGuideUrl.length > 0;
 
   const [autoRotate, setAutoRotate] = useState(exhibit.autoRotateOnOpen !== false);
   const [turntableZoom, setTurntableZoom] = useState(1);
@@ -630,6 +648,10 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   } | null>(null);
   const [webglLost, setWebglLost] = useState(false);
   const [sceneRecoveryKey, setSceneRecoveryKey] = useState(0);
+  const [narrationState, setNarrationState] = useState<'idle' | 'playing' | 'paused' | 'ended' | 'error'>('idle');
+  const narrationAudioRef = useRef<HTMLAudioElement | null>(null);
+  const onAudioGuideEndedRef = useRef(onAudioGuideEnded);
+  onAudioGuideEndedRef.current = onAudioGuideEnded;
 
   const autoRotateRef = useRef(autoRotate);
   autoRotateRef.current = autoRotate;
@@ -646,6 +668,105 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     setAutoRotate(exhibit.autoRotateOnOpen !== false);
     setTurntableZoom(1);
   }, [configuredPreset, exhibit.id, exhibit.autoRotateOnOpen]);
+
+  // Play per-exhibit MP3 narration strictly when audioGuideUrl is present; remain silent otherwise
+  useEffect(() => {
+    if (!hasAudioGuide) {
+      setNarrationState('idle');
+      museumAudio.setDucked(false);
+      return;
+    }
+
+    let cancelled = false;
+    let usedFallback = false;
+    const audio = new Audio();
+    audio.preload = 'auto';
+    audio.volume = 0.95;
+    narrationAudioRef.current = audio;
+
+    // Pause lobby keep-alive TV so its soundtrack never clashes with exhibit voiceover
+    pausePersistedLobbyTv(350);
+
+    const handlePlaying = () => {
+      if (cancelled) return;
+      setNarrationState('playing');
+      museumAudio.setDucked(true);
+    };
+    const handlePause = () => {
+      if (cancelled || audio.ended) return;
+      setNarrationState('paused');
+      museumAudio.setDucked(false);
+    };
+    const handleEnded = () => {
+      if (cancelled) return;
+      setNarrationState('ended');
+      museumAudio.setDucked(false);
+      onAudioGuideEndedRef.current?.();
+    };
+    const handleError = () => {
+      if (cancelled) return;
+      if (!usedFallback && fallbackAudioGuideUrl && fallbackAudioGuideUrl !== primaryAudioGuideUrl) {
+        usedFallback = true;
+        audio.src = fallbackAudioGuideUrl;
+        void audio.play().catch(() => {
+          if (!cancelled) {
+            setNarrationState('error');
+            museumAudio.setDucked(false);
+          }
+        });
+        return;
+      }
+      setNarrationState('error');
+      museumAudio.setDucked(false);
+    };
+
+    audio.addEventListener('playing', handlePlaying);
+    audio.addEventListener('pause', handlePause);
+    audio.addEventListener('ended', handleEnded);
+    audio.addEventListener('error', handleError);
+
+    audio.src = primaryAudioGuideUrl;
+    void audio.play().catch(() => {
+      if (!cancelled) {
+        setNarrationState('paused');
+        museumAudio.setDucked(false);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      audio.removeEventListener('playing', handlePlaying);
+      audio.removeEventListener('pause', handlePause);
+      audio.removeEventListener('ended', handleEnded);
+      audio.removeEventListener('error', handleError);
+      try {
+        audio.pause();
+        audio.src = '';
+      } catch {
+        // ignore cleanup error
+      }
+      if (narrationAudioRef.current === audio) {
+        narrationAudioRef.current = null;
+      }
+      museumAudio.setDucked(false);
+    };
+  }, [exhibit.id, hasAudioGuide, primaryAudioGuideUrl, fallbackAudioGuideUrl]);
+
+  const handleToggleNarration = () => {
+    const audio = narrationAudioRef.current;
+    if (!audio || !hasAudioGuide) return;
+    if (narrationState === 'playing') {
+      audio.pause();
+    } else {
+      pausePersistedLobbyTv(300);
+      if (audio.ended || narrationState === 'ended') {
+        audio.currentTime = 0;
+      }
+      void audio.play().catch(() => {
+        setNarrationState('paused');
+      });
+    }
+  };
 
   const paintingsToDisplay =
     exhibit.paintings && exhibit.paintings.length > 0
@@ -2231,6 +2352,36 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
               <span>Đèn: {LIGHTING_PRESETS[activePreset].shortLabel}</span>
             </button>
 
+            {hasAudioGuide && (
+              <button
+                type="button"
+                onClick={handleToggleNarration}
+                title={
+                  narrationState === 'playing'
+                    ? 'Tạm dừng giọng đọc thuyết minh thiết bị'
+                    : 'Nghe thuyết minh thiết bị'
+                }
+                className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                  narrationState === 'playing'
+                    ? 'border border-sky-400/50 bg-sky-900/50 text-sky-100'
+                    : 'border border-sky-500/35 bg-sky-950/60 text-sky-200 hover:bg-sky-900/70'
+                }`}
+              >
+                {narrationState === 'playing' ? (
+                  <>
+                    <Pause className="h-3.5 w-3.5 text-sky-300" />
+                    <AudioLines className="h-3.5 w-3.5 animate-pulse text-sky-300" />
+                    <span>Đang thuyết minh</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-3.5 w-3.5 text-sky-300" />
+                    <span>{narrationState === 'ended' ? 'Nghe lại thuyết minh' : 'Thuyết minh'}</span>
+                  </>
+                )}
+              </button>
+            )}
+
             <button
               type="button"
               data-music-toggle="true"
@@ -2243,6 +2394,13 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
           </div>
         )}
       </div>
+
+      {isGuidedTourActive && hasAudioGuide && narrationState === 'playing' && (
+        <div className="pointer-events-none fixed right-4 top-20 z-20 hidden sm:flex items-center gap-2 rounded-full border border-sky-400/40 bg-[#121920]/90 px-3.5 py-1.5 text-xs text-sky-100 shadow-lg">
+          <AudioLines className="h-3.5 w-3.5 animate-pulse text-sky-300" />
+          <span>Đang phát thuyết minh thiết bị…</span>
+        </div>
+      )}
     </div>
   );
 };
