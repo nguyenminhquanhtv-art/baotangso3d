@@ -18,6 +18,7 @@ interface TurntableVideoStageProps {
   usePresetDefaults: boolean;
   title: string;
   transparentBackground?: boolean;
+  isGuidedTourActive?: boolean;
 }
 
 const TARGET_FRAME_COUNT = 36;
@@ -610,15 +611,19 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   usePresetDefaults,
   title,
   transparentBackground = false,
+  isGuidedTourActive = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const framesRef = useRef<HTMLCanvasElement[]>([]);
   const progressRef = useRef<number>(0);
+  const autoDirRef = useRef<1 | -1>(1);
   const velocityRef = useRef<number>(0);
   const isDraggingRef = useRef<boolean>(false);
   const lastPointerXRef = useRef<number>(0);
   const autoRotateRef = useRef<boolean>(autoRotate);
   autoRotateRef.current = autoRotate;
+  const guidedTourRef = useRef<boolean>(isGuidedTourActive);
+  guidedTourRef.current = isGuidedTourActive;
   const zoomRef = useRef<number>(zoomLevel);
   zoomRef.current = zoomLevel;
 
@@ -649,6 +654,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       setFallbackVideoMode(false);
       setErrorMsg(null);
       progressRef.current = 0;
+      autoDirRef.current = 1;
       velocityRef.current = 0;
       return;
     }
@@ -658,6 +664,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     setFallbackVideoMode(false);
     setErrorMsg(null);
     progressRef.current = 0;
+    autoDirRef.current = 1;
     velocityRef.current = 0;
 
     const video = document.createElement('video');
@@ -869,7 +876,16 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
           progressRef.current = (progressRef.current + velocityRef.current * dt + 10) % 1;
           velocityRef.current *= Math.pow(0.06, dt);
         } else if (autoRotateRef.current) {
-          progressRef.current = (progressRef.current + dt * 0.095) % 1;
+          const speed = guidedTourRef.current ? 0.14 : 0.11;
+          let next = progressRef.current + autoDirRef.current * dt * speed;
+          if (next >= 1) {
+            next = 1;
+            autoDirRef.current = -1;
+          } else if (next <= 0) {
+            next = 0;
+            autoDirRef.current = 1;
+          }
+          progressRef.current = next;
         }
       }
 
@@ -880,7 +896,12 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
 
       if (frames.length > 0) {
         const idx =
-          frames.length === 1 ? 0 : Math.floor(progressRef.current * frames.length) % frames.length;
+          frames.length === 1
+            ? 0
+            : Math.min(
+                frames.length - 1,
+                Math.max(0, Math.round(progressRef.current * (frames.length - 1)))
+              );
         const frame = frames[idx] || frames[0];
         const cssH = ch / dpr;
         const topSafe = Math.min(88, Math.max(24, Math.round(cssH * 0.14))) * dpr;
@@ -953,8 +974,20 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (!isDraggingRef.current && autoRotateRef.current && fallbackVideoRef.current) {
-        progressRef.current = (progressRef.current + dt * 0.095) % 1;
-        fallbackVideoRef.current.currentTime = progressRef.current * fallbackDuration;
+        const speed = guidedTourRef.current ? 0.14 : 0.11;
+        let next = progressRef.current + autoDirRef.current * dt * speed;
+        if (next >= 1) {
+          next = 1;
+          autoDirRef.current = -1;
+        } else if (next <= 0) {
+          next = 0;
+          autoDirRef.current = 1;
+        }
+        progressRef.current = next;
+        fallbackVideoRef.current.currentTime = Math.min(
+          Math.max(0, fallbackDuration - 0.04),
+          progressRef.current * fallbackDuration
+        );
       }
       rafId = requestAnimationFrame(step);
     };

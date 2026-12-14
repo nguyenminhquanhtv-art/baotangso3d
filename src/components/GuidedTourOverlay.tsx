@@ -73,32 +73,17 @@ export const TourPreloadModal: React.FC<TourPreloadModalProps> = ({
         </div>
 
         <p className="mt-4 font-tabular text-[11px] uppercase tracking-[0.2em] text-amber-400">
-          {isReady ? 'Chuẩn bị hoàn tất' : 'Guided Tour · Bảo tàng Số HTV'}
+          {isReady ? 'Chuẩn bị hoàn tất' : 'Guided Tour'}
         </p>
 
-        <h2 className="font-editorial mt-1.5 text-2xl font-semibold text-amber-50">
+        <h2 className="font-editorial mt-2 text-xl sm:text-2xl font-semibold leading-snug text-amber-50">
           {isReady
             ? 'Bảo tàng đã chuẩn bị xong!'
-            : 'Xin vui lòng đợi tí để Bảo tàng chuẩn bị'}
+            : 'Vui lòng đợi tí để bảo tàng chuẩn bị cho Tour tham quan tự động của bạn'}
         </h2>
 
-        <p className="mt-2 text-xs leading-relaxed text-stone-300">
-          {isReady
-            ? 'Toàn bộ mô hình 3D, tranh tư liệu và âm thanh thuyết minh đã được tải sẵn về máy. Bắt đầu hành trình tham quan ngay bây giờ!'
-            : 'Hệ thống đang tải sẵn toàn bộ mô hình 3D (.GLB), tranh tư liệu và thuyết minh (.MP3) về máy của bạn để tham quan mượt mà, không bị giật lag.'}
-        </p>
-
-        <div className="mt-5 space-y-2 text-left">
-          <div className="flex items-center justify-between text-xs">
-            <span className="truncate pr-2 text-amber-200/90">
-              {isReady ? 'Tất cả tư liệu đã sẵn sàng' : progress.currentLabel}
-            </span>
-            <span className="font-tabular shrink-0 font-semibold text-amber-300">
-              {isReady ? '100%' : `${progress.percent}%`}
-            </span>
-          </div>
-
-          <div className="h-2.5 w-full overflow-hidden rounded-full bg-stone-800">
+        <div className="mt-5 space-y-2">
+          <div className="h-2 w-full overflow-hidden rounded-full bg-stone-800">
             <div
               className={`h-full transition-all duration-300 ${
                 isReady ? 'bg-emerald-400' : 'museum-gold-sheen'
@@ -106,13 +91,9 @@ export const TourPreloadModal: React.FC<TourPreloadModalProps> = ({
               style={{ width: `${isReady ? 100 : progress.percent}%` }}
             />
           </div>
-
-          <div className="flex items-center justify-between font-tabular text-[11px] text-stone-400">
-            <span>
-              Đã tải: {isReady ? progress.totalCount : progress.completedCount}/{progress.totalCount} tệp
-            </span>
-            <span>{isReady ? 'Đang mở chuyến tham quan…' : 'Đang lưu bộ nhớ đệm'}</span>
-          </div>
+          <p className="font-tabular text-right text-[11px] font-medium text-amber-300/90">
+            {isReady ? '100%' : `${progress.percent}%`}
+          </p>
         </div>
 
         <div className="mt-6 flex items-center justify-center gap-2.5">

@@ -539,6 +539,32 @@ async function preloadAudioAsset(rawUrl: string, signal: AbortSignal): Promise<v
 async function preloadVideoMetadata(rawUrl: string, signal: AbortSignal): Promise<void> {
   const url = resolveDriveMediaUrl(rawUrl, 'video');
   if (!url) return;
+  const cacheKey = getGlbCacheKey(url);
+  try {
+    if (typeof window !== 'undefined' && 'caches' in window) {
+      const cache = await window.caches.open('htv-museum-mp4-v1');
+      const hit = await cache.match(cacheKey);
+      if (hit) return;
+      const res = await fetch(url, { signal });
+      if (res.ok) {
+        const blob = await res.blob();
+        if (blob.size > 64 && blob.size <= 45 * 1024 * 1024) {
+          await cache.put(
+            cacheKey,
+            new Response(blob, {
+              headers: {
+                'Content-Type': res.headers.get('content-type') || 'video/mp4',
+                'Cache-Control': 'public, max-age=604800',
+              },
+            })
+          );
+        }
+        return;
+      }
+    }
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError' || signal.aborted) throw err;
+  }
   await new Promise<void>((resolve) => {
     if (signal.aborted) {
       resolve();

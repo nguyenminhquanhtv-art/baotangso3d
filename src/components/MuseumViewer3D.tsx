@@ -57,6 +57,7 @@ interface MuseumViewer3DProps {
   onClose: () => void;
   isGuidedTourActive?: boolean;
   onAudioGuideEnded?: () => void;
+  onAudioGuideStatusChange?: (status: 'idle' | 'playing' | 'paused' | 'ended' | 'error') => void;
 }
 
 const _camTargetPos = new THREE.Vector3();
@@ -613,6 +614,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   onClose,
   isGuidedTourActive = false,
   onAudioGuideEnded,
+  onAudioGuideStatusChange,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
 
@@ -634,7 +636,9 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     : null;
   const hasAudioGuide = primaryAudioGuideUrl.length > 0;
 
-  const [autoRotate, setAutoRotate] = useState(exhibit.autoRotateOnOpen !== false);
+  const [autoRotate, setAutoRotate] = useState(
+    isGuidedTourActive || exhibit.autoRotateOnOpen !== false
+  );
   const [turntableZoom, setTurntableZoom] = useState(1);
   const [activePreset, setActivePreset] = useState<ExhibitLightingPreset>(configuredPreset);
   const [usePresetDefaults, setUsePresetDefaults] = useState(false);
@@ -652,6 +656,13 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   const narrationAudioRef = useRef<HTMLAudioElement | null>(null);
   const onAudioGuideEndedRef = useRef(onAudioGuideEnded);
   onAudioGuideEndedRef.current = onAudioGuideEnded;
+  const onAudioGuideStatusChangeRef = useRef(onAudioGuideStatusChange);
+  onAudioGuideStatusChangeRef.current = onAudioGuideStatusChange;
+
+  const updateNarrationState = (next: 'idle' | 'playing' | 'paused' | 'ended' | 'error') => {
+    setNarrationState(next);
+    onAudioGuideStatusChangeRef.current?.(next);
+  };
 
   const autoRotateRef = useRef(autoRotate);
   autoRotateRef.current = autoRotate;
@@ -665,14 +676,14 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   useEffect(() => {
     setActivePreset(configuredPreset);
     setUsePresetDefaults(false);
-    setAutoRotate(exhibit.autoRotateOnOpen !== false);
+    setAutoRotate(isGuidedTourActive || exhibit.autoRotateOnOpen !== false);
     setTurntableZoom(1);
-  }, [configuredPreset, exhibit.id, exhibit.autoRotateOnOpen]);
+  }, [configuredPreset, exhibit.id, exhibit.autoRotateOnOpen, isGuidedTourActive]);
 
   // Play per-exhibit MP3 narration strictly when audioGuideUrl is present; remain silent otherwise
   useEffect(() => {
     if (!hasAudioGuide) {
-      setNarrationState('idle');
+      updateNarrationState('idle');
       museumAudio.setDucked(false);
       return;
     }
@@ -689,17 +700,17 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
     const handlePlaying = () => {
       if (cancelled) return;
-      setNarrationState('playing');
+      updateNarrationState('playing');
       museumAudio.setDucked(true);
     };
     const handlePause = () => {
       if (cancelled || audio.ended) return;
-      setNarrationState('paused');
+      updateNarrationState('paused');
       museumAudio.setDucked(false);
     };
     const handleEnded = () => {
       if (cancelled) return;
-      setNarrationState('ended');
+      updateNarrationState('ended');
       museumAudio.setDucked(false);
       onAudioGuideEndedRef.current?.();
     };
@@ -710,13 +721,13 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         audio.src = fallbackAudioGuideUrl;
         void audio.play().catch(() => {
           if (!cancelled) {
-            setNarrationState('error');
+            updateNarrationState('error');
             museumAudio.setDucked(false);
           }
         });
         return;
       }
-      setNarrationState('error');
+      updateNarrationState('error');
       museumAudio.setDucked(false);
     };
 
@@ -728,7 +739,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     audio.src = primaryAudioGuideUrl;
     void audio.play().catch(() => {
       if (!cancelled) {
-        setNarrationState('paused');
+        updateNarrationState('paused');
         museumAudio.setDucked(false);
       }
     });
@@ -763,7 +774,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         audio.currentTime = 0;
       }
       void audio.play().catch(() => {
-        setNarrationState('paused');
+        updateNarrationState('paused');
       });
     }
   };
@@ -2027,6 +2038,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
               usePresetDefaults={usePresetDefaults}
               title={exhibit.title}
               transparentBackground
+              isGuidedTourActive={isGuidedTourActive}
             />
           </div>
 

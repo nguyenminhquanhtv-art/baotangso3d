@@ -178,11 +178,14 @@ function MuseumApp() {
   const [tourStepIndex, setTourStepIndex] = useState(0);
   const [tourPaused, setTourPaused] = useState(false);
   const [tourTransitioning, setTourTransitioning] = useState(false);
+  const [viewerAudioStatus, setViewerAudioStatus] = useState<
+    'idle' | 'playing' | 'paused' | 'ended' | 'error'
+  >('idle');
   const [tourPreloadProgress, setTourPreloadProgress] = useState<TourPreloadProgress>({
     completedCount: 0,
     totalCount: 0,
     percent: 0,
-    currentLabel: 'Đang kiểm tra dữ liệu bảo tàng…',
+    currentLabel: '',
     failedCount: 0,
   });
   const tourPreloadAbortRef = useRef<AbortController | null>(null);
@@ -325,18 +328,6 @@ function MuseumApp() {
       durationMs: 4800,
     });
 
-    if (settings.lobbyTvVideoUrl && settings.lobbyTvVideoUrl.trim().length > 0) {
-      steps.push({
-        id: 'lobby-tv',
-        room: 'lobby',
-        kind: 'lobby-tv',
-        title: settings.lobbyTvVideoTitle || 'Tivi Tư liệu Đại sảnh 16:9',
-        subtitle: 'Phát tư liệu giới thiệu lịch sử Đài Truyền hình TP.HCM ngay tại Đại sảnh.',
-        roomLabel: 'Đại sảnh 3D',
-        durationMs: 6500,
-      });
-    }
-
     lobbyHistory.slice(0, 4).forEach((p, idx) => {
       steps.push({
         id: `lobby-painting-${idx}`,
@@ -364,9 +355,10 @@ function MuseumApp() {
       });
     });
 
-    // 3. Phòng Thiết bị Cổ + 360° Viewer (kèm thuyết minh MP3 nếu có)
+    // 3. Phòng Thiết bị Cổ + 360° Viewer (chỉ phát thuyết minh MP3 từng thiết bị, video xoay tới-lùi nếu không có GLB)
     exhibits.forEach((ex, idx) => {
       const hasAudio = Boolean(ex.audioGuideUrl && ex.audioGuideUrl.trim().length > 0);
+      const hasVideoOnly = !ex.glbUrl?.trim() && Boolean(ex.turntableVideoUrl?.trim());
       steps.push({
         id: `exhibit-corridor-${ex.id}`,
         room: 'exhibits',
@@ -384,13 +376,15 @@ function MuseumApp() {
         kind: 'exhibit-viewer',
         title: ex.title,
         subtitle: hasAudio
-          ? 'Đang mở mô hình 3D 360° và phát lời thuyết minh thiết bị…'
+          ? 'Đang mở thiết bị và phát thuyết minh…'
+          : hasVideoOnly
+          ? 'Đang xoay tiến & lùi tự động để quan sát rõ các mặt thiết bị…'
           : `${ex.accessionCode} · ${ex.era}${ex.manufacturer ? ` · ${ex.manufacturer}` : ''}`,
         roomLabel: rightTitle,
         itemIndex: idx,
         exhibitId: ex.id,
         hasAudioGuide: hasAudio,
-        durationMs: hasAudio ? 120000 : 7500,
+        durationMs: hasAudio ? 0 : hasVideoOnly ? 14500 : 7500,
       });
     });
 
@@ -443,12 +437,26 @@ function MuseumApp() {
     setTourPhase('idle');
     setTourPaused(false);
     setTourTransitioning(false);
+    setViewerAudioStatus('idle');
+  };
+
+  const stopTvAndMusicForTour = () => {
+    setLobbyTvKeepAlive(false);
+    persistedLobbyTvState.userStopped = true;
+    pausePersistedLobbyTv(0);
+    hallActionsRef.current?.setLobbyTvPlaying(false);
+    if (museumAudio.getPlaying()) {
+      museumAudio.stop();
+    }
+    museumAudio.setDucked(false);
+    setIsMusicPlaying(false);
   };
 
   const handleStartGuidedTour = async () => {
     if (isMaintenanceLocked || tourPhase === 'preloading') return;
 
     exitGuidedTour();
+    stopTvAndMusicForTour();
     hallActionsRef.current?.closeModals();
     setSelectedExhibit(null);
 
@@ -458,32 +466,32 @@ function MuseumApp() {
         items.push({
           kind: 'glb',
           rawUrl: ex.glbUrl,
-          label: `Mô hình 3D: ${ex.title}`,
+          label: ex.title,
         });
       } else if (ex.turntableVideoUrl?.trim()) {
         items.push({
           kind: 'video',
           rawUrl: ex.turntableVideoUrl,
-          label: `Video xoay 360°: ${ex.title}`,
+          label: ex.title,
         });
       }
       if (ex.audioGuideUrl?.trim()) {
         items.push({
           kind: 'audio',
           rawUrl: ex.audioGuideUrl,
-          label: `Thuyết minh MP3: ${ex.title}`,
+          label: ex.title,
         });
       }
       if (ex.thumbnailUrl?.trim()) {
         items.push({
           kind: 'image',
           rawUrl: ex.thumbnailUrl,
-          label: `Ảnh thiết bị: ${ex.title}`,
+          label: ex.title,
         });
       }
       (ex.paintings || []).forEach((p) => {
         if (p.imageUrl?.trim()) {
-          items.push({ kind: 'image', rawUrl: p.imageUrl, label: `Tranh: ${p.title}` });
+          items.push({ kind: 'image', rawUrl: p.imageUrl, label: p.title });
         }
       });
     });
@@ -494,7 +502,7 @@ function MuseumApp() {
         : DEFAULT_LOBBY_HISTORY_PAINTINGS;
     lobbyHistory.forEach((p) => {
       if (p.imageUrl?.trim()) {
-        items.push({ kind: 'image', rawUrl: p.imageUrl, label: `Tư liệu Đại sảnh: ${p.title}` });
+        items.push({ kind: 'image', rawUrl: p.imageUrl, label: p.title });
       }
     });
 
@@ -506,13 +514,9 @@ function MuseumApp() {
         : DEFAULT_PAINTINGS;
     artPaintings.forEach((p) => {
       if (p.imageUrl?.trim()) {
-        items.push({ kind: 'image', rawUrl: p.imageUrl, label: `Tranh triển lãm: ${p.title}` });
+        items.push({ kind: 'image', rawUrl: p.imageUrl, label: p.title });
       }
     });
-
-    if (settings.bgMusicUrl?.trim()) {
-      items.push({ kind: 'audio', rawUrl: settings.bgMusicUrl, label: 'Nhạc nền bảo tàng' });
-    }
 
     const controller = new AbortController();
     tourPreloadAbortRef.current = controller;
@@ -520,7 +524,7 @@ function MuseumApp() {
       completedCount: 0,
       totalCount: items.length,
       percent: 0,
-      currentLabel: 'Đang kết nối tải dữ liệu 3D…',
+      currentLabel: '',
       failedCount: 0,
     });
     setTourPhase('preloading');
@@ -532,12 +536,10 @@ function MuseumApp() {
       if (controller.signal.aborted) return;
       setTourPhase('ready_notice');
       tourReadyTimerRef.current = window.setTimeout(() => {
+        stopTvAndMusicForTour();
         setTourStepIndex(0);
         setTourPaused(false);
         setTourPhase('active');
-        if (!museumAudio.getPlaying() && resolvedMusicUrl) {
-          void museumAudio.play(resolvedMusicUrl).then((playing) => setIsMusicPlaying(playing));
-        }
       }, 1500);
     } catch (err) {
       if ((err as Error)?.name === 'AbortError' || controller.signal.aborted) {
@@ -545,6 +547,7 @@ function MuseumApp() {
       }
       setTourPhase('ready_notice');
       tourReadyTimerRef.current = window.setTimeout(() => {
+        stopTvAndMusicForTour();
         setTourStepIndex(0);
         setTourPaused(false);
         setTourPhase('active');
@@ -564,6 +567,9 @@ function MuseumApp() {
     }
     if (tourPhase !== 'active') return;
 
+    // Keep Lobby TV and ambient music stopped throughout Guided Tour so only exhibit narrations play
+    stopTvAndMusicForTour();
+
     const step = tourSteps[tourStepIndex];
     if (!step) {
       exitGuidedTour();
@@ -575,6 +581,7 @@ function MuseumApp() {
       selectedExhibit !== null &&
       (step.kind !== 'exhibit-viewer' || selectedExhibit.id !== step.exhibitId)
     ) {
+      setViewerAudioStatus('idle');
       setSelectedExhibit(null);
       return;
     }
@@ -582,9 +589,6 @@ function MuseumApp() {
     // Move to the target room first if we're in a different room
     if (currentRoom !== step.room) {
       setTourTransitioning(true);
-      if (step.room !== 'lobby') {
-        pausePersistedLobbyTv(350);
-      }
       if (
         currentRoom === 'lobby' &&
         step.room !== 'lobby' &&
@@ -612,15 +616,29 @@ function MuseumApp() {
         return;
       }
       if (selectedExhibit?.id !== targetExhibit.id) {
+        setViewerAudioStatus('idle');
         setSelectedExhibitOrigin('exhibits');
         setSelectedExhibit(targetExhibit);
         void recordVisitEvent('viewer360');
         return;
       }
-      if (!tourPaused && step.durationMs > 0) {
-        tourStepTimerRef.current = window.setTimeout(() => {
-          setTourStepIndex((idx) => idx + 1);
-        }, step.durationMs);
+      if (!tourPaused) {
+        if (step.hasAudioGuide) {
+          // Wait until MP3 narration finishes; handle ended-while-paused or load error cleanly
+          if (viewerAudioStatus === 'ended') {
+            tourStepTimerRef.current = window.setTimeout(() => {
+              setTourStepIndex((idx) => idx + 1);
+            }, 900);
+          } else if (viewerAudioStatus === 'error') {
+            tourStepTimerRef.current = window.setTimeout(() => {
+              setTourStepIndex((idx) => idx + 1);
+            }, 6000);
+          }
+        } else if (step.durationMs > 0) {
+          tourStepTimerRef.current = window.setTimeout(() => {
+            setTourStepIndex((idx) => idx + 1);
+          }, step.durationMs);
+        }
       }
       return;
     }
@@ -635,7 +653,6 @@ function MuseumApp() {
         actions.focusLobbyVitrine();
       } else if (step.kind === 'lobby-tv') {
         actions.focusLobbyTv();
-        actions.setLobbyTvPlaying(true);
       } else if (step.kind === 'lobby-painting') {
         actions.focusLobbyPainting(step.itemIndex ?? 0);
       } else if (step.kind === 'wing-painting' || step.kind === 'exhibit-corridor' || step.kind === 'guestbook-photo') {
@@ -661,7 +678,16 @@ function MuseumApp() {
         tourActionDelayRef.current = null;
       }
     };
-  }, [tourPhase, tourStepIndex, tourSteps, currentRoom, selectedExhibit, tourPaused, exhibits]);
+  }, [
+    tourPhase,
+    tourStepIndex,
+    tourSteps,
+    currentRoom,
+    selectedExhibit,
+    tourPaused,
+    viewerAudioStatus,
+    exhibits,
+  ]);
 
   const handleMaintenanceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1121,6 +1147,7 @@ function MuseumApp() {
                 isMusicPlaying={isMusicPlaying}
                 onToggleMusic={handleToggleMusic}
                 isGuidedTourActive={tourPhase === 'active'}
+                onAudioGuideStatusChange={setViewerAudioStatus}
                 onAudioGuideEnded={() => {
                   if (tourPhase === 'active' && !tourPaused) {
                     const currentStep = tourSteps[tourStepIndex];
@@ -1163,12 +1190,10 @@ function MuseumApp() {
                   window.clearTimeout(tourReadyTimerRef.current);
                   tourReadyTimerRef.current = null;
                 }
+                stopTvAndMusicForTour();
                 setTourStepIndex(0);
                 setTourPaused(false);
                 setTourPhase('active');
-                if (!museumAudio.getPlaying() && resolvedMusicUrl) {
-                  void museumAudio.play(resolvedMusicUrl).then((playing) => setIsMusicPlaying(playing));
-                }
               }}
             />
           )}

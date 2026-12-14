@@ -1541,6 +1541,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
+  const isGuidedTourActiveRef = useRef(isGuidedTourActive);
+  isGuidedTourActiveRef.current = isGuidedTourActive;
   const focusedLobbyPaintingIdxRef = useRef<number | null>(null);
   focusedLobbyPaintingIdxRef.current = focusedLobbyPaintingIdx;
 
@@ -4958,7 +4960,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         persistedLobbyTvState.url = resolvedLobbyTvUrl;
         persistedLobbyTvState.currentTime = 0;
         persistedLobbyTvState.pausedForSideRoom = false;
-        persistedLobbyTvState.userStopped = false;
+        persistedLobbyTvState.userStopped = isGuidedTourActiveRef.current;
       }
 
       const tvGroup = new THREE.Group();
@@ -5486,7 +5488,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       };
 
       // Auto-start or seamlessly reattach the 16:9 Lobby TV once scene, controls, and render loop are initialized
-      if (resolvedLobbyTvUrl && !persistedLobbyTvState.userStopped) {
+      if (resolvedLobbyTvUrl && !persistedLobbyTvState.userStopped && !isGuidedTourActiveRef.current) {
         const shouldResume =
           persistedLobbyTvState.pausedForSideRoom ||
           Boolean(
@@ -7070,8 +7072,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             persistedLobbyTvState.currentTime = Number.isFinite(tvVideoEl.currentTime)
               ? tvVideoEl.currentTime
               : persistedLobbyTvState.currentTime;
-            persistedLobbyTvState.pausedForSideRoom = true;
-            persistedLobbyTvState.userStopped = false;
+            persistedLobbyTvState.pausedForSideRoom = !isGuidedTourActiveRef.current;
+            persistedLobbyTvState.userStopped = isGuidedTourActiveRef.current;
             try {
               tvVideoEl.pause();
               tvVideoEl.volume = 1;
