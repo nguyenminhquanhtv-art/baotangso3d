@@ -457,7 +457,7 @@ export async function loadGlbArrayBufferWithChunks(
 }
 
 export interface TourPreloadItem {
-  kind: 'glb' | 'audio' | 'image' | 'video';
+  kind: 'glb' | 'image' | 'video';
   rawUrl: string;
   label: string;
 }
@@ -499,41 +499,6 @@ async function preloadImageAsset(rawUrl: string, signal: AbortSignal): Promise<v
     img.onerror = done;
     img.src = url;
   });
-}
-
-async function preloadAudioAsset(rawUrl: string, signal: AbortSignal): Promise<void> {
-  const url = resolveDriveMediaUrl(rawUrl, 'audio');
-  if (!url) return;
-  const cacheKey = getGlbCacheKey(url);
-  try {
-    if (typeof window !== 'undefined' && 'caches' in window) {
-      const cache = await window.caches.open(GLB_CACHE_NAME);
-      const hit = await cache.match(cacheKey);
-      if (hit) return;
-      const res = await fetch(url, { signal });
-      if (res.ok) {
-        const blob = await res.blob();
-        if (blob.size > 0 && blob.size <= 30 * 1024 * 1024) {
-          await cache.put(
-            cacheKey,
-            new Response(blob, {
-              headers: {
-                'Content-Type': res.headers.get('content-type') || 'audio/mpeg',
-                'Cache-Control': 'public, max-age=604800',
-              },
-            })
-          );
-        }
-        return;
-      }
-    }
-  } catch (err) {
-    if ((err as Error)?.name === 'AbortError' || signal.aborted) throw err;
-  }
-  const res = await fetch(url, { signal });
-  if (res.ok) {
-    await res.arrayBuffer();
-  }
 }
 
 function isLegacyIOSBrowser(): boolean {
@@ -653,12 +618,11 @@ export async function preloadMuseumTourAssets(
     queue.push({ ...item, rawUrl: trimmed });
   }
 
-  // Prioritize GLB models and audio narration first so progress reflects heavy downloads clearly
+  // Prioritize GLB models first so progress reflects heavy downloads clearly
   const orderWeight: Record<TourPreloadItem['kind'], number> = {
     glb: 0,
-    audio: 1,
-    video: 2,
-    image: 3,
+    video: 1,
+    image: 2,
   };
   queue.sort((a, b) => orderWeight[a.kind] - orderWeight[b.kind]);
 
@@ -713,8 +677,6 @@ export async function preloadMuseumTourAssets(
             activeFractions.set(idx, Math.max(0, Math.min(0.99, pct / 100)));
             emitProgress(item.label);
           });
-        } else if (item.kind === 'audio') {
-          await preloadAudioAsset(item.rawUrl, signal);
         } else if (item.kind === 'video') {
           await preloadVideoMetadata(item.rawUrl, signal);
         } else {

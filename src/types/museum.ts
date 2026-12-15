@@ -136,10 +136,6 @@ export interface MuseumExhibit {
   turntableFileSize?: number;
   turntableChromaRemove?: boolean;
   turntableCropMargin?: number;
-  audioGuideUrl?: string;
-  audioGuideDriveId?: string;
-  audioGuideFileName?: string;
-  audioGuideFileSize?: number;
   paintings: GalleryPainting[];
   customFields: CustomFieldValue[];
   featured: boolean;

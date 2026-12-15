@@ -3,6 +3,7 @@ export interface PersistedLobbyTvState {
   currentTime: number;
   pausedForSideRoom: boolean;
   userStopped: boolean;
+  isAutoMutedPending: boolean;
   videoEl: HTMLVideoElement | null;
 }
 
@@ -11,11 +12,14 @@ export const persistedLobbyTvState: PersistedLobbyTvState = {
   currentTime: 0,
   pausedForSideRoom: false,
   userStopped: false,
+  isAutoMutedPending: false,
   videoEl: null,
 };
 
-let keepLobbyTvAliveAcrossUnmount = false;
+let keepLobbyTvAliveAcrossUnmount = true;
 let activeFadeFrameId = 0;
+let lobbyTvHostEl: HTMLDivElement | null = null;
+let autoUnmuteCleanup: (() => void) | null = null;
 
 export function setLobbyTvKeepAlive(keepAlive: boolean) {
   keepLobbyTvAliveAcrossUnmount = keepAlive;
@@ -23,6 +27,71 @@ export function setLobbyTvKeepAlive(keepAlive: boolean) {
 
 export function getLobbyTvKeepAlive(): boolean {
   return keepLobbyTvAliveAcrossUnmount;
+}
+
+export function ensureLobbyTvVideoHost(videoEl: HTMLVideoElement) {
+  if (typeof document === 'undefined') return;
+  if (!lobbyTvHostEl || !lobbyTvHostEl.isConnected) {
+    lobbyTvHostEl = document.createElement('div');
+    lobbyTvHostEl.setAttribute('aria-hidden', 'true');
+    lobbyTvHostEl.style.position = 'fixed';
+    lobbyTvHostEl.style.left = '-8px';
+    lobbyTvHostEl.style.bottom = '-8px';
+    lobbyTvHostEl.style.width = '2px';
+    lobbyTvHostEl.style.height = '2px';
+    lobbyTvHostEl.style.opacity = '0.001';
+    lobbyTvHostEl.style.overflow = 'hidden';
+    lobbyTvHostEl.style.pointerEvents = 'none';
+    lobbyTvHostEl.style.zIndex = '-1';
+    document.body.appendChild(lobbyTvHostEl);
+  }
+  if (videoEl.parentNode !== lobbyTvHostEl) {
+    lobbyTvHostEl.appendChild(videoEl);
+  }
+}
+
+export function clearLobbyTvAutoUnmute() {
+  if (autoUnmuteCleanup) {
+    autoUnmuteCleanup();
+    autoUnmuteCleanup = null;
+  }
+  persistedLobbyTvState.isAutoMutedPending = false;
+}
+
+export function attachLobbyTvAutoUnmute(
+  videoEl: HTMLVideoElement,
+  onUnlocked?: () => void
+) {
+  clearLobbyTvAutoUnmute();
+  if (typeof window === 'undefined') return;
+  persistedLobbyTvState.isAutoMutedPending = true;
+
+  const unlockSound = () => {
+    clearLobbyTvAutoUnmute();
+    if (persistedLobbyTvState.videoEl !== videoEl || persistedLobbyTvState.userStopped) {
+      return;
+    }
+    try {
+      videoEl.muted = false;
+      videoEl.volume = 1;
+      if (videoEl.paused) {
+        void videoEl.play().catch(() => undefined);
+      }
+    } catch {
+      // ignore
+    }
+    onUnlocked?.();
+  };
+
+  window.addEventListener('pointerdown', unlockSound, { passive: true });
+  window.addEventListener('touchstart', unlockSound, { passive: true });
+  window.addEventListener('keydown', unlockSound, { passive: true });
+
+  autoUnmuteCleanup = () => {
+    window.removeEventListener('pointerdown', unlockSound);
+    window.removeEventListener('touchstart', unlockSound);
+    window.removeEventListener('keydown', unlockSound);
+  };
 }
 
 export function cancelLobbyTvFade() {
@@ -83,12 +152,11 @@ export function startLobbyTvVolumeRamp(
 }
 
 export function pausePersistedLobbyTv(smoothFadeMs = 900) {
-  keepLobbyTvAliveAcrossUnmount = false;
+  clearLobbyTvAutoUnmute();
   const activeVideo = persistedLobbyTvState.videoEl;
   if (!activeVideo) return;
 
   persistedLobbyTvState.pausedForSideRoom = true;
-  persistedLobbyTvState.userStopped = false;
 
   if (!activeVideo.paused && !activeVideo.muted && smoothFadeMs > 0) {
     const initialVol = Number.isFinite(activeVideo.volume) ? activeVideo.volume : 1;
@@ -119,20 +187,27 @@ export function pausePersistedLobbyTv(smoothFadeMs = 900) {
 
 export function disposePersistedLobbyTv() {
   cancelLobbyTvFade();
-  keepLobbyTvAliveAcrossUnmount = false;
+  clearLobbyTvAutoUnmute();
   const activeVideo = persistedLobbyTvState.videoEl;
   persistedLobbyTvState.videoEl = null;
-  if (!activeVideo) return;
-
-  if (Number.isFinite(activeVideo.currentTime)) {
-    persistedLobbyTvState.currentTime = activeVideo.currentTime;
+  if (activeVideo) {
+    if (Number.isFinite(activeVideo.currentTime)) {
+      persistedLobbyTvState.currentTime = activeVideo.currentTime;
+    }
+    try {
+      activeVideo.pause();
+      activeVideo.onerror = null;
+      activeVideo.removeAttribute('src');
+      activeVideo.load();
+      if (activeVideo.parentNode) {
+        activeVideo.parentNode.removeChild(activeVideo);
+      }
+    } catch {
+      // ignore
+    }
   }
-  try {
-    activeVideo.pause();
-    activeVideo.onerror = null;
-    activeVideo.removeAttribute('src');
-    activeVideo.load();
-  } catch {
-    // ignore
+  if (lobbyTvHostEl && lobbyTvHostEl.parentNode) {
+    lobbyTvHostEl.parentNode.removeChild(lobbyTvHostEl);
+    lobbyTvHostEl = null;
   }
 }

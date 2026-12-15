@@ -471,10 +471,6 @@ function mapExhibitDoc(id: string, raw: Record<string, unknown>): MuseumExhibit 
       typeof raw.turntableCropMargin === 'number' && Number.isFinite(raw.turntableCropMargin)
         ? Math.min(0.25, Math.max(0, Math.round(raw.turntableCropMargin * 100) / 100))
         : 0,
-    audioGuideUrl: sanitizeString(raw.audioGuideUrl, 1000, ''),
-    audioGuideDriveId: sanitizeString(raw.audioGuideDriveId, 128, ''),
-    audioGuideFileName: sanitizeString(raw.audioGuideFileName, 255, ''),
-    audioGuideFileSize: typeof raw.audioGuideFileSize === 'number' ? raw.audioGuideFileSize : 0,
     paintings: Array.isArray(raw.paintings) ? raw.paintings.slice(0, 8) : [],
     customFields: Array.isArray(raw.customFields) ? raw.customFields.slice(0, 15) : [],
     featured: Boolean(raw.featured),
@@ -782,10 +778,6 @@ export async function saveExhibit(
       typeof exhibit.turntableCropMargin === 'number' && Number.isFinite(exhibit.turntableCropMargin)
         ? Math.min(0.25, Math.max(0, Math.round(exhibit.turntableCropMargin * 100) / 100))
         : 0,
-    audioGuideUrl: sanitizeString((exhibit.audioGuideUrl || '').trim(), 1000, ''),
-    audioGuideDriveId: sanitizeString((exhibit.audioGuideDriveId || '').trim(), 128, ''),
-    audioGuideFileName: sanitizeString((exhibit.audioGuideFileName || '').trim(), 255, ''),
-    audioGuideFileSize: Math.max(0, Number(exhibit.audioGuideFileSize) || 0),
     paintings: exhibit.paintings.slice(0, 8).map((p) => {
       const tfs = sanitizeFontSize(p.titleFontSize);
       const tcol = sanitizeColorHex(p.titleColor);

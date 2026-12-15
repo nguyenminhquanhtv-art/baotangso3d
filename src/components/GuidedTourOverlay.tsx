@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  AudioLines,
   Camera,
   CheckCircle2,
   Compass,
@@ -36,7 +35,6 @@ export interface GuidedTourStep {
   isFinalRoom?: boolean;
   itemIndex?: number;
   exhibitId?: string;
-  hasAudioGuide?: boolean;
   durationMs: number;
 }
 
@@ -177,11 +175,6 @@ export const TourHudBar: React.FC<TourHudBarProps> = ({
             <h3 className="font-editorial min-w-0 flex-1 truncate text-sm font-semibold text-amber-50">
               {step.title}
             </h3>
-            {step.kind === 'exhibit-viewer' && step.hasAudioGuide && (
-              <span title="Đang thuyết minh MP3" className="shrink-0 text-sky-300">
-                <AudioLines className="h-3.5 w-3.5" />
-              </span>
-            )}
           </div>
 
           {step.kind === 'guestbook-photobooth' && onOpenPhotobooth && (

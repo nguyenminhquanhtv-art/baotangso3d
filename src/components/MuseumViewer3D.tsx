@@ -7,13 +7,10 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
 import {
   ArrowLeft,
-  AudioLines,
   ChevronDown,
   ChevronUp,
   Compass,
   FileText,
-  Pause,
-  Play,
   RotateCw,
   Sun,
   Volume2,
@@ -21,10 +18,8 @@ import {
   X,
 } from 'lucide-react';
 import { DEFAULT_PAINTINGS } from '../data/defaultMuseumData';
-import { museumAudio } from '../lib/ambientAudio';
 import { formatBytes, resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from '../lib/driveService';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
-import { pausePersistedLobbyTv } from '../lib/lobbyTvMedia';
 import {
   LIGHTING_PRESETS,
   LIGHTING_PRESET_ORDER,
@@ -56,37 +51,112 @@ interface MuseumViewer3DProps {
   onToggleMusic: () => void;
   onClose: () => void;
   isGuidedTourActive?: boolean;
-  onAudioGuideEnded?: () => void;
-  onAudioGuideStatusChange?: (status: 'idle' | 'playing' | 'paused' | 'ended' | 'error') => void;
 }
 
 const _camTargetPos = new THREE.Vector3();
 const _orbitTarget = new THREE.Vector3();
 
+let cachedSoftwareGlViewer: boolean | null = null;
 function detectSoftwareGl(): boolean {
+  if (cachedSoftwareGlViewer !== null) return cachedSoftwareGlViewer;
   try {
     const canvas = document.createElement('canvas');
     const gl = canvas.getContext('webgl2');
-    if (!gl) return true;
+    if (!gl) {
+      cachedSoftwareGlViewer = true;
+      return true;
+    }
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param));
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    cachedSoftwareGlViewer = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    return cachedSoftwareGlViewer;
   } catch {
+    cachedSoftwareGlViewer = true;
     return true;
   }
 }
 
+let cachedMobileDeviceViewer: boolean | null = null;
 function detectMobileDevice(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  if (/Android|iPhone|iPad|iPod|Mobile|Zalo|FBAN|FBAV|Line/i.test(ua)) return true;
-  try {
-    return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
-  } catch {
+  if (cachedMobileDeviceViewer !== null) return cachedMobileDeviceViewer;
+  if (typeof navigator === 'undefined') {
+    cachedMobileDeviceViewer = false;
     return false;
   }
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile|Zalo|FBAN|FBAV|Line/i.test(ua)) {
+    cachedMobileDeviceViewer = true;
+    return true;
+  }
+  try {
+    cachedMobileDeviceViewer = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+    return cachedMobileDeviceViewer;
+  } catch {
+    cachedMobileDeviceViewer = false;
+    return false;
+  }
+}
+
+function isLegacyIOSViewer(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (!/iPhone|iPad|iPod/i.test(ua)) return false;
+  const m = ua.match(/OS\s+(\d+)[_\d]*/i);
+  const major = m ? Number(m[1]) : 99;
+  return Number.isFinite(major) && major <= 13;
+}
+
+function clampGltfModelTextures(root: THREE.Object3D, maxDim: number, maxAniso: number): void {
+  const seenTextures = new Set<THREE.Texture>();
+  const mapKeys: Array<keyof THREE.MeshStandardMaterial> = [
+    'map',
+    'normalMap',
+    'roughnessMap',
+    'metalnessMap',
+    'emissiveMap',
+    'aoMap',
+    'bumpMap',
+    'alphaMap',
+  ];
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of mats) {
+      const std = mat as THREE.MeshStandardMaterial;
+      for (const key of mapKeys) {
+        const tex = std[key] as THREE.Texture | null | undefined;
+        if (!tex || seenTextures.has(tex)) continue;
+        seenTextures.add(tex);
+        tex.anisotropy = Math.min(tex.anisotropy || 1, maxAniso);
+        const img = tex.image as { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number; close?: () => void } | undefined;
+        if (!img) continue;
+        const w = img.naturalWidth || img.width || 0;
+        const h = img.naturalHeight || img.height || 0;
+        if (w > 0 && h > 0 && Math.max(w, h) > maxDim) {
+          const scale = maxDim / Math.max(w, h);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(w * scale));
+          canvas.height = Math.max(1, Math.round(h * scale));
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            try {
+              ctx.drawImage(img as CanvasImageSource, 0, 0, canvas.width, canvas.height);
+              if (typeof img.close === 'function') {
+                img.close();
+              }
+              tex.image = canvas;
+              tex.needsUpdate = true;
+            } catch {
+              // ignore non-drawable image sources
+            }
+          }
+        }
+      }
+    }
+  });
 }
 
 function downscaleTextureSource(
@@ -613,8 +683,6 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   onToggleMusic,
   onClose,
   isGuidedTourActive = false,
-  onAudioGuideEnded,
-  onAudioGuideStatusChange,
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
 
@@ -626,15 +694,6 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   const hasGlbModel = Boolean(exhibit.glbUrl && exhibit.glbUrl.trim().length > 0);
   const hasTurntableVideo =
     !hasGlbModel && Boolean(exhibit.turntableVideoUrl && exhibit.turntableVideoUrl.trim().length > 0);
-
-  const rawAudioGuideUrl = (exhibit.audioGuideUrl || '').trim();
-  const primaryAudioGuideUrl = rawAudioGuideUrl
-    ? resolveDriveMediaUrl(rawAudioGuideUrl, 'audio')
-    : '';
-  const fallbackAudioGuideUrl = rawAudioGuideUrl
-    ? resolveDriveMediaFallbackUrl(rawAudioGuideUrl, 'audio')
-    : null;
-  const hasAudioGuide = primaryAudioGuideUrl.length > 0;
 
   const [autoRotate, setAutoRotate] = useState(
     isGuidedTourActive || exhibit.autoRotateOnOpen !== false
@@ -652,17 +711,6 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   } | null>(null);
   const [webglLost, setWebglLost] = useState(false);
   const [sceneRecoveryKey, setSceneRecoveryKey] = useState(0);
-  const [narrationState, setNarrationState] = useState<'idle' | 'playing' | 'paused' | 'ended' | 'error'>('idle');
-  const narrationAudioRef = useRef<HTMLAudioElement | null>(null);
-  const onAudioGuideEndedRef = useRef(onAudioGuideEnded);
-  onAudioGuideEndedRef.current = onAudioGuideEnded;
-  const onAudioGuideStatusChangeRef = useRef(onAudioGuideStatusChange);
-  onAudioGuideStatusChangeRef.current = onAudioGuideStatusChange;
-
-  const updateNarrationState = (next: 'idle' | 'playing' | 'paused' | 'ended' | 'error') => {
-    setNarrationState(next);
-    onAudioGuideStatusChangeRef.current?.(next);
-  };
 
   const autoRotateRef = useRef(autoRotate);
   autoRotateRef.current = autoRotate;
@@ -679,105 +727,6 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     setAutoRotate(isGuidedTourActive || exhibit.autoRotateOnOpen !== false);
     setTurntableZoom(1);
   }, [configuredPreset, exhibit.id, exhibit.autoRotateOnOpen, isGuidedTourActive]);
-
-  // Play per-exhibit MP3 narration strictly when audioGuideUrl is present; remain silent otherwise
-  useEffect(() => {
-    if (!hasAudioGuide) {
-      updateNarrationState('idle');
-      museumAudio.setDucked(false);
-      return;
-    }
-
-    let cancelled = false;
-    let usedFallback = false;
-    const audio = new Audio();
-    audio.preload = 'auto';
-    audio.volume = 0.95;
-    narrationAudioRef.current = audio;
-
-    // Pause lobby keep-alive TV so its soundtrack never clashes with exhibit voiceover
-    pausePersistedLobbyTv(350);
-
-    const handlePlaying = () => {
-      if (cancelled) return;
-      updateNarrationState('playing');
-      museumAudio.setDucked(true);
-    };
-    const handlePause = () => {
-      if (cancelled || audio.ended) return;
-      updateNarrationState('paused');
-      museumAudio.setDucked(false);
-    };
-    const handleEnded = () => {
-      if (cancelled) return;
-      updateNarrationState('ended');
-      museumAudio.setDucked(false);
-      onAudioGuideEndedRef.current?.();
-    };
-    const handleError = () => {
-      if (cancelled) return;
-      if (!usedFallback && fallbackAudioGuideUrl && fallbackAudioGuideUrl !== primaryAudioGuideUrl) {
-        usedFallback = true;
-        audio.src = fallbackAudioGuideUrl;
-        void audio.play().catch(() => {
-          if (!cancelled) {
-            updateNarrationState('error');
-            museumAudio.setDucked(false);
-          }
-        });
-        return;
-      }
-      updateNarrationState('error');
-      museumAudio.setDucked(false);
-    };
-
-    audio.addEventListener('playing', handlePlaying);
-    audio.addEventListener('pause', handlePause);
-    audio.addEventListener('ended', handleEnded);
-    audio.addEventListener('error', handleError);
-
-    audio.src = primaryAudioGuideUrl;
-    void audio.play().catch(() => {
-      if (!cancelled) {
-        updateNarrationState('paused');
-        museumAudio.setDucked(false);
-      }
-    });
-
-    return () => {
-      cancelled = true;
-      audio.removeEventListener('playing', handlePlaying);
-      audio.removeEventListener('pause', handlePause);
-      audio.removeEventListener('ended', handleEnded);
-      audio.removeEventListener('error', handleError);
-      try {
-        audio.pause();
-        audio.src = '';
-      } catch {
-        // ignore cleanup error
-      }
-      if (narrationAudioRef.current === audio) {
-        narrationAudioRef.current = null;
-      }
-      museumAudio.setDucked(false);
-    };
-  }, [exhibit.id, hasAudioGuide, primaryAudioGuideUrl, fallbackAudioGuideUrl]);
-
-  const handleToggleNarration = () => {
-    const audio = narrationAudioRef.current;
-    if (!audio || !hasAudioGuide) return;
-    if (narrationState === 'playing') {
-      audio.pause();
-    } else {
-      pausePersistedLobbyTv(300);
-      if (audio.ended || narrationState === 'ended') {
-        audio.currentTime = 0;
-      }
-      void audio.play().catch(() => {
-        updateNarrationState('paused');
-      });
-    }
-  };
 
   const paintingsToDisplay =
     exhibit.paintings && exhibit.paintings.length > 0
@@ -1698,6 +1647,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
             (gltf) => {
               if (disposed) return;
               const model = gltf.scene;
+              clampGltfModelTextures(model, isMobileDevice ? 1024 : 1536, isMobileDevice ? 2 : 4);
 
               // Normalize scale and ground onto pedestal surface (y = 0 in exhibitHolder)
               const box = new THREE.Box3().setFromObject(model);
@@ -1957,14 +1907,27 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         if (mesh.geometry) mesh.geometry.dispose();
         if (mesh.material) {
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          mats.forEach((m) => m.dispose());
+          mats.forEach((m) => {
+            const std = m as THREE.MeshStandardMaterial;
+            std.map?.dispose();
+            std.normalMap?.dispose();
+            std.roughnessMap?.dispose();
+            std.metalnessMap?.dispose();
+            std.emissiveMap?.dispose();
+            std.aoMap?.dispose();
+            std.bumpMap?.dispose();
+            std.alphaMap?.dispose();
+            m.dispose();
+          });
         }
       });
       renderer.dispose();
-      try {
-        renderer.forceContextLoss();
-      } catch {
-        // ignore if already lost
+      if (isLegacyIOSViewer()) {
+        try {
+          renderer.forceContextLoss();
+        } catch {
+          // ignore if already lost
+        }
       }
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
@@ -2365,36 +2328,6 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
               <span>Đèn: {LIGHTING_PRESETS[activePreset].shortLabel}</span>
             </button>
 
-            {hasAudioGuide && (
-              <button
-                type="button"
-                onClick={handleToggleNarration}
-                title={
-                  narrationState === 'playing'
-                    ? 'Tạm dừng giọng đọc thuyết minh thiết bị'
-                    : 'Nghe thuyết minh thiết bị'
-                }
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                  narrationState === 'playing'
-                    ? 'border border-sky-400/50 bg-sky-900/50 text-sky-100'
-                    : 'border border-sky-500/35 bg-sky-950/60 text-sky-200 hover:bg-sky-900/70'
-                }`}
-              >
-                {narrationState === 'playing' ? (
-                  <>
-                    <Pause className="h-3.5 w-3.5 text-sky-300" />
-                    <AudioLines className="h-3.5 w-3.5 animate-pulse text-sky-300" />
-                    <span>Đang thuyết minh</span>
-                  </>
-                ) : (
-                  <>
-                    <Play className="h-3.5 w-3.5 text-sky-300" />
-                    <span>{narrationState === 'ended' ? 'Nghe lại thuyết minh' : 'Thuyết minh'}</span>
-                  </>
-                )}
-              </button>
-            )}
-
             <button
               type="button"
               data-music-toggle="true"
@@ -2407,33 +2340,6 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
           </div>
         )}
       </div>
-      )}
-
-      {isGuidedTourActive && hasAudioGuide && (
-        <div className="fixed bottom-3 right-3 z-20 sm:bottom-4 sm:right-4">
-          <button
-            type="button"
-            onClick={handleToggleNarration}
-            className={`flex items-center gap-1.5 rounded-xl px-2.5 py-2 text-[11px] font-medium shadow-xl backdrop-blur-md transition-colors whitespace-nowrap ${
-              narrationState === 'playing'
-                ? 'border border-sky-400/50 bg-sky-950/90 text-sky-100'
-                : 'border border-sky-500/40 bg-[#14100d]/92 text-sky-200 hover:bg-sky-950/80'
-            }`}
-          >
-            {narrationState === 'playing' ? (
-              <>
-                <Pause className="h-3.5 w-3.5 text-sky-300" />
-                <AudioLines className="h-3.5 w-3.5 animate-pulse text-sky-300" />
-                <span className="hidden sm:inline">Đang thuyết minh</span>
-              </>
-            ) : (
-              <>
-                <Play className="h-3.5 w-3.5 text-sky-300" />
-                <span>{narrationState === 'ended' ? 'Nghe lại' : 'Thuyết minh'}</span>
-              </>
-            )}
-          </button>
-        </div>
       )}
     </div>
   );

@@ -27,7 +27,6 @@ import {
 import {
   disposePersistedLobbyTv,
   pausePersistedLobbyTv,
-  persistedLobbyTvState,
   setLobbyTvKeepAlive,
 } from './lib/lobbyTvMedia';
 import {
@@ -133,6 +132,31 @@ function clearStoredMaintenanceGrant(): void {
   }
 }
 
+function computeExhibitReadingDurationMs(exhibit: MuseumExhibit): number {
+  const customTexts = (exhibit.customFields || [])
+    .map((f) => [f.label, f.value].filter(Boolean).join(' '))
+    .filter(Boolean);
+  const fullText = [
+    exhibit.title,
+    exhibit.accessionCode,
+    exhibit.category,
+    exhibit.era,
+    exhibit.manufacturer,
+    exhibit.description,
+    ...customTexts,
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+
+  const words = fullText ? fullText.split(/\s+/).filter(Boolean).length : 0;
+  const chars = fullText.length;
+  const isVideoOnly = !exhibit.glbUrl?.trim() && Boolean(exhibit.turntableVideoUrl?.trim());
+  const minMs = isVideoOnly ? 14000 : 7500;
+  const estimatedMs = Math.max(words * 360, chars * 70) + 4500;
+  return Math.round(Math.max(minMs, Math.min(45000, estimatedMs)));
+}
+
 function MuseumApp() {
   const [settings, setSettings] = useState<MuseumSettings>(DEFAULT_MUSEUM_SETTINGS);
   const [lightingPreview, setLightingPreview] = useState<Partial<MuseumSettings> | null>(null);
@@ -178,9 +202,6 @@ function MuseumApp() {
   const [tourStepIndex, setTourStepIndex] = useState(0);
   const [tourPaused, setTourPaused] = useState(false);
   const [tourTransitioning, setTourTransitioning] = useState(false);
-  const [viewerAudioStatus, setViewerAudioStatus] = useState<
-    'idle' | 'playing' | 'paused' | 'ended' | 'error'
-  >('idle');
   const [tourPreloadProgress, setTourPreloadProgress] = useState<TourPreloadProgress>({
     completedCount: 0,
     totalCount: 0,
@@ -368,9 +389,8 @@ function MuseumApp() {
       });
     });
 
-    // 3. Phòng Thiết bị Cổ + 360° Viewer (chỉ phát thuyết minh MP3 từng thiết bị, video xoay tới-lùi nếu không có GLB)
+    // 3. Phòng Thiết bị Cổ + 360° Viewer (thời gian dừng phụ thuộc vào độ dài thông tin chi tiết của thiết bị)
     exhibits.forEach((ex, idx) => {
-      const hasAudio = Boolean(ex.audioGuideUrl && ex.audioGuideUrl.trim().length > 0);
       const hasVideoOnly = !ex.glbUrl?.trim() && Boolean(ex.turntableVideoUrl?.trim());
       steps.push({
         id: `exhibit-corridor-${ex.id}`,
@@ -388,16 +408,13 @@ function MuseumApp() {
         room: 'exhibits',
         kind: 'exhibit-viewer',
         title: ex.title,
-        subtitle: hasAudio
-          ? 'Đang mở thiết bị và phát thuyết minh…'
-          : hasVideoOnly
+        subtitle: hasVideoOnly
           ? 'Đang xoay tiến & lùi tự động để quan sát rõ các mặt thiết bị…'
           : `${ex.accessionCode} · ${ex.era}${ex.manufacturer ? ` · ${ex.manufacturer}` : ''}`,
         roomLabel: rightTitle,
         itemIndex: idx,
         exhibitId: ex.id,
-        hasAudioGuide: hasAudio,
-        durationMs: hasAudio ? 0 : hasVideoOnly ? 17500 : 8500,
+        durationMs: computeExhibitReadingDurationMs(ex),
       });
     });
 
@@ -450,26 +467,13 @@ function MuseumApp() {
     setTourPhase('idle');
     setTourPaused(false);
     setTourTransitioning(false);
-    setViewerAudioStatus('idle');
-  };
-
-  const stopTvAndMusicForTour = () => {
-    setLobbyTvKeepAlive(false);
-    persistedLobbyTvState.userStopped = true;
-    pausePersistedLobbyTv(0);
-    hallActionsRef.current?.setLobbyTvPlaying(false);
-    if (museumAudio.getPlaying()) {
-      museumAudio.stop();
-    }
-    museumAudio.setDucked(false);
-    setIsMusicPlaying(false);
   };
 
   const handleStartGuidedTour = async () => {
     if (isMaintenanceLocked || tourPhase === 'preloading') return;
 
     exitGuidedTour();
-    stopTvAndMusicForTour();
+    setLobbyTvKeepAlive(true);
     hallActionsRef.current?.closeModals();
     setSelectedExhibit(null);
 
@@ -485,13 +489,6 @@ function MuseumApp() {
         items.push({
           kind: 'video',
           rawUrl: ex.turntableVideoUrl,
-          label: ex.title,
-        });
-      }
-      if (ex.audioGuideUrl?.trim()) {
-        items.push({
-          kind: 'audio',
-          rawUrl: ex.audioGuideUrl,
           label: ex.title,
         });
       }
@@ -549,7 +546,6 @@ function MuseumApp() {
       if (controller.signal.aborted) return;
       setTourPhase('ready_notice');
       tourReadyTimerRef.current = window.setTimeout(() => {
-        stopTvAndMusicForTour();
         setTourStepIndex(0);
         setTourPaused(false);
         setTourPhase('active');
@@ -560,7 +556,6 @@ function MuseumApp() {
       }
       setTourPhase('ready_notice');
       tourReadyTimerRef.current = window.setTimeout(() => {
-        stopTvAndMusicForTour();
         setTourStepIndex(0);
         setTourPaused(false);
         setTourPhase('active');
@@ -580,9 +575,6 @@ function MuseumApp() {
     }
     if (tourPhase !== 'active') return;
 
-    // Keep Lobby TV and ambient music stopped throughout Guided Tour so only exhibit narrations play
-    stopTvAndMusicForTour();
-
     const step = tourSteps[tourStepIndex];
     if (!step) {
       exitGuidedTour();
@@ -594,7 +586,6 @@ function MuseumApp() {
       selectedExhibit !== null &&
       (step.kind !== 'exhibit-viewer' || selectedExhibit.id !== step.exhibitId)
     ) {
-      setViewerAudioStatus('idle');
       setSelectedExhibit(null);
       return;
     }
@@ -621,7 +612,7 @@ function MuseumApp() {
 
     setTourTransitioning(false);
 
-    // Handle 360° Exhibit Viewer step
+    // Handle 360° Exhibit Viewer step (dwell time dynamically scaled by exhibit info length)
     if (step.kind === 'exhibit-viewer') {
       const targetExhibit = exhibits.find((e) => e.id === step.exhibitId);
       if (!targetExhibit) {
@@ -629,29 +620,15 @@ function MuseumApp() {
         return;
       }
       if (selectedExhibit?.id !== targetExhibit.id) {
-        setViewerAudioStatus('idle');
         setSelectedExhibitOrigin('exhibits');
         setSelectedExhibit(targetExhibit);
         void recordVisitEvent('viewer360');
         return;
       }
-      if (!tourPaused) {
-        if (step.hasAudioGuide) {
-          // Wait until MP3 narration finishes; handle ended-while-paused or load error cleanly
-          if (viewerAudioStatus === 'ended') {
-            tourStepTimerRef.current = window.setTimeout(() => {
-              setTourStepIndex((idx) => idx + 1);
-            }, 900);
-          } else if (viewerAudioStatus === 'error') {
-            tourStepTimerRef.current = window.setTimeout(() => {
-              setTourStepIndex((idx) => idx + 1);
-            }, 6000);
-          }
-        } else if (step.durationMs > 0) {
-          tourStepTimerRef.current = window.setTimeout(() => {
-            setTourStepIndex((idx) => idx + 1);
-          }, step.durationMs);
-        }
+      if (!tourPaused && step.durationMs > 0) {
+        tourStepTimerRef.current = window.setTimeout(() => {
+          setTourStepIndex((idx) => idx + 1);
+        }, step.durationMs);
       }
       return;
     }
@@ -698,7 +675,6 @@ function MuseumApp() {
     currentRoom,
     selectedExhibit,
     tourPaused,
-    viewerAudioStatus,
     exhibits,
   ]);
 
@@ -785,10 +761,7 @@ function MuseumApp() {
 
   const handleNavigateToLobby = () => {
     if (tourPhase !== 'idle') exitGuidedTour();
-    setLobbyTvKeepAlive(
-      !persistedLobbyTvState.userStopped &&
-        Boolean(persistedLobbyTvState.videoEl && !persistedLobbyTvState.videoEl.paused)
-    );
+    setLobbyTvKeepAlive(true);
     if (selectedExhibit) {
       setSelectedExhibit(null);
       setCurrentRoom('lobby');
@@ -853,10 +826,7 @@ function MuseumApp() {
                 type="button"
                 onClick={() => {
                   if (tourPhase !== 'idle') exitGuidedTour();
-                  const keepTv =
-                    !persistedLobbyTvState.userStopped &&
-                    Boolean(persistedLobbyTvState.videoEl && !persistedLobbyTvState.videoEl.paused);
-                  setLobbyTvKeepAlive(keepTv);
+                  setLobbyTvKeepAlive(true);
                   if (
                     currentRoom === 'lobby' &&
                     !selectedExhibit &&
@@ -885,10 +855,7 @@ function MuseumApp() {
                 type="button"
                 onClick={() => {
                   if (tourPhase !== 'idle') exitGuidedTour();
-                  const keepTv =
-                    !persistedLobbyTvState.userStopped &&
-                    Boolean(persistedLobbyTvState.videoEl && !persistedLobbyTvState.videoEl.paused);
-                  setLobbyTvKeepAlive(keepTv);
+                  setLobbyTvKeepAlive(true);
                   if (
                     currentRoom === 'lobby' &&
                     !selectedExhibit &&
@@ -921,10 +888,7 @@ function MuseumApp() {
                 type="button"
                 onClick={() => {
                   if (tourPhase !== 'idle') exitGuidedTour();
-                  const keepTv =
-                    !persistedLobbyTvState.userStopped &&
-                    Boolean(persistedLobbyTvState.videoEl && !persistedLobbyTvState.videoEl.paused);
-                  setLobbyTvKeepAlive(keepTv);
+                  setLobbyTvKeepAlive(true);
                   if (
                     currentRoom === 'lobby' &&
                     !selectedExhibit &&
@@ -1120,10 +1084,7 @@ function MuseumApp() {
                   onSelectExhibit={(exhibit, savedZ) => {
                     const origin: 'lobby' | 'exhibits' =
                       currentRoom === 'lobby' ? 'lobby' : 'exhibits';
-                    const tvRunning =
-                      !persistedLobbyTvState.userStopped &&
-                      Boolean(persistedLobbyTvState.videoEl && !persistedLobbyTvState.videoEl.paused);
-                    setLobbyTvKeepAlive(origin === 'lobby' || tvRunning);
+                    setLobbyTvKeepAlive(true);
                     setSelectedExhibitOrigin(origin);
                     if (origin !== 'lobby') {
                       setCorridorZ(savedZ);
@@ -1160,23 +1121,6 @@ function MuseumApp() {
                 isMusicPlaying={isMusicPlaying}
                 onToggleMusic={handleToggleMusic}
                 isGuidedTourActive={tourPhase === 'active'}
-                onAudioGuideStatusChange={setViewerAudioStatus}
-                onAudioGuideEnded={() => {
-                  if (tourPhase === 'active' && !tourPaused) {
-                    const currentStep = tourSteps[tourStepIndex];
-                    if (
-                      currentStep?.kind === 'exhibit-viewer' &&
-                      currentStep.exhibitId === selectedExhibit.id
-                    ) {
-                      if (tourStepTimerRef.current !== null) {
-                        window.clearTimeout(tourStepTimerRef.current);
-                      }
-                      tourStepTimerRef.current = window.setTimeout(() => {
-                        setTourStepIndex((idx) => idx + 1);
-                      }, 1100);
-                    }
-                  }
-                }}
                 onClose={() => {
                   if (tourPhase === 'active') {
                     exitGuidedTour();
@@ -1203,7 +1147,6 @@ function MuseumApp() {
                   window.clearTimeout(tourReadyTimerRef.current);
                   tourReadyTimerRef.current = null;
                 }
-                stopTvAndMusicForTour();
                 setTourStepIndex(0);
                 setTourPaused(false);
                 setTourPhase('active');

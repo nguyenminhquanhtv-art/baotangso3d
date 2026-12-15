@@ -34,10 +34,12 @@ import {
   sanitizeLightingWarmth,
 } from '../lib/lightingPresets';
 import {
+  attachLobbyTvAutoUnmute,
   cancelLobbyTvFade,
+  clearLobbyTvAutoUnmute,
   disposePersistedLobbyTv,
+  ensureLobbyTvVideoHost,
   getLobbyTvKeepAlive,
-  pausePersistedLobbyTv,
   persistedLobbyTvState,
   setLobbyTvKeepAlive,
   startLobbyTvVolumeRamp,
@@ -139,32 +141,187 @@ const _lookGoal = new THREE.Vector3();
 const _lobbyBgColor = new THREE.Color(0x110b0a);
 const _corridorBgColor = new THREE.Color(0x1b140f);
 
+let cachedSoftwareWebGL: boolean | null = null;
 function detectSoftwareWebGL(): boolean {
+  if (cachedSoftwareWebGL !== null) return cachedSoftwareWebGL;
   try {
     const c = document.createElement('canvas');
     const gl =
       (c.getContext('webgl2') as WebGL2RenderingContext | null) ||
       (c.getContext('webgl') as WebGLRenderingContext | null);
-    if (!gl) return true;
+    if (!gl) {
+      cachedSoftwareWebGL = true;
+      return true;
+    }
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
     const gpu = String(gl.getParameter(param) || '');
     gl.getExtension('WEBGL_lose_context')?.loseContext();
-    return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    cachedSoftwareWebGL = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
+    return cachedSoftwareWebGL;
   } catch {
+    cachedSoftwareWebGL = false;
     return false;
   }
 }
 
+let cachedMobileDevice: boolean | null = null;
 function detectMobileDevice(): boolean {
+  if (cachedMobileDevice !== null) return cachedMobileDevice;
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
-  if (/Android|iPhone|iPad|iPod|Mobile|Zalo|FBAN|FBAV|Line/i.test(ua)) return true;
+  if (/Android|iPhone|iPad|iPod|Mobile|Zalo|FBAN|FBAV|Line/i.test(ua)) {
+    cachedMobileDevice = true;
+    return true;
+  }
   try {
-    return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+    cachedMobileDevice =
+      typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+    return cachedMobileDevice;
   } catch {
+    cachedMobileDevice = false;
     return false;
   }
+}
+
+function isLegacyIOSHall(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const m = ua.match(/OS (\d+)[._]/);
+  return /iPhone|iPad|iPod/i.test(ua) && Boolean(m && Number(m[1]) <= 13);
+}
+
+let persistedHallDracoLoader: DRACOLoader | null = null;
+let persistedHallGltfLoader: GLTFLoader | null = null;
+function getPersistedHallGltfLoader(): GLTFLoader {
+  if (!persistedHallGltfLoader) {
+    persistedHallDracoLoader = new DRACOLoader();
+    persistedHallDracoLoader.setDecoderPath(
+      'https://www.gstatic.com/draco/versioned/decoders/1.5.7/'
+    );
+    persistedHallDracoLoader.preload();
+    persistedHallGltfLoader = new GLTFLoader();
+    persistedHallGltfLoader.setDRACOLoader(persistedHallDracoLoader);
+    persistedHallGltfLoader.setMeshoptDecoder(MeshoptDecoder);
+  }
+  return persistedHallGltfLoader;
+}
+
+const persistedVitrineCache = new Map<string, THREE.Group>();
+const MAX_VITRINE_CACHE_ENTRIES = 4;
+
+function clampVitrineTextures(root: THREE.Object3D, maxDim: number, maxAniso: number) {
+  const seenTex = new Set<THREE.Texture>();
+  const downscaleTex = (tex: THREE.Texture | null | undefined): THREE.Texture | null => {
+    if (!tex || seenTex.has(tex)) return tex || null;
+    seenTex.add(tex);
+    const img = tex.image as
+      | { width?: number; height?: number; naturalWidth?: number; naturalHeight?: number }
+      | undefined;
+    const w = img?.naturalWidth || img?.width || 0;
+    const h = img?.naturalHeight || img?.height || 0;
+    tex.anisotropy = Math.min(2, maxAniso);
+    if (!w || !h || Math.max(w, h) <= maxDim) {
+      return tex;
+    }
+    try {
+      const scale = maxDim / Math.max(w, h);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.round(w * scale));
+      canvas.height = Math.max(1, Math.round(h * scale));
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return tex;
+      ctx.drawImage(tex.image as CanvasImageSource, 0, 0, canvas.width, canvas.height);
+      const resized = new THREE.CanvasTexture(canvas);
+      resized.colorSpace = tex.colorSpace;
+      resized.wrapS = tex.wrapS;
+      resized.wrapT = tex.wrapT;
+      resized.flipY = tex.flipY;
+      resized.repeat.copy(tex.repeat);
+      resized.offset.copy(tex.offset);
+      resized.rotation = tex.rotation;
+      resized.center.copy(tex.center);
+      resized.anisotropy = Math.min(2, maxAniso);
+      resized.needsUpdate = true;
+      const closeable = tex.image as { close?: () => void } | undefined;
+      if (typeof closeable?.close === 'function') {
+        try {
+          closeable.close();
+        } catch {
+          // ignore
+        }
+      }
+      tex.dispose();
+      return resized;
+    } catch {
+      return tex;
+    }
+  };
+
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (!mesh.isMesh || !mesh.material) return;
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const m of mats) {
+      const std = m as THREE.MeshStandardMaterial;
+      if (std.map) std.map = downscaleTex(std.map);
+      if (std.normalMap) std.normalMap = downscaleTex(std.normalMap);
+      if (std.roughnessMap) std.roughnessMap = downscaleTex(std.roughnessMap);
+      if (std.metalnessMap) std.metalnessMap = downscaleTex(std.metalnessMap);
+      if (std.emissiveMap) std.emissiveMap = downscaleTex(std.emissiveMap);
+      if (std.aoMap) std.aoMap = downscaleTex(std.aoMap);
+      if (std.bumpMap) std.bumpMap = downscaleTex(std.bumpMap);
+      if (std.alphaMap) std.alphaMap = downscaleTex(std.alphaMap);
+      std.needsUpdate = true;
+    }
+  });
+}
+
+function markSharedVitrineAssets(root: THREE.Object3D) {
+  root.traverse((child) => {
+    child.userData.__sharedVitrineAsset = true;
+    const mesh = child as THREE.Mesh;
+    if (mesh.geometry) {
+      mesh.geometry.userData.__sharedVitrineAsset = true;
+    }
+    if (mesh.material) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        m.userData.__sharedVitrineAsset = true;
+      }
+    }
+  });
+}
+
+function disposeVitrineTemplate(root: THREE.Object3D) {
+  const seenTex = new Set<THREE.Texture>();
+  root.traverse((child) => {
+    const mesh = child as THREE.Mesh;
+    if (mesh.geometry) mesh.geometry.dispose();
+    if (mesh.material) {
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        const maps = [
+          std.map,
+          std.normalMap,
+          std.roughnessMap,
+          std.metalnessMap,
+          std.emissiveMap,
+          std.aoMap,
+          std.bumpMap,
+          std.alphaMap,
+        ];
+        for (const t of maps) {
+          if (t && !seenTex.has(t)) {
+            seenTex.add(t);
+            t.dispose();
+          }
+        }
+        m.dispose();
+      }
+    }
+  });
 }
 
 function downscaleImageForTexture(
@@ -214,11 +371,17 @@ const MUSEUM_SANS_FONT = '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
 /**
  * Glossy white patterned cement tile ("gạch bông trắng bóng bẩy") procedural color, roughness, and bump canvases (2x2 tiles)
  */
+let cachedTileCanvases: {
+  colorCanvas: HTMLCanvasElement;
+  roughnessCanvas: HTMLCanvasElement;
+  bumpCanvas: HTMLCanvasElement;
+} | null = null;
 function createWhitePatternedTileCanvases(): {
   colorCanvas: HTMLCanvasElement;
   roughnessCanvas: HTMLCanvasElement;
   bumpCanvas: HTMLCanvasElement;
 } {
+  if (cachedTileCanvases) return cachedTileCanvases;
   const size = 512;
   const tile = size / 2;
 
@@ -368,13 +531,16 @@ function createWhitePatternedTileCanvases(): {
     }
   }
 
-  return { colorCanvas, roughnessCanvas, bumpCanvas };
+  cachedTileCanvases = { colorCanvas, roughnessCanvas, bumpCanvas };
+  return cachedTileCanvases;
 }
 
 /**
  * Seamless wall-to-wall royal crimson damask velvet carpet canvas
  */
+let cachedFullCrimsonCarpetCanvas: HTMLCanvasElement | null = null;
 function createFullCrimsonCarpetCanvas(): HTMLCanvasElement {
+  if (cachedFullCrimsonCarpetCanvas) return cachedFullCrimsonCarpetCanvas;
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
@@ -421,13 +587,16 @@ function createFullCrimsonCarpetCanvas(): HTMLCanvasElement {
     }
   }
 
+  cachedFullCrimsonCarpetCanvas = canvas;
   return canvas;
 }
 
 /**
  * Ornate gilded-gold & deep-crimson perimeter carpet border strip (u: wall -> interior, v: repeating fret)
  */
+let cachedGoldCarpetBorderCanvas: HTMLCanvasElement | null = null;
 function createGoldCarpetBorderCanvas(): HTMLCanvasElement {
+  if (cachedGoldCarpetBorderCanvas) return cachedGoldCarpetBorderCanvas;
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
@@ -483,14 +652,17 @@ function createGoldCarpetBorderCanvas(): HTMLCanvasElement {
   ctx.fillStyle = edgeFade;
   ctx.fillRect(214, 0, 42, 256);
 
+  cachedGoldCarpetBorderCanvas = canvas;
   return canvas;
 }
 
 /**
  * Classical museum damask/boiserie plaster wall texture
  */
+let cachedMuseumWallCanvas: HTMLCanvasElement | null = null;
 function createMuseumWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
+  if (!cachedMuseumWallCanvas) {
+    const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
@@ -516,7 +688,9 @@ function createMuseumWallTexture(): THREE.CanvasTexture {
   ctx.lineWidth = 3;
   ctx.strokeRect(48, 60, 416, 392);
 
-  const tex = new THREE.CanvasTexture(canvas);
+    cachedMuseumWallCanvas = canvas;
+  }
+  const tex = new THREE.CanvasTexture(cachedMuseumWallCanvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -794,28 +968,34 @@ function createStageBackdropTexture(
 /**
  * Vertical red / warm-amber architectural stage wall uplight cone wash
  */
+const cachedUplightCanvases = new Map<string, HTMLCanvasElement>();
 function createWallUplightWashTexture(rgbInner: string, rgbMid: string): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
+  const key = `${rgbInner}|${rgbMid}`;
+  let canvas = cachedUplightCanvases.get(key);
+  if (!canvas) {
+    canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
 
-  const vert = ctx.createLinearGradient(0, 512, 0, 0);
-  vert.addColorStop(0, `rgba(${rgbInner}, 0.92)`);
-  vert.addColorStop(0.32, `rgba(${rgbMid}, 0.56)`);
-  vert.addColorStop(0.72, `rgba(${rgbMid}, 0.16)`);
-  vert.addColorStop(1, `rgba(${rgbMid}, 0)`);
-  ctx.fillStyle = vert;
-  ctx.fillRect(0, 0, 256, 512);
+    const vert = ctx.createLinearGradient(0, 512, 0, 0);
+    vert.addColorStop(0, `rgba(${rgbInner}, 0.92)`);
+    vert.addColorStop(0.32, `rgba(${rgbMid}, 0.56)`);
+    vert.addColorStop(0.72, `rgba(${rgbMid}, 0.16)`);
+    vert.addColorStop(1, `rgba(${rgbMid}, 0)`);
+    ctx.fillStyle = vert;
+    ctx.fillRect(0, 0, 256, 512);
 
-  // Taper horizontally so it forms a soft dramatic uplight cone
-  ctx.globalCompositeOperation = 'destination-in';
-  const horiz = ctx.createRadialGradient(128, 430, 14, 128, 300, 178);
-  horiz.addColorStop(0, 'rgba(255,255,255,1)');
-  horiz.addColorStop(0.55, 'rgba(255,255,255,0.62)');
-  horiz.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = horiz;
-  ctx.fillRect(0, 0, 256, 512);
+    // Taper horizontally so it forms a soft dramatic uplight cone
+    ctx.globalCompositeOperation = 'destination-in';
+    const horiz = ctx.createRadialGradient(128, 430, 14, 128, 300, 178);
+    horiz.addColorStop(0, 'rgba(255,255,255,1)');
+    horiz.addColorStop(0.55, 'rgba(255,255,255,0.62)');
+    horiz.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = horiz;
+    ctx.fillRect(0, 0, 256, 512);
+    cachedUplightCanvases.set(key, canvas);
+  }
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -825,29 +1005,33 @@ function createWallUplightWashTexture(rgbInner: string, rgbMid: string): THREE.C
 /**
  * Dark atmospheric arena wall paneling texture for the Gala Stage Lobby
  */
+let cachedStageArenaWallCanvas: HTMLCanvasElement | null = null;
 function createStageArenaWallTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
+  if (!cachedStageArenaWallCanvas) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 512;
+    canvas.height = 512;
+    const ctx = canvas.getContext('2d')!;
 
-  const grad = ctx.createLinearGradient(0, 0, 0, 512);
-  grad.addColorStop(0, '#140c0b');
-  grad.addColorStop(0.6, '#211413');
-  grad.addColorStop(1, '#120b0a');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 512, 512);
+    const grad = ctx.createLinearGradient(0, 0, 0, 512);
+    grad.addColorStop(0, '#140c0b');
+    grad.addColorStop(0.6, '#211413');
+    grad.addColorStop(1, '#120b0a');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 512);
 
-  ctx.fillStyle = 'rgba(255, 168, 92, 0.025)';
-  for (let x = 0; x < 512; x += 28) {
-    ctx.fillRect(x, 0, 6, 512);
+    ctx.fillStyle = 'rgba(255, 168, 92, 0.025)';
+    for (let x = 0; x < 512; x += 28) {
+      ctx.fillRect(x, 0, 6, 512);
+    }
+
+    ctx.strokeStyle = 'rgba(218, 166, 78, 0.16)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(28, 36, 456, 440);
+    cachedStageArenaWallCanvas = canvas;
   }
 
-  ctx.strokeStyle = 'rgba(218, 166, 78, 0.16)';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(28, 36, 456, 440);
-
-  const tex = new THREE.CanvasTexture(canvas);
+  const tex = new THREE.CanvasTexture(cachedStageArenaWallCanvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -973,18 +1157,22 @@ function createHtvLogoTexture(
 /**
  * Soft warm radial spotlight glow sprite (zero extra dynamic WebGL lights)
  */
+let cachedWarmGlowCanvas: HTMLCanvasElement | null = null;
 function createWarmGlowTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(128, 128, 8, 128, 128, 126);
-  grad.addColorStop(0, 'rgba(255, 232, 178, 0.85)');
-  grad.addColorStop(0.35, 'rgba(255, 204, 120, 0.35)');
-  grad.addColorStop(1, 'rgba(255, 190, 90, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(canvas);
+  if (!cachedWarmGlowCanvas) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+    const grad = ctx.createRadialGradient(128, 128, 8, 128, 128, 126);
+    grad.addColorStop(0, 'rgba(255, 232, 178, 0.85)');
+    grad.addColorStop(0.35, 'rgba(255, 204, 120, 0.35)');
+    grad.addColorStop(1, 'rgba(255, 190, 90, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+    cachedWarmGlowCanvas = canvas;
+  }
+  const tex = new THREE.CanvasTexture(cachedWarmGlowCanvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -992,19 +1180,23 @@ function createWarmGlowTexture(): THREE.CanvasTexture {
 /**
  * Crisp warm-yellow spotlight floor pool texture matching the vitrine pin-spots
  */
+let cachedCarpetSpotPoolCanvas: HTMLCanvasElement | null = null;
 function createCarpetSpotPoolTexture(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-  const grad = ctx.createRadialGradient(128, 128, 6, 128, 128, 124);
-  grad.addColorStop(0, 'rgba(255, 248, 214, 0.72)');
-  grad.addColorStop(0.45, 'rgba(255, 241, 192, 0.42)');
-  grad.addColorStop(0.76, 'rgba(255, 232, 170, 0.14)');
-  grad.addColorStop(1, 'rgba(255, 226, 156, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 256, 256);
-  const tex = new THREE.CanvasTexture(canvas);
+  if (!cachedCarpetSpotPoolCanvas) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d')!;
+    const grad = ctx.createRadialGradient(128, 128, 6, 128, 128, 124);
+    grad.addColorStop(0, 'rgba(255, 248, 214, 0.72)');
+    grad.addColorStop(0.45, 'rgba(255, 241, 192, 0.42)');
+    grad.addColorStop(0.76, 'rgba(255, 232, 170, 0.14)');
+    grad.addColorStop(1, 'rgba(255, 226, 156, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+    cachedCarpetSpotPoolCanvas = canvas;
+  }
+  const tex = new THREE.CanvasTexture(cachedCarpetSpotPoolCanvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
 }
@@ -1633,7 +1825,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         rendererRef.current = null;
         try {
           r.dispose();
-          r.forceContextLoss();
+          if (isLegacyIOSHall()) {
+            r.forceContextLoss();
+          }
         } catch {
           // ignore
         }
@@ -1650,12 +1844,91 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     return () => window.clearTimeout(timer);
   }, [tvNotice]);
 
+  const sceneDataKey = useMemo(
+    () =>
+      JSON.stringify({
+        siteTitle: settings.siteTitle,
+        logoUrl: settings.logoUrl,
+        lobbyPlaqueTitle: settings.lobbyPlaqueTitle,
+        lobbyPlaqueSubtitle: settings.lobbyPlaqueSubtitle,
+        leftHallTitle: settings.leftHallTitle,
+        rightHallTitle: settings.rightHallTitle,
+        guestbookHallTitle: settings.guestbookHallTitle,
+        guestbookInviteText: settings.guestbookInviteText,
+        lobbyTvVideoUrl: settings.lobbyTvVideoUrl,
+        lobbyTvVideoTitle: settings.lobbyTvVideoTitle,
+        lobbyTvIdleMessage: settings.lobbyTvIdleMessage,
+        lobbyVitrineExhibitIds: settings.lobbyVitrineExhibitIds,
+        textStyles: settings.textStyles,
+        paintingsList: paintingsList.map((p) => ({
+          title: p.title,
+          artist: p.artist,
+          year: p.year,
+          caption: p.caption,
+          imageUrl: p.imageUrl,
+          titleFontSize: p.titleFontSize,
+          titleColor: p.titleColor,
+          metaFontSize: p.metaFontSize,
+          metaColor: p.metaColor,
+        })),
+        lobbyHistoryList: lobbyHistoryList.map((p) => ({
+          title: p.title,
+          artist: p.artist,
+          year: p.year,
+          caption: p.caption,
+          imageUrl: p.imageUrl,
+          titleFontSize: p.titleFontSize,
+          titleColor: p.titleColor,
+          metaFontSize: p.metaFontSize,
+          metaColor: p.metaColor,
+        })),
+        exhibits: exhibits.map((ex) => ({
+          id: ex.id,
+          title: ex.title,
+          accessionCode: ex.accessionCode,
+          era: ex.era,
+          manufacturer: ex.manufacturer,
+          glbUrl: ex.glbUrl,
+          proceduralModelKey: ex.proceduralModelKey,
+          thumbnailUrl: ex.thumbnailUrl,
+          textStyles: ex.textStyles,
+        })),
+        guestbookEntries: guestbookEntries.map((g) => ({
+          id: g.id,
+          visitorName: g.visitorName,
+          message: g.message,
+          photoDataUrl: g.photoDataUrl,
+          createdAtMs: g.createdAtMs,
+        })),
+      }),
+    [
+      settings.siteTitle,
+      settings.logoUrl,
+      settings.lobbyPlaqueTitle,
+      settings.lobbyPlaqueSubtitle,
+      settings.leftHallTitle,
+      settings.rightHallTitle,
+      settings.guestbookHallTitle,
+      settings.guestbookInviteText,
+      settings.lobbyTvVideoUrl,
+      settings.lobbyTvVideoTitle,
+      settings.lobbyTvIdleMessage,
+      settings.lobbyVitrineExhibitIds,
+      settings.textStyles,
+      paintingsList,
+      lobbyHistoryList,
+      exhibits,
+      guestbookEntries,
+    ]
+  );
+
   useEffect(() => {
     const mount = containerRef.current;
     if (!mount) return;
 
     let disposed = false;
     let frameId = 0;
+    let tvPollTimerId = 0;
     let renderBusy = false;
     let renderDirty = false;
     let lastTickTime = performance.now();
@@ -1709,7 +1982,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.35 : 2)
     );
     renderer.shadowMap.enabled = !isSoftwareGl;
-    renderer.shadowMap.autoUpdate = true;
+    renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.needsUpdate = true;
     if (renderer.domElement.parentNode !== mount) {
       mount.appendChild(renderer.domElement);
@@ -2454,22 +2727,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     };
 
     const glbAbortController = new AbortController();
-    let sharedDracoLoader: DRACOLoader | null = null;
-    let sharedGltfLoader: GLTFLoader | null = null;
     const glbTaskQueue: Array<() => Promise<void>> = [];
     let activeGlbTasks = 0;
-
-    const getSharedGltfLoader = () => {
-      if (!sharedGltfLoader) {
-        sharedDracoLoader = new DRACOLoader();
-        sharedDracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
-        sharedDracoLoader.preload();
-        sharedGltfLoader = new GLTFLoader();
-        sharedGltfLoader.setDRACOLoader(sharedDracoLoader);
-        sharedGltfLoader.setMeshoptDecoder(MeshoptDecoder);
-      }
-      return sharedGltfLoader;
-    };
 
     const maxConcurrentGlb = isMobileDevice ? 1 : 2;
     let glbQueueReady = !isMobileDevice;
@@ -2492,7 +2751,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       runGlbQueue();
     };
 
-    const createPedestalContactShadow = (size = 1.45, opacity = 0.48) => {
+    let cachedPedestalShadowCanvas: HTMLCanvasElement | null = null;
+    const getPedestalShadowCanvas = () => {
+      if (cachedPedestalShadowCanvas) return cachedPedestalShadowCanvas;
       const c = document.createElement('canvas');
       c.width = 128;
       c.height = 128;
@@ -2503,7 +2764,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.fillRect(0, 0, 128, 128);
-      const shadowTex = registerDisposable(new THREE.CanvasTexture(c));
+      cachedPedestalShadowCanvas = c;
+      return c;
+    };
+
+    const createPedestalContactShadow = (size = 1.45, opacity = 0.48) => {
+      const shadowTex = registerDisposable(new THREE.CanvasTexture(getPedestalShadowCanvas()));
       const shadowMat = registerDisposable(
         new THREE.MeshBasicMaterial({
           map: shadowTex,
@@ -2536,30 +2802,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
     };
 
-    const disposeObjectTree = (obj: THREE.Object3D) => {
-      obj.traverse((child) => {
-        const mesh = child as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
-        if (mesh.material) {
-          const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          for (const m of mats) {
-            const std = m as THREE.MeshStandardMaterial;
-            std.map?.dispose();
-            std.normalMap?.dispose();
-            std.roughnessMap?.dispose();
-            std.metalnessMap?.dispose();
-            std.emissiveMap?.dispose();
-            m.dispose();
-          }
-        }
-      });
-    };
-
     const registerVitrineModelMaterials = (root: THREE.Object3D) => {
       root.traverse((child) => {
         if ((child as THREE.Mesh).isMesh) {
           const mesh = child as THREE.Mesh;
-          mesh.castShadow = !isSoftwareGl;
+          mesh.castShadow = false;
           mesh.receiveShadow = true;
           if (mesh.material) {
             const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -2625,6 +2872,25 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         return;
       }
 
+      const vitrineMaxTexDim = isMobileDevice ? 384 : 512;
+      const resolvedGlbUrl = resolveDriveMediaUrl(ex.glbUrl, 'glb');
+      const vitrineCacheKey = `${resolvedGlbUrl || ex.glbUrl}:${vitrineMaxTexDim}`;
+
+      const mountClonedVitrineTemplate = (template: THREE.Group) => {
+        const cloned = template.clone(true);
+        normalizeAndGroundModel(cloned, maxFitSize);
+        registerVitrineModelMaterials(cloned);
+        holder.add(cloned);
+      };
+
+      const cachedTemplate = persistedVitrineCache.get(vitrineCacheKey);
+      if (cachedTemplate) {
+        persistedVitrineCache.delete(vitrineCacheKey);
+        persistedVitrineCache.set(vitrineCacheKey, cachedTemplate);
+        mountClonedVitrineTemplate(cachedTemplate);
+        return;
+      }
+
       // Subtle museum brass loading emblem while the .GLB model fetches from cache/network
       const loadingPlaceholder = new THREE.Group();
       const badgeDisc = new THREE.Mesh(
@@ -2644,27 +2910,52 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       enqueueGlbLoad(async () => {
         if (disposed || glbAbortController.signal.aborted) return;
         try {
+          const alreadyCached = persistedVitrineCache.get(vitrineCacheKey);
+          if (alreadyCached) {
+            holder.remove(loadingPlaceholder);
+            loadingPlaceholder.traverse((child) => {
+              const m = child as THREE.Mesh;
+              if (m.geometry) m.geometry.dispose();
+            });
+            mountClonedVitrineTemplate(alreadyCached);
+            renderer.shadowMap.needsUpdate = true;
+            requestRender();
+            return;
+          }
+
           const buf = await loadGlbArrayBufferWithChunks(ex.glbUrl, glbAbortController.signal);
           if (disposed || glbAbortController.signal.aborted) return;
           await new Promise<void>((resolve) => {
-            getSharedGltfLoader().parse(
+            getPersistedHallGltfLoader().parse(
               buf,
               '',
               (gltf) => {
+                const template = gltf.scene;
+                clampVitrineTextures(template, vitrineMaxTexDim, maxAniso);
+                markSharedVitrineAssets(template);
+                while (persistedVitrineCache.size >= MAX_VITRINE_CACHE_ENTRIES) {
+                  const oldestKey = persistedVitrineCache.keys().next().value;
+                  if (oldestKey) {
+                    const evicted = persistedVitrineCache.get(oldestKey);
+                    persistedVitrineCache.delete(oldestKey);
+                    if (evicted) disposeVitrineTemplate(evicted);
+                  } else {
+                    break;
+                  }
+                }
+                persistedVitrineCache.set(vitrineCacheKey, template);
+
                 if (disposed) {
-                  disposeObjectTree(gltf.scene);
                   resolve();
                   return;
                 }
-                const model = gltf.scene;
-                normalizeAndGroundModel(model, maxFitSize);
-                registerVitrineModelMaterials(model);
                 holder.remove(loadingPlaceholder);
                 loadingPlaceholder.traverse((child) => {
                   const m = child as THREE.Mesh;
                   if (m.geometry) m.geometry.dispose();
                 });
-                holder.add(model);
+                mountClonedVitrineTemplate(template);
+                renderer.shadowMap.needsUpdate = true;
                 requestRender();
                 resolve();
               },
@@ -2702,12 +2993,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let tvSetPlayingFn: (playing: boolean) => void = () => {};
     let tvFocusCamPos: THREE.Vector3 | null = null;
     let tvFocusLookPos: THREE.Vector3 | null = null;
-    let tvPauseForSideRoomFn: (notifyParent?: boolean, smoothFadeMs?: number) => void = () => {};
     let cancelTvVolumeFadeFn: () => void = () => {};
     let lobbyResolvedTvUrlForCleanup = '';
-    let cleanupTvAutoUnmute: () => void = () => {};
     let lobbyGlideGoal: { camPos: THREE.Vector3; targetPos: THREE.Vector3 } | null = null;
-    const lobbyPaintingPoses: Array<{ camPos: THREE.Vector3; lookAt: THREE.Vector3 }> = [];
+    const lobbyPaintingPoses: Array<{
+      camPos: THREE.Vector3;
+      lookAt: THREE.Vector3;
+      tourCamPos?: THREE.Vector3;
+      tourLookAt?: THREE.Vector3;
+    }> = [];
 
     const isSameCorridorRoom =
       prevEffectRoomRef.current === room && liveCorridorPoseRef.current.room === room;
@@ -2734,7 +3028,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let corridorFocusLook: THREE.Vector3 | null = null;
     let corridorFocusYaw: number | null = null;
     let corridorFocusPitch: number | null = null;
-    const corridorItemPoses: Array<{ camPos: THREE.Vector3; lookAt: THREE.Vector3 }> = [];
+    const corridorItemPoses: Array<{
+      camPos: THREE.Vector3;
+      lookAt: THREE.Vector3;
+      tourCamPos?: THREE.Vector3;
+      tourLookAt?: THREE.Vector3;
+    }> = [];
 
     if (room === 'lobby') {
       // ================= GRAND ROYAL MUSEUM ROTUNDA LOBBY (GLOSSY WHITE PATTERNED GẠCH BÔNG FLOOR) =================
@@ -3692,11 +3991,23 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               wg.updateMatrixWorld(true);
               const paintCamPos = new THREE.Vector3(0, 2.35, 5.2).applyMatrix4(wg.matrixWorld);
               const paintLookAt = new THREE.Vector3(0, 4.15, 0.28).applyMatrix4(wg.matrixWorld);
+              const lobbyAspect = Math.max(0.48, width / Math.max(1, height));
+              const lobbyTourDist = THREE.MathUtils.clamp(
+                1.5 / (lobbyAspect * Math.tan(THREE.MathUtils.degToRad(52 / 2))),
+                2.68,
+                3.78
+              );
+              const tourPaintCamPos = new THREE.Vector3(0, 4.18, 0.362 + lobbyTourDist).applyMatrix4(
+                wg.matrixWorld
+              );
+              const tourPaintLookAt = new THREE.Vector3(0, 4.44, 0.362).applyMatrix4(wg.matrixWorld);
 
               if (seqIdx < lobbyHistoryList.length || !lobbyPaintingPoses[paintIdx]) {
                 lobbyPaintingPoses[paintIdx] = {
                   camPos: paintCamPos.clone(),
                   lookAt: paintLookAt.clone(),
+                  tourCamPos: tourPaintCamPos,
+                  tourLookAt: tourPaintLookAt,
                 };
               }
 
@@ -4962,7 +5273,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         persistedLobbyTvState.url = resolvedLobbyTvUrl;
         persistedLobbyTvState.currentTime = 0;
         persistedLobbyTvState.pausedForSideRoom = false;
-        persistedLobbyTvState.userStopped = isGuidedTourActiveRef.current;
+        persistedLobbyTvState.userStopped = false;
       }
 
       const tvGroup = new THREE.Group();
@@ -5183,8 +5494,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       tvStopFn = (notifyParent = true) => {
         cancelLobbyTvFade();
         isTvAutoMutedPending = false;
-        cleanupTvAutoUnmute();
-        cleanupTvAutoUnmute = () => {};
+        clearLobbyTvAutoUnmute();
         if (tvVideoEl) {
           try {
             tvVideoEl.pause();
@@ -5210,25 +5520,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         requestRender();
       };
 
-      tvPauseForSideRoomFn = (notifyParent = true, smoothFadeMs = 1400) => {
-        isTvAutoMutedPending = false;
-        cleanupTvAutoUnmute();
-        cleanupTvAutoUnmute = () => {};
-        persistedLobbyTvState.url = resolvedLobbyTvUrl;
-        persistedLobbyTvState.pausedForSideRoom = true;
-        persistedLobbyTvState.userStopped = false;
-        isTvPlaying = false;
-        tvPowerLedMat.color.setHex(0xfbbf24);
-        tvTargetInfo.sublabel = hasLobbyTvVideo
-          ? 'Đã tạm dừng · Nhấn để phát tiếp'
-          : 'Chưa có file MP4 · Hãy tải lên trong Quản trị';
-        if (notifyParent) {
-          onLobbyTvPlaybackChangeRef.current?.(false);
-        }
-        requestRender();
-        pausePersistedLobbyTv(smoothFadeMs);
-      };
-
       const startTvPlayback = (glideCamera: boolean, resumeFromSaved = false) => {
         if (!resolvedLobbyTvUrl) {
           if (glideCamera) {
@@ -5252,6 +5543,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           persistedLobbyTvState.url === resolvedLobbyTvUrl
         ) {
           tvVideoEl = persistedLobbyTvState.videoEl;
+          ensureLobbyTvVideoHost(tvVideoEl);
           tvVideoTex = new THREE.VideoTexture(tvVideoEl);
           tvVideoTex.colorSpace = THREE.SRGBColorSpace;
           tvVideoTex.minFilter = THREE.LinearFilter;
@@ -5298,6 +5590,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           tvVideoEl.loop = true;
           tvVideoEl.muted = false;
           tvVideoEl.src = resolvedLobbyTvUrl;
+          ensureLobbyTvVideoHost(tvVideoEl);
           persistedLobbyTvState.videoEl = tvVideoEl;
 
           tvVideoTex = new THREE.VideoTexture(tvVideoEl);
@@ -5368,21 +5661,37 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           }
         };
 
-        tvVideoEl.muted = false;
-        try {
-          tvVideoEl.volume = wasAlreadyPlaying ? 1 : resumeFromSaved ? 0.04 : 1;
-        } catch {
-          // ignore
+        const keepMutedPending =
+          wasAlreadyPlaying &&
+          Boolean(tvVideoEl.muted) &&
+          persistedLobbyTvState.isAutoMutedPending;
+
+        if (keepMutedPending) {
+          isTvAutoMutedPending = true;
+          attachLobbyTvAutoUnmute(tvVideoEl, () => {
+            if (!disposed) {
+              isTvAutoMutedPending = false;
+              tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
+            }
+          });
+        } else {
+          tvVideoEl.muted = false;
+          try {
+            tvVideoEl.volume = wasAlreadyPlaying ? 1 : resumeFromSaved ? 0.04 : 1;
+          } catch {
+            // ignore
+          }
+          isTvAutoMutedPending = false;
+          clearLobbyTvAutoUnmute();
         }
-        isTvAutoMutedPending = false;
-        cleanupTvAutoUnmute();
-        cleanupTvAutoUnmute = () => {};
 
         tvScreenMat.map = tvVideoTex;
         tvScreenMat.needsUpdate = true;
         tvPowerLedMat.color.setHex(0xf87171);
         isTvPlaying = true;
-        tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
+        tvTargetInfo.sublabel = keepMutedPending
+          ? 'Đang phát video (chạm màn hình để bật tiếng)'
+          : 'Đang phát video · Nhấn vào tivi để dừng';
         if (glideCamera) {
           lobbyGlideGoal = {
             camPos: tvViewCamPos.clone(),
@@ -5418,27 +5727,15 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             void activeVideoEl
               .play()
               .then(() => {
-                if (disposed || !isTvPlaying || !isTvAutoMutedPending || tvVideoEl !== activeVideoEl) {
+                if (!isTvAutoMutedPending || persistedLobbyTvState.userStopped) {
                   return;
                 }
-                const unlockSound = () => {
-                  cleanupTvAutoUnmute();
-                  cleanupTvAutoUnmute = () => {};
-                  if (disposed || !isTvPlaying || !isTvAutoMutedPending || tvVideoEl !== activeVideoEl) {
-                    return;
-                  }
-                  activeVideoEl.muted = false;
+                attachLobbyTvAutoUnmute(activeVideoEl, () => {
                   isTvAutoMutedPending = false;
-                  tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
-                };
-                window.addEventListener('pointerdown', unlockSound, { passive: true });
-                window.addEventListener('touchstart', unlockSound, { passive: true });
-                window.addEventListener('keydown', unlockSound, { passive: true });
-                cleanupTvAutoUnmute = () => {
-                  window.removeEventListener('pointerdown', unlockSound);
-                  window.removeEventListener('touchstart', unlockSound);
-                  window.removeEventListener('keydown', unlockSound);
-                };
+                  if (!disposed) {
+                    tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
+                  }
+                });
               })
               .catch(() => {
                 if (disposed) return;
@@ -5457,8 +5754,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           if (isTvAutoMutedPending && tvVideoEl) {
             tvVideoEl.muted = false;
             isTvAutoMutedPending = false;
-            cleanupTvAutoUnmute();
-            cleanupTvAutoUnmute = () => {};
+            clearLobbyTvAutoUnmute();
             tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
             lobbyGlideGoal = {
               camPos: tvViewCamPos.clone(),
@@ -5480,8 +5776,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           } else if (isTvAutoMutedPending && tvVideoEl) {
             tvVideoEl.muted = false;
             isTvAutoMutedPending = false;
-            cleanupTvAutoUnmute();
-            cleanupTvAutoUnmute = () => {};
+            clearLobbyTvAutoUnmute();
             tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
           }
         } else if (isTvPlaying) {
@@ -5489,8 +5784,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         }
       };
 
-      // Auto-start or seamlessly reattach the 16:9 Lobby TV once scene, controls, and render loop are initialized
-      if (resolvedLobbyTvUrl && !persistedLobbyTvState.userStopped && !isGuidedTourActiveRef.current) {
+      // Auto-start or seamlessly reattach the 16:9 Lobby TV across Lobby, side rooms, and Guided Tour
+      if (resolvedLobbyTvUrl && !persistedLobbyTvState.userStopped) {
         const shouldResume =
           persistedLobbyTvState.pausedForSideRoom ||
           Boolean(
@@ -6037,7 +6332,24 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         const camX = isLeft ? wallX + 3.25 : wallX - 3.25;
         const camPose = new THREE.Vector3(camX, isGuestbookPlaque ? 2.68 : 2.6, z);
         const lookPose = new THREE.Vector3(wallX, isGuestbookPlaque ? 2.95 : 2.85, z);
-        corridorItemPoses[opts.index] = { camPos: camPose, lookAt: lookPose };
+
+        const viewAspect = Math.max(0.45, width / Math.max(1, height));
+        const tourDist = THREE.MathUtils.clamp(
+          1.22 / (viewAspect * Math.tan(THREE.MathUtils.degToRad(48 / 2))),
+          1.96,
+          2.72
+        );
+        const artFaceX = isLeft ? wallX + 0.085 : wallX - 0.085;
+        const tourCamX = isLeft ? artFaceX + tourDist : artFaceX - tourDist;
+        const tourCamPose = isPaintingsRoom ? new THREE.Vector3(tourCamX, 2.94, z) : camPose;
+        const tourLookPose = isPaintingsRoom ? new THREE.Vector3(artFaceX, 2.98, z) : lookPose;
+
+        corridorItemPoses[opts.index] = {
+          camPos: camPose,
+          lookAt: lookPose,
+          tourCamPos: tourCamPose,
+          tourLookAt: tourLookPose,
+        };
 
         clickTargets.set(hitbox, {
           itemIndex: opts.index,
@@ -6286,8 +6598,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
     };
 
+    let lastTvVideoTime = -1;
     function requestRender() {
       if (disposed) return;
+      if (tvPollTimerId) {
+        window.clearTimeout(tvPollTimerId);
+        tvPollTimerId = 0;
+      }
       if (renderBusy) {
         renderDirty = true;
         return;
@@ -6310,7 +6627,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         let needsMoreFrames = false;
 
         if (isTvPlaying && tvVideoTex && tvVideoEl && tvVideoEl.readyState >= 2) {
-          tvVideoTex.needsUpdate = true;
+          const curTvTime = tvVideoEl.currentTime;
+          if (curTvTime !== lastTvVideoTime) {
+            lastTvVideoTime = curTvTime;
+            tvVideoTex.needsUpdate = true;
+          }
         }
 
         if (doorAnim) {
@@ -6564,11 +6885,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           if (renderDirty || hadRenderDirty || needsMoreFrames) {
             requestRender();
           } else if (isTvPlaying) {
-            if (isMobileDevice && !isSoftwareGl) {
-              frameId = window.setTimeout(requestRender, 42);
-            } else {
-              requestRender();
-            }
+            tvPollTimerId = window.setTimeout(requestRender, isMobileDevice ? 42 : 36);
           }
         };
         if (isSoftwareGl) afterDraw(done);
@@ -6777,7 +7094,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           setActivePaintingModal(null);
           const pose = lobbyPaintingPoses[index];
           if (!pose) return;
-          startLobbyWalk(pose.camPos, pose.lookAt, index);
+          const camPos =
+            isGuidedTourActiveRef.current && pose.tourCamPos ? pose.tourCamPos : pose.camPos;
+          const lookAt =
+            isGuidedTourActiveRef.current && pose.tourLookAt ? pose.tourLookAt : pose.lookAt;
+          startLobbyWalk(camPos, lookAt, index);
         },
         closeModals: () => {
           setActivePaintingModal(null);
@@ -6796,9 +7117,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             corridorFocusYaw = Math.atan2(fwd.x, -fwd.z);
             corridorFocusPitch = Math.atan2(fwd.y, Math.max(0.1, Math.hypot(fwd.x, fwd.z)));
           }
-          corridorFocusCam = pose.camPos;
-          corridorFocusLook = pose.lookAt;
-          liveCorridorPoseRef.current.z = pose.camPos.z;
+          const camPos =
+            isGuidedTourActiveRef.current && pose.tourCamPos ? pose.tourCamPos : pose.camPos;
+          const lookAt =
+            isGuidedTourActiveRef.current && pose.tourLookAt ? pose.tourLookAt : pose.lookAt;
+          corridorFocusCam = camPos;
+          corridorFocusLook = lookAt;
+          liveCorridorPoseRef.current.z = camPos.z;
           requestRender();
         },
         focusPhotobooth: () => {
@@ -6993,8 +7318,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (room === 'lobby' && isTvPlaying && tvVideoEl && tvVideoEl.muted) {
           tvVideoEl.muted = false;
           isTvAutoMutedPending = false;
-          cleanupTvAutoUnmute();
-          cleanupTvAutoUnmute = () => {};
+          clearLobbyTvAutoUnmute();
         }
         onSelectExhibitRef.current(
           hit.exhibitItem,
@@ -7134,49 +7458,27 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       disposed = true;
       safetyTimers.forEach((tid) => window.clearTimeout(tid));
       glbAbortController.abort();
-      sharedDracoLoader?.dispose();
       cancelAnimationFrame(frameId);
-      clearTimeout(frameId);
+      if (tvPollTimerId) {
+        window.clearTimeout(tvPollTimerId);
+        tvPollTimerId = 0;
+      }
       corridorControlRef.current = null;
       hallLightingRef.current = null;
       if (hallActionsRef) {
         hallActionsRef.current = null;
       }
       cancelTvVolumeFadeFn();
-      cleanupTvAutoUnmute();
       if (tvVideoEl) {
         tvVideoEl.onerror = null;
-        if (getLobbyTvKeepAlive()) {
-          // Keep Lobby TV video & audio playing continuously while inspecting a vitrine exhibit
-          if (Number.isFinite(tvVideoEl.currentTime)) {
-            persistedLobbyTvState.currentTime = tvVideoEl.currentTime;
-          }
-          persistedLobbyTvState.url = lobbyResolvedTvUrlForCleanup;
-          persistedLobbyTvState.pausedForSideRoom = false;
-          persistedLobbyTvState.userStopped = false;
-          tvVideoEl = null;
-        } else {
-          if (isTvPlaying || !tvVideoEl.paused) {
-            persistedLobbyTvState.url = lobbyResolvedTvUrlForCleanup;
-            persistedLobbyTvState.currentTime = Number.isFinite(tvVideoEl.currentTime)
-              ? tvVideoEl.currentTime
-              : persistedLobbyTvState.currentTime;
-            persistedLobbyTvState.pausedForSideRoom = !isGuidedTourActiveRef.current;
-            persistedLobbyTvState.userStopped = isGuidedTourActiveRef.current;
-            try {
-              tvVideoEl.pause();
-              tvVideoEl.volume = 1;
-            } catch {
-              // ignore
-            }
-            isTvPlaying = false;
-            onLobbyTvPlaybackChangeRef.current?.(false);
-          }
-          tvVideoEl = null;
+        if (Number.isFinite(tvVideoEl.currentTime)) {
+          persistedLobbyTvState.currentTime = tvVideoEl.currentTime;
         }
-      } else if (isTvPlaying && !getLobbyTvKeepAlive()) {
-        isTvPlaying = false;
-        onLobbyTvPlaybackChangeRef.current?.(false);
+        persistedLobbyTvState.url = lobbyResolvedTvUrlForCleanup;
+        persistedLobbyTvState.pausedForSideRoom = false;
+        // Keep Lobby TV video & audio playing continuously across all rooms & 360° viewer
+        setLobbyTvKeepAlive(true);
+        tvVideoEl = null;
       }
       if (tvVideoTex) {
         tvVideoTex.dispose();
@@ -7193,17 +7495,24 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       controls?.dispose();
       scene.traverse((obj) => {
+        if (obj.userData?.__sharedVitrineAsset) return;
         const mesh = obj as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
+        if (mesh.geometry && !mesh.geometry.userData?.__sharedVitrineAsset) {
+          mesh.geometry.dispose();
+        }
         if (mesh.material) {
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
           for (const m of mats) {
+            if (m.userData?.__sharedVitrineAsset) continue;
             const std = m as THREE.MeshStandardMaterial;
             std.map?.dispose();
             std.normalMap?.dispose();
             std.roughnessMap?.dispose();
             std.metalnessMap?.dispose();
             std.emissiveMap?.dispose();
+            std.aoMap?.dispose();
+            std.bumpMap?.dispose();
+            std.alphaMap?.dispose();
             m.dispose();
           }
         }
@@ -7216,27 +7525,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         }
       }
     };
-  }, [
-    room,
-    settings.siteTitle,
-    settings.logoUrl,
-    settings.lobbyPlaqueTitle,
-    settings.lobbyPlaqueSubtitle,
-    settings.leftHallTitle,
-    settings.rightHallTitle,
-    settings.guestbookHallTitle,
-    settings.guestbookInviteText,
-    settings.lobbyTvVideoUrl,
-    settings.lobbyTvVideoTitle,
-    settings.lobbyTvIdleMessage,
-    settings.lobbyVitrineExhibitIds,
-    settings.textStyles,
-    paintingsList,
-    lobbyHistoryList,
-    exhibits,
-    guestbookEntries,
-    sceneRecoveryKey,
-  ]);
+  }, [room, sceneRecoveryKey, sceneDataKey]);
 
   useEffect(() => {
     hallLightingRef.current?.apply(settings);

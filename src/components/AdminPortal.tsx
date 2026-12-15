@@ -145,10 +145,6 @@ const EMPTY_EXHIBIT = (
   turntableFileSize: 0,
   turntableChromaRemove: false,
   turntableCropMargin: 0,
-  audioGuideUrl: '',
-  audioGuideDriveId: '',
-  audioGuideFileName: '',
-  audioGuideFileSize: 0,
   orderIndex,
   visibility: 'public',
   ownerUid,
@@ -746,62 +742,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
-  const handleUploadExhibitAudioToDrive = async (file: File) => {
-    if (!editingExhibit) return;
-    const isAudio =
-      file.name.toLowerCase().endsWith('.mp3') ||
-      file.name.toLowerCase().endsWith('.wav') ||
-      file.name.toLowerCase().endsWith('.m4a') ||
-      file.name.toLowerCase().endsWith('.ogg') ||
-      file.type.startsWith('audio/');
-    if (!isAudio) {
-      setStatusMessage({
-        type: 'err',
-        text: 'Vui lòng chọn tệp âm thanh thuyết minh định dạng .mp3 (hoặc .wav, .m4a, .ogg).',
-      });
-      return;
-    }
-    if (quota && !quota.isUnlimited && file.size > quota.remaining) {
-      setStatusMessage({
-        type: 'err',
-        text: `Tệp ${file.name} (${formatBytes(file.size)}) vượt quá dung lượng trống trên Google Drive (${formatBytes(quota.remaining)}).`,
-      });
-      return;
-    }
-    const ready = await ensureDriveReady();
-    if (!ready) return;
-    setUploadPercent(1);
-    setStatusMessage(null);
-    try {
-      const uploaded = await uploadFileToDrive(ready.token, file, ready.folderId, 'audio', (p) =>
-        setUploadPercent(p)
-      );
-      setEditingExhibit((prev) =>
-        prev
-          ? {
-              ...prev,
-              audioGuideUrl: uploaded.proxyUrl,
-              audioGuideDriveId: uploaded.fileId,
-              audioGuideFileName: uploaded.name,
-              audioGuideFileSize: uploaded.size,
-            }
-          : null
-      );
-      setStatusMessage({
-        type: 'ok',
-        text: `Đã tải file thuyết minh ${uploaded.name} (${formatBytes(uploaded.size)}) lên Google Drive!`,
-      });
-      await refreshDriveStatus(ready.token, ready.folderId);
-    } catch (err) {
-      setStatusMessage({
-        type: 'err',
-        text: err instanceof Error ? err.message : 'Tải file thuyết minh .mp3 thất bại.',
-      });
-    } finally {
-      setUploadPercent(null);
-    }
-  };
-
   const handleUploadLobbyTvVideoToDrive = async (file: File) => {
     const isMp4 =
       file.name.toLowerCase().endsWith('.mp4') ||
@@ -885,16 +825,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       }
     }
 
-    let finalAudioGuideUrl = (editingExhibit.audioGuideUrl || '').trim();
-    let finalAudioGuideId = (editingExhibit.audioGuideDriveId || '').trim();
-    if (finalAudioGuideUrl.includes('drive.google.com')) {
-      const extracted = extractDriveFileId(finalAudioGuideUrl);
-      if (extracted) {
-        finalAudioGuideId = extracted;
-        finalAudioGuideUrl = `/api/drive-media/${extracted}?kind=audio`;
-      }
-    }
-
     setSavingExhibit(true);
     setStatusMessage(null);
     try {
@@ -923,8 +853,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           glbDriveId: finalGlbId,
           turntableVideoUrl: finalTurntableUrl,
           turntableDriveId: finalTurntableId,
-          audioGuideUrl: finalAudioGuideUrl,
-          audioGuideDriveId: finalAudioGuideId,
         },
         firebaseUser.uid,
         isNewExhibit
@@ -1756,14 +1684,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               ? `Video xoay 360°: ${item.turntableFileName || 'Giả lập 3D MP4'}`
                               : `Mô hình 3D mẫu (${item.proceduralModelKey})`}
                           </p>
-                          {item.audioGuideUrl && item.audioGuideUrl.trim().length > 0 && (
-                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-sky-300">
-                              <AudioLines className="h-3.5 w-3.5 shrink-0" />
-                              <span className="truncate">
-                                Thuyết minh MP3{item.audioGuideFileName ? `: ${item.audioGuideFileName}` : ' đã gắn'}
-                              </span>
-                            </p>
-                          )}
 
                           <div className="mt-3 rounded-lg border border-stone-800/90 bg-black/35 p-2">
                             <label className="block text-[10px] font-medium text-amber-200/90">
@@ -2179,96 +2099,6 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </button>
                     </div>
                   )}
-
-                  {/* Per-Exhibit MP3 Audio Guide Narration */}
-                  <div className="rounded-xl border border-sky-500/25 bg-black/30 p-5 space-y-3">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div>
-                        <h4 className="flex items-center gap-2 text-sm font-semibold text-sky-200">
-                          <AudioLines className="h-4 w-4 text-sky-300" />
-                          <span>Thuyết minh thiết bị (.MP3 trên Google Drive)</span>
-                        </h4>
-                        <p className="mt-0.5 text-xs text-stone-400">
-                          Tải lên file giọng đọc thuyết minh .mp3 riêng cho thiết bị này. Khi khách nhấp vào xem (hoặc đi Guided Tour), hệ thống sẽ tự động phát lời thuyết minh; nếu để trống thì sẽ không đọc.
-                        </p>
-                      </div>
-                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-sky-500/40 bg-sky-950/60 px-4 py-2 text-xs font-semibold text-sky-100 hover:bg-sky-900/70 whitespace-nowrap">
-                        <Upload className="h-4 w-4" />
-                        <span>Tải file thuyết minh (.MP3)</span>
-                        <input
-                          type="file"
-                          accept=".mp3,audio/mpeg,audio/*"
-                          className="hidden"
-                          onChange={(e) => {
-                            const f = e.target.files?.[0];
-                            e.target.value = '';
-                            if (f) void handleUploadExhibitAudioToDrive(f);
-                          }}
-                        />
-                      </label>
-                    </div>
-
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between gap-2">
-                        <label className="block text-xs text-stone-400">
-                          Đường dẫn / Link Google Drive file thuyết minh (.mp3)
-                        </label>
-                        {editingExhibit.audioGuideUrl && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setEditingExhibit({
-                                ...editingExhibit,
-                                audioGuideUrl: '',
-                                audioGuideDriveId: '',
-                                audioGuideFileName: '',
-                                audioGuideFileSize: 0,
-                              })
-                            }
-                            className="inline-flex items-center gap-1 text-[11px] text-red-300 hover:text-red-200"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                            <span>Xóa thuyết minh</span>
-                          </button>
-                        )}
-                      </div>
-                      <input
-                        type="text"
-                        maxLength={1000}
-                        value={editingExhibit.audioGuideUrl || ''}
-                        onChange={(e) =>
-                          setEditingExhibit({
-                            ...editingExhibit,
-                            audioGuideUrl: e.target.value,
-                          })
-                        }
-                        placeholder="Để trống nếu không đọc thuyết minh, hoặc tải file .mp3 lên / dán link Google Drive"
-                        className="w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 font-tabular text-xs text-white outline-none focus:border-sky-400"
-                      />
-                    </div>
-
-                    {editingExhibit.audioGuideUrl && editingExhibit.audioGuideUrl.trim().length > 0 && (
-                      <div className="rounded-lg border border-sky-500/20 bg-black/45 p-3 space-y-2">
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-sky-200">
-                          <span className="truncate font-medium">
-                            {editingExhibit.audioGuideFileName || 'Tệp thuyết minh thiết bị'}
-                          </span>
-                          {typeof editingExhibit.audioGuideFileSize === 'number' &&
-                            editingExhibit.audioGuideFileSize > 0 && (
-                              <span className="font-tabular text-stone-400">
-                                {formatBytes(editingExhibit.audioGuideFileSize)}
-                              </span>
-                            )}
-                        </div>
-                        <audio
-                          controls
-                          preload="metadata"
-                          src={resolveDriveMediaUrl(editingExhibit.audioGuideUrl, 'audio')}
-                          className="h-9 w-full"
-                        />
-                      </div>
-                    )}
-                  </div>
 
                   {/* 3D Vitrine, Spotlights & Velvet Stanchions */}
                   <div className="rounded-xl border border-amber-500/25 bg-black/30 p-5 space-y-3">
