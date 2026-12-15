@@ -7,6 +7,7 @@ import {
   BarChart3,
   Camera,
   Database,
+  Film,
   Frame,
   HardDrive,
   Image as ImageIcon,
@@ -76,6 +77,7 @@ import {
   VisitorGuestbookEntry,
 } from '../types/museum';
 import { ConfirmModal } from './ConfirmModal';
+import { DEFAULT_INTRO_VIDEO_URL } from './IntroVideoOverlay';
 import { TextStyleControl } from './TextStyleControl';
 
 interface AdminPortalProps {
@@ -188,6 +190,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const [editingExhibit, setEditingExhibit] = useState<MuseumExhibit | null>(null);
   const [isNewExhibit, setIsNewExhibit] = useState(false);
   const [uploadPercent, setUploadPercent] = useState<number | null>(null);
+  const [introUploadPercent, setIntroUploadPercent] = useState<number | null>(null);
   const [savingExhibit, setSavingExhibit] = useState(false);
 
   // Branding & Settings draft
@@ -742,6 +745,70 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     }
   };
 
+  const handleUploadIntroVideoToDrive = async (file: File) => {
+    const isVideoFile =
+      /\.(mp4|mov|webm|m4v)$/i.test(file.name) ||
+      file.type === 'video/mp4' ||
+      file.type.startsWith('video/');
+    if (!isVideoFile) {
+      setStatusMessage({
+        type: 'err',
+        text: 'Vui lòng chọn tệp video (.mp4, .mov hoặc .webm) để làm video mở màn.',
+      });
+      return;
+    }
+    if (quota && !quota.isUnlimited && file.size > quota.remaining) {
+      setStatusMessage({
+        type: 'err',
+        text: `Tệp ${file.name} (${formatBytes(file.size)}) vượt quá dung lượng trống trên Google Drive (${formatBytes(quota.remaining)}).`,
+      });
+      return;
+    }
+    const ready = await ensureDriveReady();
+    if (!ready) return;
+    setIntroUploadPercent(1);
+    setStatusMessage(null);
+    try {
+      const uploaded = await uploadFileToDrive(ready.token, file, ready.folderId, 'video', (p) =>
+        setIntroUploadPercent(p)
+      );
+      const current = draftSettingsRef.current;
+      const nextTitle =
+        current.introVideoTitle &&
+        current.introVideoTitle !== 'Video Mở màn Bảo tàng Số 3D HTV'
+          ? current.introVideoTitle
+          : file.name.replace(/\.[^.]+$/, '');
+      const nextSettings: MuseumSettings = {
+        ...current,
+        introVideoEnabled: true,
+        introVideoUrl: uploaded.proxyUrl,
+        introVideoDriveId: uploaded.fileId,
+        introVideoTitle: nextTitle,
+      };
+      setDraftSettings(nextSettings);
+      if (firebaseUser) {
+        await saveMuseumSettings(nextSettings, firebaseUser.uid);
+        setStatusMessage({
+          type: 'ok',
+          text: `Đã tải video mở màn ${uploaded.name} (${formatBytes(uploaded.size)}) lên Google Drive và lưu áp dụng ngay!`,
+        });
+      } else {
+        setStatusMessage({
+          type: 'ok',
+          text: `Đã tải video mở màn ${uploaded.name} (${formatBytes(uploaded.size)}) lên Google Drive.`,
+        });
+      }
+      await refreshDriveStatus(ready.token, ready.folderId);
+    } catch (err) {
+      setStatusMessage({
+        type: 'err',
+        text: err instanceof Error ? err.message : 'Tải video mở màn thất bại.',
+      });
+    } finally {
+      setIntroUploadPercent(null);
+    }
+  };
+
   const handleUploadLobbyTvVideoToDrive = async (file: File) => {
     const isMp4 =
       file.name.toLowerCase().endsWith('.mp4') ||
@@ -971,8 +1038,19 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           nextTvUrl = `/api/drive-media/${extractedTvId}?kind=video`;
         }
       }
+      let nextIntroUrl = (draftSettings.introVideoUrl || '').trim();
+      let nextIntroDriveId = (draftSettings.introVideoDriveId || '').trim();
+      if (nextIntroUrl.includes('drive.google.com')) {
+        const extractedIntroId = extractDriveFileId(nextIntroUrl);
+        if (extractedIntroId) {
+          nextIntroDriveId = extractedIntroId;
+          nextIntroUrl = `/api/drive-media/${extractedIntroId}?kind=video`;
+        }
+      }
       const nextSettings: MuseumSettings = {
         ...draftSettings,
+        introVideoUrl: nextIntroUrl,
+        introVideoDriveId: nextIntroDriveId,
         lobbyTvVideoUrl: nextTvUrl,
         lobbyTvVideoDriveId: nextTvDriveId,
       };
@@ -4388,6 +4466,157 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           className="w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white"
                         />
                       </div>
+                    </div>
+                  </div>
+
+                  {/* Fullscreen Intro Video (4K / MP4 Upload) */}
+                  <div className="rounded-xl border border-amber-500/30 bg-black/30 p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Film className="h-4 w-4 text-amber-300" />
+                        <div>
+                          <h4 className="text-sm font-semibold text-amber-200">
+                            Video Mở màn 4K / MP4 (Phát khi mới vào trang web)
+                          </h4>
+                          <p className="text-xs text-stone-400">
+                            Tải lên video 4K hoặc Full HD (.mp4) để thay video mở màn hiện tại; hết video sẽ tự động tan mờ vào Đại sảnh 3D.
+                          </p>
+                        </div>
+                      </div>
+                      <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-amber-500/40 bg-stone-900 px-3 py-1.5 text-xs font-medium text-amber-100 hover:bg-stone-800">
+                        <Upload className="h-3.5 w-3.5 text-amber-300" />
+                        <span>Tải video mở màn lên Google Drive</span>
+                        <input
+                          type="file"
+                          accept="video/mp4,video/webm,video/quicktime,video/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = '';
+                            if (f) void handleUploadIntroVideoToDrive(f);
+                          }}
+                        />
+                      </label>
+                    </div>
+
+                    {introUploadPercent !== null && (
+                      <div className="space-y-1">
+                        <div className="flex justify-between text-[11px] text-amber-200">
+                          <span>Đang tải video mở màn lên Google Drive...</span>
+                          <span className="font-tabular">{introUploadPercent}%</span>
+                        </div>
+                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
+                          <div
+                            className="h-full bg-amber-400 transition-all"
+                            style={{ width: `${introUploadPercent}%` }}
+                          />
+                        </div>
+                      </div>
+                    )}
+
+                    <label className="flex cursor-pointer items-center gap-2.5 text-xs text-stone-200">
+                      <input
+                        type="checkbox"
+                        checked={draftSettings.introVideoEnabled !== false}
+                        onChange={(e) =>
+                          setDraftSettings({
+                            ...draftSettings,
+                            introVideoEnabled: e.target.checked,
+                          })
+                        }
+                        className="h-4 w-4 rounded border-stone-600 bg-black/60 accent-amber-400"
+                      />
+                      <span>Bật phát video mở màn toàn màn hình khi khách truy cập trang</span>
+                    </label>
+
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Tên / Ghi chú video mở màn
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={160}
+                          value={draftSettings.introVideoTitle || ''}
+                          onChange={(e) =>
+                            setDraftSettings({
+                              ...draftSettings,
+                              introVideoTitle: e.target.value,
+                            })
+                          }
+                          placeholder="Video Mở màn Bảo tàng Số 3D HTV"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="block text-xs font-medium text-stone-300">
+                            Đường dẫn video mở màn (Google Drive / URL trực tiếp)
+                          </label>
+                          {draftSettings.introVideoUrl && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDraftSettings({
+                                  ...draftSettings,
+                                  introVideoUrl: '',
+                                  introVideoDriveId: '',
+                                  introVideoTitle: 'Video Mở màn Bảo tàng Số 3D HTV',
+                                })
+                              }
+                              className="text-[11px] text-amber-300 hover:text-amber-200"
+                            >
+                              Khôi phục video mặc định
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="text"
+                          maxLength={1000}
+                          value={draftSettings.introVideoUrl || ''}
+                          onChange={(e) =>
+                            setDraftSettings({
+                              ...draftSettings,
+                              introVideoUrl: e.target.value,
+                              introVideoDriveId:
+                                extractDriveFileId(e.target.value) ||
+                                draftSettings.introVideoDriveId ||
+                                '',
+                            })
+                          }
+                          placeholder="Để trống để phát video mặc định, hoặc tải file 4K/MP4 / dán link Google Drive"
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="rounded-lg border border-stone-800 bg-black/45 p-3 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-400">
+                        <span>
+                          Nguồn đang chọn:{' '}
+                          <strong className="text-amber-200">
+                            {draftSettings.introVideoUrl?.trim()
+                              ? draftSettings.introVideoTitle || 'Video tùy chỉnh (Google Drive / URL)'
+                              : 'Video mở màn mặc định tích hợp sẵn'}
+                          </strong>
+                        </span>
+                        <span>Khuyến nghị: MP4 (H.264/HEVC) đã bật fast-start để phát mượt 4K</span>
+                      </div>
+                      <video
+                        key={
+                          resolveDriveMediaUrl(draftSettings.introVideoUrl || '', 'video') ||
+                          DEFAULT_INTRO_VIDEO_URL
+                        }
+                        src={
+                          resolveDriveMediaUrl(draftSettings.introVideoUrl || '', 'video') ||
+                          DEFAULT_INTRO_VIDEO_URL
+                        }
+                        controls
+                        preload="metadata"
+                        playsInline
+                        className="max-h-48 w-full rounded-lg border border-stone-800 bg-black object-contain"
+                      />
                     </div>
                   </div>
 

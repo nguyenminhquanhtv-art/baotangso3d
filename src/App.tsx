@@ -9,6 +9,7 @@ import {
   TourPreloadModal,
 } from './components/GuidedTourOverlay';
 import {
+  DEFAULT_INTRO_VIDEO_URL,
   IntroOverlayPhase,
   IntroVideoOverlay,
 } from './components/IntroVideoOverlay';
@@ -21,7 +22,7 @@ import {
   DEFAULT_PAINTINGS,
 } from './data/defaultMuseumData';
 import { museumAudio } from './lib/ambientAudio';
-import { resolveDriveMediaUrl } from './lib/driveService';
+import { resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from './lib/driveService';
 import { initAuth } from './lib/firebase';
 import {
   TourPreloadItem,
@@ -193,6 +194,7 @@ function MuseumApp() {
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
 
   const [introPhase, setIntroPhase] = useState<IntroOverlayPhase>('playing');
+  const [introSettingsReady, setIntroSettingsReady] = useState(false);
   const [hallMounted, setHallMounted] = useState(false);
 
   const [settingsLoaded, setSettingsLoaded] = useState(false);
@@ -304,6 +306,34 @@ function MuseumApp() {
   useEffect(() => {
     museumAudio.setSourceUrl(resolvedMusicUrl);
   }, [resolvedMusicUrl]);
+
+  // Wait briefly for Firestore settings before starting intro so custom 4K intro plays without restart/flicker
+  useEffect(() => {
+    if (settingsLoaded) {
+      setIntroSettingsReady(true);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setIntroSettingsReady(true);
+    }, 1100);
+    return () => window.clearTimeout(timer);
+  }, [settingsLoaded]);
+
+  useEffect(() => {
+    if (introSettingsReady && !isMaintenanceLocked && settings.introVideoEnabled === false) {
+      setIntroPhase('done');
+      setHallMounted(true);
+    }
+  }, [introSettingsReady, isMaintenanceLocked, settings.introVideoEnabled]);
+
+  const resolvedIntroVideoUrl = useMemo(
+    () => resolveDriveMediaUrl(settings.introVideoUrl || '', 'video'),
+    [settings.introVideoUrl]
+  );
+  const resolvedIntroFallbackUrl = useMemo(
+    () => resolveDriveMediaFallbackUrl(settings.introVideoUrl || '', 'video'),
+    [settings.introVideoUrl]
+  );
 
   // Stop music, Lobby TV & Guided Tour immediately if museum enters maintenance mode
   useEffect(() => {
@@ -1221,18 +1251,28 @@ function MuseumApp() {
           />
         </Suspense>
       )}
-      {/* Fullscreen Intro Video Opening & Smooth Dissolve Into 3D Museum Lobby */}
-      {!isMaintenanceLocked && introPhase !== 'done' && (
-        <IntroVideoOverlay
-          phase={introPhase}
-          onPrewarmHall={() => setHallMounted(true)}
-          onStartDissolve={() => {
-            setHallMounted(true);
-            setIntroPhase('dissolving');
-          }}
-          onDissolveComplete={() => setIntroPhase('done')}
-        />
+      {/* Brief curtain while resolving Firestore custom intro settings (avoids jumping from default video to custom 4K video) */}
+      {!isMaintenanceLocked && !introSettingsReady && introPhase !== 'done' && (
+        <div className="fixed inset-0 z-50 bg-[#090605]" />
       )}
+
+      {/* Fullscreen Intro Video Opening & Smooth Dissolve Into 3D Museum Lobby */}
+      {!isMaintenanceLocked &&
+        introSettingsReady &&
+        settings.introVideoEnabled !== false &&
+        introPhase !== 'done' && (
+          <IntroVideoOverlay
+            phase={introPhase}
+            videoUrl={resolvedIntroVideoUrl || DEFAULT_INTRO_VIDEO_URL}
+            fallbackUrl={resolvedIntroVideoUrl ? resolvedIntroFallbackUrl : null}
+            onPrewarmHall={() => setHallMounted(true)}
+            onStartDissolve={() => {
+              setHallMounted(true);
+              setIntroPhase('dissolving');
+            }}
+            onDissolveComplete={() => setIntroPhase('done')}
+          />
+        )}
     </div>
   );
 }
