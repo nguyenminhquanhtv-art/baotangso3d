@@ -3992,15 +3992,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               const paintCamPos = new THREE.Vector3(0, 2.35, 5.2).applyMatrix4(wg.matrixWorld);
               const paintLookAt = new THREE.Vector3(0, 4.15, 0.28).applyMatrix4(wg.matrixWorld);
               const lobbyAspect = Math.max(0.48, width / Math.max(1, height));
+              const lobbyHalfVertTan = Math.tan(THREE.MathUtils.degToRad(52 / 2));
+              const lobbyDistVert = 1.6 / lobbyHalfVertTan;
+              const lobbyDistHoriz = 1.84 / (lobbyAspect * lobbyHalfVertTan);
               const lobbyTourDist = THREE.MathUtils.clamp(
-                1.5 / (lobbyAspect * Math.tan(THREE.MathUtils.degToRad(52 / 2))),
-                2.68,
-                3.78
+                Math.max(lobbyDistVert, lobbyDistHoriz),
+                3.15,
+                4.5
               );
-              const tourPaintCamPos = new THREE.Vector3(0, 4.18, 0.362 + lobbyTourDist).applyMatrix4(
+              const tourPaintCamPos = new THREE.Vector3(0, 4.1, 0.362 + lobbyTourDist).applyMatrix4(
                 wg.matrixWorld
               );
-              const tourPaintLookAt = new THREE.Vector3(0, 4.44, 0.362).applyMatrix4(wg.matrixWorld);
+              const tourPaintLookAt = new THREE.Vector3(0, 4.16, 0.362).applyMatrix4(wg.matrixWorld);
 
               if (seqIdx < lobbyHistoryList.length || !lobbyPaintingPoses[paintIdx]) {
                 lobbyPaintingPoses[paintIdx] = {
@@ -6334,15 +6337,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         const lookPose = new THREE.Vector3(wallX, isGuestbookPlaque ? 2.95 : 2.85, z);
 
         const viewAspect = Math.max(0.45, width / Math.max(1, height));
+        const wingHalfVertTan = Math.tan(THREE.MathUtils.degToRad(48 / 2));
+        const wingDistVert = 1.39 / wingHalfVertTan;
+        const wingDistHoriz = 1.54 / (viewAspect * wingHalfVertTan);
         const tourDist = THREE.MathUtils.clamp(
-          1.22 / (viewAspect * Math.tan(THREE.MathUtils.degToRad(48 / 2))),
-          1.96,
-          2.72
+          Math.max(wingDistVert, wingDistHoriz),
+          2.95,
+          4.15
         );
         const artFaceX = isLeft ? wallX + 0.085 : wallX - 0.085;
         const tourCamX = isLeft ? artFaceX + tourDist : artFaceX - tourDist;
-        const tourCamPose = isPaintingsRoom ? new THREE.Vector3(tourCamX, 2.94, z) : camPose;
-        const tourLookPose = isPaintingsRoom ? new THREE.Vector3(artFaceX, 2.98, z) : lookPose;
+        const tourCamPose = isPaintingsRoom ? new THREE.Vector3(tourCamX, 2.7, z) : camPose;
+        const tourLookPose = isPaintingsRoom ? new THREE.Vector3(artFaceX, 2.75, z) : lookPose;
 
         corridorItemPoses[opts.index] = {
           camPos: camPose,
