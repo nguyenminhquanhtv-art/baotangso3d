@@ -91,7 +91,6 @@ interface MuseumHall3DProps {
   onLobbyReturnStart?: () => void;
   onStartGuidedTour?: () => void;
   isGuidedTourActive?: boolean;
-  deferLobbyTv?: boolean;
   hallActionsRef?: React.MutableRefObject<MuseumHallActions | null>;
 }
 
@@ -1709,7 +1708,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   onLobbyReturnStart,
   onStartGuidedTour,
   isGuidedTourActive = false,
-  deferLobbyTv = false,
   hallActionsRef,
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -1737,19 +1735,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   settingsRef.current = settings;
   const isGuidedTourActiveRef = useRef(isGuidedTourActive);
   isGuidedTourActiveRef.current = isGuidedTourActive;
-  const deferLobbyTvRef = useRef(deferLobbyTv);
-  deferLobbyTvRef.current = deferLobbyTv;
-  const pendingDeferredTvStartRef = useRef<(() => void) | null>(null);
   const focusedLobbyPaintingIdxRef = useRef<number | null>(null);
   focusedLobbyPaintingIdxRef.current = focusedLobbyPaintingIdx;
-
-  useEffect(() => {
-    if (!deferLobbyTv && pendingDeferredTvStartRef.current) {
-      const startFn = pendingDeferredTvStartRef.current;
-      pendingDeferredTvStartRef.current = null;
-      startFn();
-    }
-  }, [deferLobbyTv]);
 
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const envTargetRef = useRef<THREE.WebGLRenderTarget | null>(null);
@@ -7424,11 +7411,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     if (autoStartLobbyTv) {
-      if (deferLobbyTvRef.current) {
-        pendingDeferredTvStartRef.current = autoStartLobbyTv;
-      } else {
-        autoStartLobbyTv();
-      }
+      autoStartLobbyTv();
       autoStartLobbyTv = null;
     }
 
@@ -7488,7 +7471,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
       corridorControlRef.current = null;
       hallLightingRef.current = null;
-      pendingDeferredTvStartRef.current = null;
       if (hallActionsRef) {
         hallActionsRef.current = null;
       }
