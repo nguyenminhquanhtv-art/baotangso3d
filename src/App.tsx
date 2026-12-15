@@ -8,6 +8,10 @@ import {
   TourHudBar,
   TourPreloadModal,
 } from './components/GuidedTourOverlay';
+import {
+  IntroOverlayPhase,
+  IntroVideoOverlay,
+} from './components/IntroVideoOverlay';
 import type { HallRoom, MuseumHallActions, SideRoom } from './components/MuseumHall3D';
 import { SeasonalBanner, SeasonalParticles } from './components/SeasonalOverlay';
 import {
@@ -188,6 +192,9 @@ function MuseumApp() {
   const [adminEverOpened, setAdminEverOpened] = useState(false);
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
 
+  const [introPhase, setIntroPhase] = useState<IntroOverlayPhase>('playing');
+  const [hallMounted, setHallMounted] = useState(false);
+
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [maintenanceToken, setMaintenanceToken] = useState<string | null>(null);
   const [maintenancePasscodeInput, setMaintenancePasscodeInput] = useState('');
@@ -301,6 +308,8 @@ function MuseumApp() {
   // Stop music, Lobby TV & Guided Tour immediately if museum enters maintenance mode
   useEffect(() => {
     if (isMaintenanceLocked) {
+      setIntroPhase('done');
+      setHallMounted(true);
       tourPreloadAbortRef.current?.abort();
       setTourPhase('idle');
       pausePersistedLobbyTv(300);
@@ -1053,9 +1062,9 @@ function MuseumApp() {
             </div>
           )}
 
-          {/* Full-Viewport 3D Museum Hall (Unmounted while 360° viewer is open so iPhone 7 keeps max 1 WebGL context) */}
-          <main className="relative flex-1 overflow-hidden">
-            {!selectedExhibit && (
+          {/* Full-Viewport 3D Museum Hall (Unmounted while 360° viewer is open or during initial intro seconds to stay lag-free) */}
+          <main className="relative flex-1 overflow-hidden bg-[#12100E]">
+            {!selectedExhibit && hallMounted && (
               <Suspense
                 fallback={
                   <div className="flex h-full w-full items-center justify-center bg-[#130f0c] text-sm text-amber-200">
@@ -1098,6 +1107,7 @@ function MuseumApp() {
                   onLobbyTvPlaybackChange={handleLobbyTvPlaybackChange}
                   onStartGuidedTour={() => void handleStartGuidedTour()}
                   isGuidedTourActive={tourPhase === 'active'}
+                  deferLobbyTv={introPhase !== 'done'}
                   hallActionsRef={hallActionsRef}
                 />
               </Suspense>
@@ -1210,6 +1220,18 @@ function MuseumApp() {
             onLiveLightingPreview={setLightingPreview}
           />
         </Suspense>
+      )}
+      {/* Fullscreen Intro Video Opening & Smooth Dissolve Into 3D Museum Lobby */}
+      {!isMaintenanceLocked && introPhase !== 'done' && (
+        <IntroVideoOverlay
+          phase={introPhase}
+          onPrewarmHall={() => setHallMounted(true)}
+          onStartDissolve={() => {
+            setHallMounted(true);
+            setIntroPhase('dissolving');
+          }}
+          onDissolveComplete={() => setIntroPhase('done')}
+        />
       )}
     </div>
   );
