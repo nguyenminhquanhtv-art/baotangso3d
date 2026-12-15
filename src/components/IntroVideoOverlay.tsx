@@ -1,15 +1,12 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { SkipForward, Volume2, VolumeX } from 'lucide-react';
 
 export type IntroOverlayPhase = 'playing' | 'dissolving' | 'done';
 
-export const DEFAULT_INTRO_VIDEO_URL =
-  '/assets/aistudio/466729513_1797308804031950_183b542c.MP4';
+const INTRO_VIDEO_URL = '/assets/aistudio/466729513_1797308804031950_183b542c.MP4';
 
 interface IntroVideoOverlayProps {
   phase: 'playing' | 'dissolving';
-  videoUrl?: string;
-  fallbackUrl?: string | null;
   onPrewarmHall: () => void;
   onStartDissolve: () => void;
   onDissolveComplete: () => void;
@@ -17,8 +14,6 @@ interface IntroVideoOverlayProps {
 
 export const IntroVideoOverlay: React.FC<IntroVideoOverlayProps> = ({
   phase,
-  videoUrl = DEFAULT_INTRO_VIDEO_URL,
-  fallbackUrl = null,
   onPrewarmHall,
   onStartDissolve,
   onDissolveComplete,
@@ -27,7 +22,6 @@ export const IntroVideoOverlay: React.FC<IntroVideoOverlayProps> = ({
   const prewarmFiredRef = useRef(false);
   const dissolveFiredRef = useRef(false);
   const completeFiredRef = useRef(false);
-  const hasPlaybackStartedRef = useRef(false);
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
 
@@ -38,27 +32,8 @@ export const IntroVideoOverlay: React.FC<IntroVideoOverlayProps> = ({
   onDissolveRef.current = onStartDissolve;
   onCompleteRef.current = onDissolveComplete;
 
-  // Lock source candidates on mount so live background settings updates don't restart an already-playing intro
-  const sourceCandidates = useMemo(() => {
-    const list: string[] = [];
-    const pushUnique = (raw: string | null | undefined) => {
-      const cleaned = (raw || '').trim();
-      if (cleaned && !list.includes(cleaned)) list.push(cleaned);
-    };
-    pushUnique(videoUrl);
-    pushUnique(fallbackUrl);
-    pushUnique(DEFAULT_INTRO_VIDEO_URL);
-    return list;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
-  const [sourceIndex, setSourceIndex] = useState(0);
-  const activeSrc = sourceCandidates[sourceIndex] || DEFAULT_INTRO_VIDEO_URL;
-  const hardMaxTimerRef = useRef<number | null>(null);
-
   const [isMuted, setIsMuted] = useState(false);
   const [showControls, setShowControls] = useState(false);
-  const [isBuffering, setIsBuffering] = useState(false);
 
   const triggerPrewarm = () => {
     if (prewarmFiredRef.current) return;
@@ -78,17 +53,10 @@ export const IntroVideoOverlay: React.FC<IntroVideoOverlayProps> = ({
     if (!video) return;
 
     let cancelled = false;
-    hasPlaybackStartedRef.current = false;
 
     const showCtrlTimer = window.setTimeout(() => {
       if (!cancelled) setShowControls(true);
     }, 350);
-
-    const bufferingTimer = window.setTimeout(() => {
-      if (!cancelled && !hasPlaybackStartedRef.current && video.readyState < 2) {
-        setIsBuffering(true);
-      }
-    }, 650);
 
     // Preload the 3D hall JS chunk gently without initializing WebGL yet
     const chunkTimer = window.setTimeout(() => {
@@ -97,22 +65,22 @@ export const IntroVideoOverlay: React.FC<IntroVideoOverlayProps> = ({
       }
     }, 1600);
 
-    // Fallback: pre-warm 3D Lobby behind the curtain if metadata duration isn't reported in time
+    // Fallback: ensure 3D Lobby pre-warms behind the curtain even if metadata is slow
     const prewarmFallbackTimer = window.setTimeout(() => {
       if (!cancelled) triggerPrewarm();
-    }, 8000);
+    }, 6200);
 
     // Watchdog: never trap visitor if playback fails or stalls on restricted networks
     const stallWatchdogTimer = window.setTimeout(() => {
       if (cancelled) return;
-      if (!hasPlaybackStartedRef.current && (video.paused || video.readyState < 2 || video.currentTime < 0.08)) {
+      if (video.paused || video.readyState < 2 || video.currentTime < 0.15) {
         triggerDissolve();
       }
-    }, 9000);
+    }, 4800);
 
-    hardMaxTimerRef.current = window.setTimeout(() => {
+    const hardMaxTimer = window.setTimeout(() => {
       if (!cancelled) triggerDissolve();
-    }, 25000);
+    }, 15000);
 
     video.muted = false;
     video.volume = 1;
@@ -133,21 +101,10 @@ export const IntroVideoOverlay: React.FC<IntroVideoOverlayProps> = ({
     return () => {
       cancelled = true;
       window.clearTimeout(showCtrlTimer);
-      window.clearTimeout(bufferingTimer);
       window.clearTimeout(chunkTimer);
       window.clearTimeout(prewarmFallbackTimer);
       window.clearTimeout(stallWatchdogTimer);
-      if (hardMaxTimerRef.current !== null) {
-        window.clearTimeout(hardMaxTimerRef.current);
-        hardMaxTimerRef.current = null;
-      }
-    };
-  }, [activeSrc]);
-
-  useEffect(() => {
-    const video = videoRef.current;
-    return () => {
-      if (!video) return;
+      window.clearTimeout(hardMaxTimer);
       try {
         video.pause();
         video.removeAttribute('src');
@@ -204,39 +161,14 @@ export const IntroVideoOverlay: React.FC<IntroVideoOverlayProps> = ({
     return () => window.clearTimeout(finishTimer);
   }, [phase]);
 
-  const handleLoadedMetadata = () => {
-    const video = videoRef.current;
-    if (!video) return;
-    const duration = video.duration;
-    if (Number.isFinite(duration) && duration > 0) {
-      if (hardMaxTimerRef.current !== null) {
-        window.clearTimeout(hardMaxTimerRef.current);
-      }
-      const capMs = Math.min(180000, Math.max(15000, Math.round((duration + 8) * 1000)));
-      hardMaxTimerRef.current = window.setTimeout(() => {
-        triggerDissolve();
-      }, capMs);
-    }
-  };
-
-  const handlePlaying = () => {
-    hasPlaybackStartedRef.current = true;
-    setIsBuffering(false);
-  };
-
   const handleTimeUpdate = () => {
     const video = videoRef.current;
     if (!video) return;
-    if (video.currentTime > 0.05) {
-      hasPlaybackStartedRef.current = true;
-      setIsBuffering(false);
-    }
     const duration = video.duration;
     if (!Number.isFinite(duration) || duration <= 0) return;
 
     const remaining = duration - video.currentTime;
-    const prewarmLead = Math.min(3.2, Math.max(2.0, duration * 0.26));
-    if (remaining <= prewarmLead) {
+    if (remaining <= 2.6 || video.currentTime >= 6.8) {
       triggerPrewarm();
     }
     if (remaining <= 0.92 && phaseRef.current === 'playing') {
@@ -249,10 +181,6 @@ export const IntroVideoOverlay: React.FC<IntroVideoOverlayProps> = ({
   };
 
   const handleError = () => {
-    if (sourceIndex + 1 < sourceCandidates.length) {
-      setSourceIndex((idx) => idx + 1);
-      return;
-    }
     triggerDissolve();
   };
 
@@ -298,25 +226,16 @@ export const IntroVideoOverlay: React.FC<IntroVideoOverlayProps> = ({
       }`}
     >
       <video
-        key={activeSrc}
         ref={videoRef}
-        src={activeSrc}
+        src={INTRO_VIDEO_URL}
         playsInline
         preload="auto"
         disablePictureInPicture
-        onLoadedMetadata={handleLoadedMetadata}
-        onPlaying={handlePlaying}
         onTimeUpdate={handleTimeUpdate}
         onEnded={handleEnded}
         onError={handleError}
         className="h-full w-full object-contain md:object-cover"
       />
-
-      {phase === 'playing' && isBuffering && (
-        <div className="pointer-events-none absolute bottom-5 left-5 z-10 rounded-lg border border-amber-500/30 bg-black/70 px-3 py-1.5 text-xs text-amber-200 backdrop-blur-sm sm:bottom-7 sm:left-7">
-          Đang tải video mở màn…
-        </div>
-      )}
 
       {phase === 'playing' && showControls && (
         <div className="absolute bottom-5 right-5 z-10 flex items-center gap-2.5 sm:bottom-7 sm:right-7">

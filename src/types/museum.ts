@@ -82,10 +82,6 @@ export interface MuseumSettings {
   bgMusicUrl: string;
   bgMusicTitle: string;
   bgMusicDriveId: string;
-  introVideoEnabled?: boolean;
-  introVideoUrl?: string;
-  introVideoDriveId?: string;
-  introVideoTitle?: string;
   lobbyTvVideoUrl: string;
   lobbyTvVideoDriveId: string;
   lobbyTvVideoTitle: string;
