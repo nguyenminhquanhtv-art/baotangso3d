@@ -5012,7 +5012,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         modelHolder.rotation.y = yaw;
         vitrineGroup.add(modelHolder);
 
-        mountLobbyVitrineExhibit(slotExhibit, modelHolder, 1.32);
+        const exhibitScale = Math.min(
+          2.5,
+          Math.max(0.3, Number(slotExhibit.modelScale) || 1)
+        );
+        mountLobbyVitrineExhibit(slotExhibit, modelHolder, 1.32 * exhibitScale);
 
         const miniPlaqueTex = registerDisposable(
           createItemPlaqueTexture(

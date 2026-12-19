@@ -1602,11 +1602,17 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     const abortController = new AbortController();
     let dracoLoader: DRACOLoader | null = null;
 
+    const exhibitModelScale = Math.min(
+      2.5,
+      Math.max(0.3, Number(exhibit.modelScale) || 1)
+    );
+
     const mountProceduralFallback = () => {
       if (disposed) return;
       const built = buildProceduralExhibit(exhibit.proceduralModelKey, isSoftwareGl);
-      if (exhibit.hasGlassCase) {
-        built.group.scale.setScalar(0.75);
+      const procScale = (exhibit.hasGlassCase ? 0.75 : 1) * exhibitModelScale;
+      if (procScale !== 1) {
+        built.group.scale.setScalar(procScale);
       }
       exhibitHolder.add(built.group);
       activeModelUpdate = built.update;
@@ -1655,7 +1661,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                 const size = box.getSize(new THREE.Vector3());
                 const maxDim = Math.max(size.x, size.y, size.z);
                 if (Number.isFinite(maxDim) && maxDim > 0) {
-                  const maxFit = exhibit.hasGlassCase ? 1.28 : 1.72;
+                  const maxFit = (exhibit.hasGlassCase ? 1.28 : 1.72) * exhibitModelScale;
                   const scale = maxFit / maxDim;
                   model.scale.setScalar(scale);
                   model.updateMatrixWorld(true);
@@ -1995,6 +2001,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
               cropMargin={exhibit.turntableCropMargin || 0}
               autoRotate={autoRotate}
               zoomLevel={turntableZoom}
+              baseScale={Math.min(2.5, Math.max(0.3, Number(exhibit.modelScale) || 1))}
               onZoomChange={setTurntableZoom}
               activePreset={activePreset}
               lightingSettings={lightingSettings}

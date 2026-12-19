@@ -38,7 +38,7 @@ service cloud.firestore {
       return val is string && val.size() == 7 && val.matches('^#[0-9a-fA-F]{6}$');
     }
 
-    function isValidSettings(data) {
+    function isValidSettingsKeys(data) {
       return data.keys().hasAll([
         'siteTitle',
         'siteSubtitle',
@@ -113,6 +113,10 @@ service cloud.firestore {
         'bgMusicUrl',
         'bgMusicTitle',
         'bgMusicDriveId',
+        'introVideoEnabled',
+        'introVideoUrl',
+        'introVideoDriveId',
+        'introVideoTitle',
         'lobbyTvVideoUrl',
         'lobbyTvVideoDriveId',
         'lobbyTvVideoTitle',
@@ -135,8 +139,11 @@ service cloud.firestore {
         'textStyles',
         'updatedBy',
         'updatedAt'
-      ]) &&
-      data.siteTitle is string && data.siteTitle.size() >= 1 && data.siteTitle.size() <= 120 &&
+      ]);
+    }
+
+    function isValidSettingsBranding(data) {
+      return data.siteTitle is string && data.siteTitle.size() >= 1 && data.siteTitle.size() <= 120 &&
       data.siteSubtitle is string && data.siteSubtitle.size() <= 200 &&
       data.logoUrl is string && data.logoUrl.size() <= 1000 &&
       data.logoDriveId is string && data.logoDriveId.size() <= 128 &&
@@ -161,10 +168,17 @@ service cloud.firestore {
       data.noelGreeting is string && data.noelGreeting.size() <= 200 &&
       data.tetGreeting is string && data.tetGreeting.size() <= 200 &&
       data.tetCoupletLeft is string && data.tetCoupletLeft.size() <= 160 &&
-      data.tetCoupletRight is string && data.tetCoupletRight.size() <= 160 &&
-      data.bgMusicUrl is string && data.bgMusicUrl.size() <= 1000 &&
+      data.tetCoupletRight is string && data.tetCoupletRight.size() <= 160;
+    }
+
+    function isValidSettingsMediaAndSystem(data) {
+      return data.bgMusicUrl is string && data.bgMusicUrl.size() <= 1000 &&
       data.bgMusicTitle is string && data.bgMusicTitle.size() <= 160 &&
       data.bgMusicDriveId is string && data.bgMusicDriveId.size() <= 128 &&
+      (!('introVideoEnabled' in data) || data.introVideoEnabled is bool) &&
+      (!('introVideoUrl' in data) || (data.introVideoUrl is string && data.introVideoUrl.size() <= 1000)) &&
+      (!('introVideoDriveId' in data) || (data.introVideoDriveId is string && data.introVideoDriveId.size() <= 128)) &&
+      (!('introVideoTitle' in data) || (data.introVideoTitle is string && data.introVideoTitle.size() <= 160)) &&
       data.lobbyTvVideoUrl is string && data.lobbyTvVideoUrl.size() <= 1000 &&
       data.lobbyTvVideoDriveId is string && data.lobbyTvVideoDriveId.size() <= 128 &&
       data.lobbyTvVideoTitle is string && data.lobbyTvVideoTitle.size() <= 160 &&
@@ -190,6 +204,12 @@ service cloud.firestore {
       (!('textStyles' in data) || (data.textStyles is map && data.textStyles.size() <= 40)) &&
       data.updatedBy is string && data.updatedBy == request.auth.uid &&
       data.updatedAt == request.time;
+    }
+
+    function isValidSettings(data) {
+      return isValidSettingsKeys(data) &&
+        isValidSettingsBranding(data) &&
+        isValidSettingsMediaAndSystem(data);
     }
 
     function isValidLightingSettings(data) {
@@ -290,6 +310,7 @@ service cloud.firestore {
         'turntableFileSize',
         'turntableChromaRemove',
         'turntableCropMargin',
+        'modelScale',
         'audioGuideUrl',
         'audioGuideDriveId',
         'audioGuideFileName',
@@ -329,6 +350,7 @@ service cloud.firestore {
       (!('turntableFileSize' in data) || (data.turntableFileSize is number && data.turntableFileSize >= 0)) &&
       (!('turntableChromaRemove' in data) || data.turntableChromaRemove is bool) &&
       (!('turntableCropMargin' in data) || (data.turntableCropMargin is number && data.turntableCropMargin >= 0 && data.turntableCropMargin <= 0.25)) &&
+      (!('modelScale' in data) || (data.modelScale is number && data.modelScale >= 0.3 && data.modelScale <= 2.5)) &&
       (!('audioGuideUrl' in data) || (data.audioGuideUrl is string && data.audioGuideUrl.size() <= 1000)) &&
       (!('audioGuideDriveId' in data) || (data.audioGuideDriveId is string && data.audioGuideDriveId.size() <= 128)) &&
       (!('audioGuideFileName' in data) || (data.audioGuideFileName is string && data.audioGuideFileName.size() <= 255)) &&
@@ -391,6 +413,10 @@ service cloud.firestore {
             'bgMusicUrl',
             'bgMusicTitle',
             'bgMusicDriveId',
+            'introVideoEnabled',
+            'introVideoUrl',
+            'introVideoDriveId',
+            'introVideoTitle',
             'lobbyTvVideoUrl',
             'lobbyTvVideoDriveId',
             'lobbyTvVideoTitle',
@@ -470,6 +496,7 @@ service cloud.firestore {
           'turntableFileSize',
           'turntableChromaRemove',
           'turntableCropMargin',
+          'modelScale',
           'audioGuideUrl',
           'audioGuideDriveId',
           'audioGuideFileName',

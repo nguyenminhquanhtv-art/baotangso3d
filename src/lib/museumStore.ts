@@ -257,6 +257,15 @@ export function subscribeMuseumSettings(
         bgMusicUrl: sanitizeString(raw.bgMusicUrl, 1000, ''),
         bgMusicTitle: sanitizeString(raw.bgMusicTitle, 160, DEFAULT_MUSEUM_SETTINGS.bgMusicTitle),
         bgMusicDriveId: sanitizeString(raw.bgMusicDriveId, 128, ''),
+        introVideoEnabled:
+          raw.introVideoEnabled === undefined ? true : Boolean(raw.introVideoEnabled),
+        introVideoUrl: sanitizeString(raw.introVideoUrl, 1000, ''),
+        introVideoDriveId: sanitizeString(raw.introVideoDriveId, 128, ''),
+        introVideoTitle: sanitizeString(
+          raw.introVideoTitle,
+          160,
+          DEFAULT_MUSEUM_SETTINGS.introVideoTitle || 'Video Mở màn Bảo tàng Số 3D HTV'
+        ),
         lobbyTvVideoUrl: sanitizeString(raw.lobbyTvVideoUrl, 1000, ''),
         lobbyTvVideoDriveId: sanitizeString(raw.lobbyTvVideoDriveId, 128, ''),
         lobbyTvVideoTitle: sanitizeString(
@@ -471,6 +480,10 @@ function mapExhibitDoc(id: string, raw: Record<string, unknown>): MuseumExhibit 
       typeof raw.turntableCropMargin === 'number' && Number.isFinite(raw.turntableCropMargin)
         ? Math.min(0.25, Math.max(0, Math.round(raw.turntableCropMargin * 100) / 100))
         : 0,
+    modelScale:
+      typeof raw.modelScale === 'number' && Number.isFinite(raw.modelScale)
+        ? Math.min(2.5, Math.max(0.3, Math.round(raw.modelScale * 100) / 100))
+        : 1,
     paintings: Array.isArray(raw.paintings) ? raw.paintings.slice(0, 8) : [],
     customFields: Array.isArray(raw.customFields) ? raw.customFields.slice(0, 15) : [],
     featured: Boolean(raw.featured),
@@ -544,6 +557,14 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
     bgMusicUrl: sanitizeString(settings.bgMusicUrl.trim(), 1000, ''),
     bgMusicTitle: sanitizeString(settings.bgMusicTitle.trim(), 160, ''),
     bgMusicDriveId: sanitizeString(settings.bgMusicDriveId.trim(), 128, ''),
+    introVideoEnabled: settings.introVideoEnabled !== false,
+    introVideoUrl: sanitizeString((settings.introVideoUrl || '').trim(), 1000, ''),
+    introVideoDriveId: sanitizeString((settings.introVideoDriveId || '').trim(), 128, ''),
+    introVideoTitle: sanitizeString(
+      (settings.introVideoTitle || '').trim(),
+      160,
+      DEFAULT_MUSEUM_SETTINGS.introVideoTitle || 'Video Mở màn Bảo tàng Số 3D HTV'
+    ),
     lobbyTvVideoUrl: sanitizeString((settings.lobbyTvVideoUrl || '').trim(), 1000, ''),
     lobbyTvVideoDriveId: sanitizeString((settings.lobbyTvVideoDriveId || '').trim(), 128, ''),
     lobbyTvVideoTitle: sanitizeString(
@@ -778,6 +799,10 @@ export async function saveExhibit(
       typeof exhibit.turntableCropMargin === 'number' && Number.isFinite(exhibit.turntableCropMargin)
         ? Math.min(0.25, Math.max(0, Math.round(exhibit.turntableCropMargin * 100) / 100))
         : 0,
+    modelScale:
+      typeof exhibit.modelScale === 'number' && Number.isFinite(exhibit.modelScale)
+        ? Math.min(2.5, Math.max(0.3, Math.round(exhibit.modelScale * 100) / 100))
+        : 1,
     paintings: exhibit.paintings.slice(0, 8).map((p) => {
       const tfs = sanitizeFontSize(p.titleFontSize);
       const tcol = sanitizeColorHex(p.titleColor);

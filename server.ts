@@ -694,6 +694,9 @@ async function startServer() {
   app.head('/api/drive-media/:fileId', handleDriveMediaProxy);
   app.get('/api/drive-media/:fileId', handleDriveMediaProxy);
 
+  const publicPath = path.resolve(__dirname, 'public');
+  app.use(express.static(publicPath));
+
   if (process.env.NODE_ENV !== 'production') {
     const vite = await createViteServer({
       server: { middlewareMode: true },

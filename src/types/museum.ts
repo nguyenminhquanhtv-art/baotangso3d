@@ -82,6 +82,10 @@ export interface MuseumSettings {
   bgMusicUrl: string;
   bgMusicTitle: string;
   bgMusicDriveId: string;
+  introVideoEnabled?: boolean;
+  introVideoUrl?: string;
+  introVideoDriveId?: string;
+  introVideoTitle?: string;
   lobbyTvVideoUrl: string;
   lobbyTvVideoDriveId: string;
   lobbyTvVideoTitle: string;
@@ -136,6 +140,7 @@ export interface MuseumExhibit {
   turntableFileSize?: number;
   turntableChromaRemove?: boolean;
   turntableCropMargin?: number;
+  modelScale?: number;
   paintings: GalleryPainting[];
   customFields: CustomFieldValue[];
   featured: boolean;

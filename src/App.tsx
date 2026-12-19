@@ -305,6 +305,13 @@ function MuseumApp() {
     museumAudio.setSourceUrl(resolvedMusicUrl);
   }, [resolvedMusicUrl]);
 
+  useEffect(() => {
+    if (settingsLoaded && !isMaintenanceLocked && settings.introVideoEnabled === false) {
+      setIntroPhase('done');
+      setHallMounted(true);
+    }
+  }, [settingsLoaded, isMaintenanceLocked, settings.introVideoEnabled]);
+
   // Stop music, Lobby TV & Guided Tour immediately if museum enters maintenance mode
   useEffect(() => {
     if (isMaintenanceLocked) {
@@ -1222,17 +1229,19 @@ function MuseumApp() {
         </Suspense>
       )}
       {/* Fullscreen Intro Video Opening & Smooth Dissolve Into 3D Museum Lobby */}
-      {!isMaintenanceLocked && introPhase !== 'done' && (
-        <IntroVideoOverlay
-          phase={introPhase}
-          onPrewarmHall={() => setHallMounted(true)}
-          onStartDissolve={() => {
-            setHallMounted(true);
-            setIntroPhase('dissolving');
-          }}
-          onDissolveComplete={() => setIntroPhase('done')}
-        />
-      )}
+      {!isMaintenanceLocked &&
+        settings.introVideoEnabled !== false &&
+        introPhase !== 'done' && (
+          <IntroVideoOverlay
+            phase={introPhase}
+            onPrewarmHall={() => setHallMounted(true)}
+            onStartDissolve={() => {
+              setHallMounted(true);
+              setIntroPhase('dissolving');
+            }}
+            onDissolveComplete={() => setIntroPhase('done')}
+          />
+        )}
     </div>
   );
 }

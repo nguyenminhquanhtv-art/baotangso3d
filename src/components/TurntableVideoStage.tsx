@@ -13,6 +13,7 @@ interface TurntableVideoStageProps {
   cropMargin: number;
   autoRotate: boolean;
   zoomLevel: number;
+  baseScale?: number;
   onZoomChange: (nextZoom: number) => void;
   activePreset: ExhibitLightingPreset;
   lightingSettings: Pick<
@@ -642,6 +643,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   cropMargin,
   autoRotate,
   zoomLevel,
+  baseScale = 1,
   onZoomChange,
   activePreset,
   lightingSettings,
@@ -650,6 +652,9 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   transparentBackground = false,
   isGuidedTourActive = false,
 }) => {
+  const safeBaseScale = Number.isFinite(baseScale)
+    ? Math.min(2.5, Math.max(0.3, baseScale))
+    : 1;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const framesRef = useRef<HTMLCanvasElement[]>([]);
   const progressRef = useRef<number>(0);
@@ -663,6 +668,8 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   guidedTourRef.current = isGuidedTourActive;
   const zoomRef = useRef<number>(zoomLevel);
   zoomRef.current = zoomLevel;
+  const baseScaleRef = useRef<number>(safeBaseScale);
+  baseScaleRef.current = safeBaseScale;
 
   const [loadingState, setLoadingState] = useState<{
     percent: number;
@@ -1063,9 +1070,9 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         const bottomSafe = Math.min(108, Math.max(28, Math.round(cssH * 0.16))) * dpr;
         const availW = cw * 0.9;
         const availH = Math.max(120, ch - topSafe - bottomSafe);
-        const baseScale = Math.min(availW / frame.width, availH / frame.height);
-        const drawW = frame.width * baseScale * zoomRef.current;
-        const drawH = frame.height * baseScale * zoomRef.current;
+        const fitScale = Math.min(availW / frame.width, availH / frame.height);
+        const drawW = frame.width * fitScale * zoomRef.current * baseScaleRef.current;
+        const drawH = frame.height * fitScale * zoomRef.current * baseScaleRef.current;
         const drawX = (cw - drawW) / 2;
         const drawY = topSafe + (availH - drawH) / 2;
 
@@ -1314,7 +1321,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         <div className="flex h-full w-full items-center justify-center px-4 pb-16 pt-16">
           <div
             className="relative overflow-hidden rounded-2xl border border-amber-500/30 bg-black shadow-2xl transition-transform duration-150"
-            style={{ transform: `scale(${zoomLevel})` }}
+            style={{ transform: `scale(${zoomLevel * safeBaseScale})` }}
           >
             <video
               ref={(el) => {

@@ -14,6 +14,7 @@ import {
   Layers,
   Lock,
   LogOut,
+  Maximize2,
   MessageSquareHeart,
   Palette,
   Plus,
@@ -145,6 +146,7 @@ const EMPTY_EXHIBIT = (
   turntableFileSize: 0,
   turntableChromaRemove: false,
   turntableCropMargin: 0,
+  modelScale: 1,
   orderIndex,
   visibility: 'public',
   ownerUid,
@@ -2099,6 +2101,114 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </button>
                     </div>
                   )}
+
+                  {/* Equipment Scale Control (.GLB & .MP4) */}
+                  <div className="rounded-xl border border-amber-500/25 bg-black/30 p-5 space-y-3.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-start gap-2.5">
+                        <Maximize2 className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                        <div>
+                          <h4 className="text-sm font-semibold text-amber-200">
+                            Tỷ lệ kích thước hiển thị thiết bị (.GLB / .MP4)
+                          </h4>
+                          <p className="mt-0.5 text-xs text-stone-400">
+                            Thu nhỏ hoặc phóng to thiết bị khi hiển thị trong phòng xoay 360° (cả mô hình 3D .GLB và video xoay .MP4) cũng như trong lồng kính Đại sảnh.
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="rounded-lg border border-amber-500/35 bg-amber-950/50 px-2.5 py-1 font-tabular text-xs font-semibold text-amber-200">
+                          {Math.round((editingExhibit.modelScale ?? 1) * 100)}% ({(editingExhibit.modelScale ?? 1).toFixed(2)}x)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditingExhibit({
+                              ...editingExhibit,
+                              modelScale: 1,
+                            })
+                          }
+                          className="flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[11px] font-medium text-stone-200 hover:bg-stone-800"
+                        >
+                          <RefreshCw className="h-3 w-3" />
+                          <span>Mặc định 100%</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_130px] md:items-center">
+                      <div className="space-y-1.5">
+                        <input
+                          type="range"
+                          min={0.3}
+                          max={2.5}
+                          step={0.05}
+                          value={editingExhibit.modelScale ?? 1}
+                          onChange={(e) => {
+                            const next = Math.min(2.5, Math.max(0.3, parseFloat(e.target.value) || 1));
+                            setEditingExhibit({
+                              ...editingExhibit,
+                              modelScale: Math.round(next * 100) / 100,
+                            });
+                          }}
+                          className="w-full accent-amber-400 cursor-pointer"
+                        />
+                        <div className="flex justify-between font-tabular text-[11px] text-stone-500">
+                          <span>30% (Nhỏ gọn)</span>
+                          <span>100% (Chuẩn)</span>
+                          <span>250% (Phóng đại)</span>
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-stone-400">
+                          Hệ số tỷ lệ (0.3 – 2.5)
+                        </label>
+                        <input
+                          type="number"
+                          min={0.3}
+                          max={2.5}
+                          step={0.05}
+                          value={editingExhibit.modelScale ?? 1}
+                          onChange={(e) => {
+                            const parsed = parseFloat(e.target.value);
+                            if (!Number.isFinite(parsed)) return;
+                            const clamped = Math.min(2.5, Math.max(0.3, Math.round(parsed * 100) / 100));
+                            setEditingExhibit({
+                              ...editingExhibit,
+                              modelScale: clamped,
+                            });
+                          }}
+                          className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-1.5 font-tabular text-xs text-white outline-none focus:border-amber-500"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11px] text-stone-400">Chọn nhanh:</span>
+                      {[0.6, 0.8, 1, 1.25, 1.5, 2].map((preset) => {
+                        const active = Math.abs((editingExhibit.modelScale ?? 1) - preset) < 0.01;
+                        return (
+                          <button
+                            key={preset}
+                            type="button"
+                            onClick={() =>
+                              setEditingExhibit({
+                                ...editingExhibit,
+                                modelScale: preset,
+                              })
+                            }
+                            className={`rounded-lg border px-2.5 py-1 font-tabular text-[11px] font-medium transition-colors ${
+                              active
+                                ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                                : 'border-stone-700 bg-stone-900/70 text-stone-300 hover:border-amber-500/40'
+                            }`}
+                          >
+                            {Math.round(preset * 100)}%
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
 
                   {/* 3D Vitrine, Spotlights & Velvet Stanchions */}
                   <div className="rounded-xl border border-amber-500/25 bg-black/30 p-5 space-y-3">
