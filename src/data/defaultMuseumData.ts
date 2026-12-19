@@ -121,6 +121,7 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   backgroundColor: '#12100E',
   themeMode: 'classical-dark',
   seasonalTheme: 'none',
+  tetFlowerType: 'mai',
   noelGreeting: 'Giáng Sinh An Lành · Merry Christmas',
   tetGreeting: 'Chúc Mừng Năm Mới · An Khang Thịnh Vượng',
   tetCoupletLeft: 'Tân niên hạnh phúc bình an tiến',

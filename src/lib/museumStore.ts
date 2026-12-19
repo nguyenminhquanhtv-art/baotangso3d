@@ -200,6 +200,12 @@ export function subscribeMuseumSettings(
         !Array.isArray(rawTextStyles._vitrineLighting)
           ? (rawTextStyles._vitrineLighting as Record<string, unknown>)
           : null;
+      const rawTetConfig =
+        rawTextStyles._tetConfig &&
+        typeof rawTextStyles._tetConfig === 'object' &&
+        !Array.isArray(rawTextStyles._tetConfig)
+          ? (rawTextStyles._tetConfig as Record<string, unknown>)
+          : null;
       const rawSalt = String(rawMaintAuth?.salt || raw.maintenancePasscodeSalt || '').trim();
       const rawHash = String(rawMaintAuth?.hash || raw.maintenancePasscodeHash || '').trim();
       latestMuseum = {
@@ -251,6 +257,7 @@ export function subscribeMuseumSettings(
         themeMode: raw.themeMode === 'archival-ivory' ? 'archival-ivory' : 'classical-dark',
         seasonalTheme:
           raw.seasonalTheme === 'noel' || raw.seasonalTheme === 'tet' ? raw.seasonalTheme : 'none',
+        tetFlowerType: rawTetConfig?.flower === 'dao' ? 'dao' : 'mai',
         noelGreeting: sanitizeString(raw.noelGreeting, 200, DEFAULT_MUSEUM_SETTINGS.noelGreeting),
         tetGreeting: sanitizeString(raw.tetGreeting, 200, DEFAULT_MUSEUM_SETTINGS.tetGreeting),
         tetCoupletLeft: sanitizeString(raw.tetCoupletLeft, 160, DEFAULT_MUSEUM_SETTINGS.tetCoupletLeft),
@@ -686,7 +693,7 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       }),
     lobbyVitrineExhibitIds: sanitizeLobbyVitrineIds(settings.lobbyVitrineExhibitIds),
     textStyles: (() => {
-      const nextStyles = sanitizeTextStyleMap(settings.textStyles, 36) as Record<string, unknown>;
+      const nextStyles = sanitizeTextStyleMap(settings.textStyles, 35) as Record<string, unknown>;
       if (
         settings.maintenancePasscodeSalt &&
         settings.maintenancePasscodeHash &&
@@ -705,6 +712,9 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
         innerFill: clampLightingNumber(settings.vitrineInnerFill, 0, 0.8, 0.14),
         glassOpacity: clampLightingNumber(settings.vitrineGlassOpacity, 0.02, 0.24, 0.08),
         warmth: sanitizeLightingWarmth(settings.vitrineWarmth, 'warm-tungsten'),
+      };
+      nextStyles._tetConfig = {
+        flower: settings.tetFlowerType === 'dao' ? 'dao' : 'mai',
       };
       return nextStyles;
     })(),

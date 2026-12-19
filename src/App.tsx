@@ -13,7 +13,11 @@ import {
   IntroVideoOverlay,
 } from './components/IntroVideoOverlay';
 import type { HallRoom, MuseumHallActions, SideRoom } from './components/MuseumHall3D';
-import { SeasonalBanner, SeasonalParticles } from './components/SeasonalOverlay';
+import {
+  SeasonalBanner,
+  SeasonalParticles,
+  TetSideCouplets,
+} from './components/SeasonalOverlay';
 import {
   DEFAULT_EXHIBITS,
   DEFAULT_LOBBY_HISTORY_PAINTINGS,
@@ -1061,12 +1065,13 @@ function MuseumApp() {
         </main>
       ) : (
         <>
-          {/* Seasonal Effects Overlay (Noel snowfall / Tet hoa mai & couplets) */}
+          {/* Seasonal Effects Overlay (Noel snowfall / Tet hoa mai or hoa dao) */}
           <SeasonalParticles
             theme={settings.seasonalTheme}
+            flowerType={settings.tetFlowerType || 'mai'}
             pauseOnMobile={Boolean(selectedExhibit)}
           />
-          {settings.seasonalTheme !== 'none' && (
+          {settings.seasonalTheme === 'noel' && (
             <div className="relative z-20 shrink-0">
               <SeasonalBanner settings={settings} isIvory={false} />
             </div>
@@ -1074,6 +1079,7 @@ function MuseumApp() {
 
           {/* Full-Viewport 3D Museum Hall (Unmounted while 360° viewer is open or during initial intro seconds to stay lag-free) */}
           <main className="relative flex-1 overflow-hidden bg-[#12100E]">
+            <TetSideCouplets settings={settings} hidden={Boolean(selectedExhibit)} />
             {!selectedExhibit && hallMounted && (
               <Suspense
                 fallback={

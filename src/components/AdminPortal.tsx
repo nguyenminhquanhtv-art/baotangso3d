@@ -4650,7 +4650,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           Hiệu ứng Lễ hội &amp; Chủ đề Mùa (Noel / Tết)
                         </h4>
                         <p className="text-xs text-stone-400">
-                          Bật hiệu ứng tuyết rơi Noel hoặc hoa mai vàng kèm câu đối chúc Tết trên toàn trang bảo tàng.
+                          Bật hiệu ứng tuyết rơi Noel hoặc hoa mai / hoa đào kèm câu liễn câu đối treo dọc 2 bên bảo tàng (không chiếm không gian phía trên).
                         </p>
                       </div>
                     </div>
@@ -4671,7 +4671,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       >
                         <option value="none">Mặc định (Không bật hiệu ứng lễ hội)</option>
                         <option value="noel">Giáng Sinh (Noel) — Hiệu ứng Tuyết rơi</option>
-                        <option value="tet">Tết Nguyên Đán — Hoa mai vàng &amp; Câu đối chúc Tết</option>
+                        <option value="tet">Tết Nguyên Đán — Hoa mai / Hoa đào &amp; Câu đối dọc 2 bên</option>
                       </select>
                     </div>
 
@@ -4704,8 +4704,48 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     {draftSettings.seasonalTheme === 'tet' && (
                       <div className="space-y-3 border-t border-stone-800/80 pt-3">
                         <div>
+                          <label className="block text-xs font-medium text-stone-300 mb-2">
+                            Chọn loại hoa rơi ngày Tết
+                          </label>
+                          <div className="grid grid-cols-2 gap-2.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDraftSettings({ ...draftSettings, tetFlowerType: 'mai' })
+                              }
+                              className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                                (draftSettings.tetFlowerType || 'mai') === 'mai'
+                                  ? 'border-yellow-400 bg-yellow-500/20 text-yellow-200'
+                                  : 'border-stone-700 bg-black/40 text-stone-300 hover:border-yellow-500/40'
+                              }`}
+                            >
+                              <span aria-hidden="true" className="text-base leading-none text-yellow-300">
+                                ✿
+                              </span>
+                              <span>Hoa mai vàng</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setDraftSettings({ ...draftSettings, tetFlowerType: 'dao' })
+                              }
+                              className={`flex items-center justify-center gap-2 rounded-lg border px-3 py-2.5 text-xs font-semibold transition-colors ${
+                                draftSettings.tetFlowerType === 'dao'
+                                  ? 'border-pink-400 bg-pink-500/20 text-pink-200'
+                                  : 'border-stone-700 bg-black/40 text-stone-300 hover:border-pink-500/40'
+                              }`}
+                            >
+                              <span aria-hidden="true" className="text-base leading-none text-pink-300">
+                                ✿
+                              </span>
+                              <span>Hoa đào hồng</span>
+                            </button>
+                          </div>
+                        </div>
+
+                        <div>
                           <label className="block text-xs font-medium text-stone-300">
-                            Tiêu đề / Lời chúc Tết chính
+                            Lời chúc Tết ngắn (nổi nhỏ giữa trên, không đẩy thấp khung 3D)
                           </label>
                           <input
                             type="text"
@@ -4719,17 +4759,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           />
                           <TextStyleControl
                             value={draftSettings.textStyles?.tetGreeting}
-                            defaultSize={18}
+                            defaultSize={14}
                             defaultColor="#FEF08A"
-                            minSize={12}
-                            maxSize={36}
+                            minSize={11}
+                            maxSize={20}
                             onChange={(next) => updateSettingTextStyle('tetGreeting', next)}
                           />
                         </div>
                         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
                           <div>
                             <label className="block text-xs font-medium text-stone-300">
-                              Câu đối / Lời chúc Tết vế trái
+                              Câu liễn / Câu đối dọc bên trái
                             </label>
                             <input
                               type="text"
@@ -4738,21 +4778,21 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               onChange={(e) =>
                                 setDraftSettings({ ...draftSettings, tetCoupletLeft: e.target.value })
                               }
-                              placeholder="Xuân an khang giữ trọn di sản"
+                              placeholder="Tân niên hạnh phúc bình an tiến"
                               className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
                             />
                             <TextStyleControl
                               value={draftSettings.textStyles?.tetCoupletLeft}
-                              defaultSize={14}
+                              defaultSize={13}
                               defaultColor="#FDE68A"
-                              minSize={11}
-                              maxSize={30}
+                              minSize={10}
+                              maxSize={18}
                               onChange={(next) => updateSettingTextStyle('tetCoupletLeft', next)}
                             />
                           </div>
                           <div>
                             <label className="block text-xs font-medium text-stone-300">
-                              Câu đối / Lời chúc Tết vế phải
+                              Câu liễn / Câu đối dọc bên phải
                             </label>
                             <input
                               type="text"
@@ -4761,15 +4801,15 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                               onChange={(e) =>
                                 setDraftSettings({ ...draftSettings, tetCoupletRight: e.target.value })
                               }
-                              placeholder="Tết thịnh vượng tỏa sáng sóng vàng"
+                              placeholder="Xuân nhật vinh hoa phú quý lai"
                               className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-amber-500"
                             />
                             <TextStyleControl
                               value={draftSettings.textStyles?.tetCoupletRight}
-                              defaultSize={14}
+                              defaultSize={13}
                               defaultColor="#FDE68A"
-                              minSize={11}
-                              maxSize={30}
+                              minSize={10}
+                              maxSize={18}
                               onChange={(next) => updateSettingTextStyle('tetCoupletRight', next)}
                             />
                           </div>

@@ -38,6 +38,7 @@ export interface GalleryPainting {
 export type ProceduralModelKey = 'camera' | 'microphone' | 'recorder' | 'none';
 export type MuseumThemeMode = 'classical-dark' | 'archival-ivory';
 export type SeasonalTheme = 'none' | 'noel' | 'tet';
+export type TetFlowerType = 'mai' | 'dao';
 export type ExhibitLightingPreset =
   | 'antique-spot'
   | 'warm-heritage'
@@ -75,6 +76,7 @@ export interface MuseumSettings {
   backgroundColor: string;
   themeMode: MuseumThemeMode;
   seasonalTheme: SeasonalTheme;
+  tetFlowerType?: TetFlowerType;
   noelGreeting: string;
   tetGreeting: string;
   tetCoupletLeft: string;

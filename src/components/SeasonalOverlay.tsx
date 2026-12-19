@@ -1,8 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { MuseumSettings, SeasonalTheme } from '../types/museum';
+import { MuseumSettings, SeasonalTheme, TetFlowerType } from '../types/museum';
 
 interface SeasonalParticlesProps {
   theme: SeasonalTheme;
+  flowerType?: TetFlowerType;
   /** Pause/hide overlay on mobile while heavy 3D/video exhibit viewer is open */
   pauseOnMobile?: boolean;
 }
@@ -41,7 +42,7 @@ function detectLowPowerOrMobile(): boolean {
   return isSmallScreen || isCoarsePointer || isMobileUa;
 }
 
-function createMaiSprite(): HTMLCanvasElement | null {
+function createBlossomSprite(flowerType: TetFlowerType): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   const sprite = document.createElement('canvas');
   const dim = 48;
@@ -55,7 +56,11 @@ function createMaiSprite(): HTMLCanvasElement | null {
   const petalRadius = dim * 0.2;
   const petalDist = dim * 0.18;
 
-  sctx.fillStyle = '#FACC15';
+  const isDao = flowerType === 'dao';
+  sctx.fillStyle = isDao ? '#F9A8D4' : '#FACC15';
+  sctx.strokeStyle = isDao ? '#EC4899' : '#EAB308';
+  sctx.lineWidth = 0.8;
+
   for (let i = 0; i < 5; i++) {
     const a = (i * Math.PI * 2) / 5;
     const px = cx + Math.cos(a) * petalDist;
@@ -67,9 +72,10 @@ function createMaiSprite(): HTMLCanvasElement | null {
       sctx.arc(px, py, petalRadius * 0.88, 0, Math.PI * 2);
     }
     sctx.fill();
+    sctx.stroke();
   }
 
-  sctx.fillStyle = '#D97706';
+  sctx.fillStyle = isDao ? '#BE185D' : '#D97706';
   sctx.beginPath();
   sctx.arc(cx, cy, dim * 0.085, 0, Math.PI * 2);
   sctx.fill();
@@ -95,6 +101,7 @@ function createSnowSprite(): HTMLCanvasElement | null {
 
 export const SeasonalParticles: React.FC<SeasonalParticlesProps> = ({
   theme,
+  flowerType = 'mai',
   pauseOnMobile = false,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -151,7 +158,7 @@ export const SeasonalParticles: React.FC<SeasonalParticlesProps> = ({
     const ctx = canvas.getContext('2d', { alpha: true });
     if (!ctx) return;
 
-    const sprite = theme === 'noel' ? createSnowSprite() : createMaiSprite();
+    const sprite = theme === 'noel' ? createSnowSprite() : createBlossomSprite(flowerType);
     if (!sprite) return;
 
     let width = window.innerWidth;
@@ -271,9 +278,13 @@ export const SeasonalParticles: React.FC<SeasonalParticlesProps> = ({
       window.removeEventListener('resize', handleResizeDebounced);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [theme, prefersReducedMotion, isMobile]);
+  }, [theme, flowerType, prefersReducedMotion, isMobile]);
 
   if (theme === 'none' || prefersReducedMotion) return null;
+
+  const isDao = flowerType === 'dao';
+  const petalFill = isDao ? '#F9A8D4' : '#FACC15';
+  const centerFill = isDao ? '#BE185D' : '#D97706';
 
   // On mobile: completely skip <canvas> so phones never allocate an extra GPU framebuffer over WebGL.
   // Also pause while a heavy 3D/MP4 model viewer is open on mobile to keep peak memory low.
@@ -317,14 +328,14 @@ export const SeasonalParticles: React.FC<SeasonalParticlesProps> = ({
                 } as React.CSSProperties
               }
             >
-              <g fill="#FACC15">
+              <g fill={petalFill}>
                 <circle cx="16" cy="8.5" r="5.3" />
                 <circle cx="23.1" cy="13.7" r="5.3" />
                 <circle cx="20.4" cy="22.1" r="5.3" />
                 <circle cx="11.6" cy="22.1" r="5.3" />
                 <circle cx="8.9" cy="13.7" r="5.3" />
               </g>
-              <circle cx="16" cy="16" r="2.8" fill="#D97706" />
+              <circle cx="16" cy="16" r="2.8" fill={centerFill} />
             </svg>
           )
         )}
@@ -347,115 +358,177 @@ interface SeasonalBannerProps {
 }
 
 export const SeasonalBanner: React.FC<SeasonalBannerProps> = ({ settings, isIvory }) => {
-  if (settings.seasonalTheme === 'none') return null;
-
-  if (settings.seasonalTheme === 'noel') {
-    if (!settings.noelGreeting.trim()) return null;
-    return (
-      <div
-        className={`border-b px-4 py-1.5 sm:px-6 sm:py-2.5 text-center text-xs font-medium tracking-wide ${
-          isIvory
-            ? 'border-emerald-800/20 bg-emerald-950 text-amber-100'
-            : 'border-emerald-500/25 bg-[#0F241B] text-amber-100'
-        }`}
-      >
-        <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 sm:gap-3">
-          <span aria-hidden="true" className="text-sky-200">
-            ❄
-          </span>
-          <span
-            className="font-editorial text-xs sm:text-base font-semibold text-amber-100 truncate"
-            style={{
-              fontSize: settings.textStyles?.noelGreeting?.fontSize
-                ? `${Math.max(11, Math.min(34, settings.textStyles.noelGreeting.fontSize))}px`
-                : undefined,
-              color: settings.textStyles?.noelGreeting?.color || undefined,
-            }}
-          >
-            {settings.noelGreeting}
-          </span>
-          <span aria-hidden="true" className="text-sky-200">
-            ❄
-          </span>
-        </div>
-      </div>
-    );
-  }
-
-  // Tet Nguyen Dan banner with editable greeting + couplet verses (compact on mobile so 3D hall has space)
-  const hasAnyTetText =
-    settings.tetGreeting.trim() ||
-    settings.tetCoupletLeft.trim() ||
-    settings.tetCoupletRight.trim();
-
-  if (!hasAnyTetText) return null;
+  // Only render top banner for Noel; Tet uses floating vertical side couplets inside the museum viewport
+  if (settings.seasonalTheme !== 'noel') return null;
+  if (!settings.noelGreeting.trim()) return null;
 
   return (
-    <div className="border-b border-amber-400/40 bg-gradient-to-r from-[#5E0E0B] via-[#8B1A14] to-[#5E0E0B] px-3 py-1.5 sm:px-4 sm:py-3 text-amber-100 shadow-inner">
-      <div className="mx-auto grid max-w-7xl grid-cols-1 items-center gap-1 text-center lg:grid-cols-12 lg:gap-4">
-        <div className="hidden sm:block lg:col-span-4">
-          {settings.tetCoupletLeft.trim() && (
-            <p
-              className="rounded border border-amber-400/35 bg-black/25 px-3 py-1 font-editorial text-xs lg:text-sm italic text-amber-200"
-              style={{
-                fontSize: settings.textStyles?.tetCoupletLeft?.fontSize
-                  ? `${Math.max(11, Math.min(30, settings.textStyles.tetCoupletLeft.fontSize))}px`
-                  : undefined,
-                color: settings.textStyles?.tetCoupletLeft?.color || undefined,
-              }}
-            >
-              “{settings.tetCoupletLeft}”
-            </p>
-          )}
-        </div>
-
-        <div className="lg:col-span-4">
-          {settings.tetGreeting.trim() && (
-            <div className="flex items-center justify-center gap-1.5 sm:gap-2">
-              <span aria-hidden="true" className="text-yellow-300 text-xs sm:text-sm">
-                ✿
-              </span>
-              <p
-                className="font-editorial text-sm sm:text-lg font-bold tracking-wide text-yellow-200 truncate"
-                style={{
-                  fontSize: settings.textStyles?.tetGreeting?.fontSize
-                    ? `${Math.max(12, Math.min(36, settings.textStyles.tetGreeting.fontSize))}px`
-                    : undefined,
-                  color: settings.textStyles?.tetGreeting?.color || undefined,
-                }}
-              >
-                {settings.tetGreeting}
-              </p>
-              <span aria-hidden="true" className="text-yellow-300 text-xs sm:text-sm">
-                ✿
-              </span>
-            </div>
-          )}
-          {(settings.tetCoupletLeft.trim() || settings.tetCoupletRight.trim()) && (
-            <p className="mt-0.5 truncate text-[10px] italic text-amber-200/90 sm:hidden">
-              {[settings.tetCoupletLeft.trim(), settings.tetCoupletRight.trim()]
-                .filter(Boolean)
-                .join(' · ')}
-            </p>
-          )}
-        </div>
-
-        <div className="hidden sm:block lg:col-span-4">
-          {settings.tetCoupletRight.trim() && (
-            <p
-              className="rounded border border-amber-400/35 bg-black/25 px-3 py-1 font-editorial text-xs lg:text-sm italic text-amber-200"
-              style={{
-                fontSize: settings.textStyles?.tetCoupletRight?.fontSize
-                  ? `${Math.max(11, Math.min(30, settings.textStyles.tetCoupletRight.fontSize))}px`
-                  : undefined,
-                color: settings.textStyles?.tetCoupletRight?.color || undefined,
-              }}
-            >
-              “{settings.tetCoupletRight}”
-            </p>
-          )}
-        </div>
+    <div
+      className={`border-b px-4 py-1.5 sm:px-6 sm:py-2.5 text-center text-xs font-medium tracking-wide ${
+        isIvory
+          ? 'border-emerald-800/20 bg-emerald-950 text-amber-100'
+          : 'border-emerald-500/25 bg-[#0F241B] text-amber-100'
+      }`}
+    >
+      <div className="mx-auto flex max-w-7xl items-center justify-center gap-2 sm:gap-3">
+        <span aria-hidden="true" className="text-sky-200">
+          ❄
+        </span>
+        <span
+          className="font-editorial text-xs sm:text-base font-semibold text-amber-100 truncate"
+          style={{
+            fontSize: settings.textStyles?.noelGreeting?.fontSize
+              ? `${Math.max(11, Math.min(34, settings.textStyles.noelGreeting.fontSize))}px`
+              : undefined,
+            color: settings.textStyles?.noelGreeting?.color || undefined,
+          }}
+        >
+          {settings.noelGreeting}
+        </span>
+        <span aria-hidden="true" className="text-sky-200">
+          ❄
+        </span>
       </div>
     </div>
+  );
+};
+
+interface TetSideCoupletsProps {
+  settings: MuseumSettings;
+  hidden?: boolean;
+}
+
+function VerticalCoupletScroll({
+  text,
+  side,
+  color,
+  fontSize,
+  isDao,
+}: {
+  text: string;
+  side: 'left' | 'right';
+  color?: string;
+  fontSize?: number;
+  isDao: boolean;
+}) {
+  const words = text.trim().split(/\s+/).filter(Boolean).slice(0, 12);
+  if (words.length === 0) return null;
+
+  const clampedDesktopSize = fontSize ? Math.max(10, Math.min(18, fontSize)) : 13;
+  const flowerAccent = isDao ? 'text-pink-300' : 'text-yellow-300';
+  const positionClass = side === 'left' ? 'left-1.5 sm:left-3' : 'right-1.5 sm:right-3';
+
+  return (
+    <div
+      aria-hidden="true"
+      className={`pointer-events-none absolute top-1/2 -translate-y-1/2 z-20 flex flex-col items-center select-none ${positionClass}`}
+    >
+      {/* Hanging gold cord */}
+      <div className="h-3 w-px bg-amber-300/80 sm:h-4" />
+      <div className="h-1.5 w-1.5 rounded-full bg-amber-300 shadow-sm sm:h-2 sm:w-2" />
+
+      {/* Top scroll dowel */}
+      <div className="h-1.5 w-9 rounded-full border border-amber-200/60 bg-gradient-to-r from-[#8f6722] via-[#f0cf7b] to-[#8f6722] shadow sm:h-2 sm:w-[62px]" />
+
+      {/* Vertical crimson lacquer scroll body */}
+      <div className="relative flex w-8 flex-col items-center border-x border-amber-300/65 bg-gradient-to-b from-[#690D0A]/92 via-[#8D1914]/90 to-[#5A0B08]/92 px-0.5 py-2 shadow-[0_8px_24px_rgba(0,0,0,0.55)] sm:w-12 sm:px-1 sm:py-2.5">
+        <div className="absolute inset-x-0.5 inset-y-1 border border-amber-300/35 pointer-events-none" />
+        <span className={`mb-1 text-[8px] leading-none sm:text-[10px] ${flowerAccent}`}>✿</span>
+
+        <div className="flex max-h-[54vh] flex-col items-center justify-center gap-0.5 overflow-hidden sm:max-h-[60vh] sm:gap-1">
+          {words.map((word, idx) => (
+            <span
+              key={`${idx}-${word}`}
+              className="font-editorial font-bold leading-[1.08] tracking-tight text-amber-100 text-center text-[9px] sm:text-[length:var(--couplet-fs)]"
+              style={
+                {
+                  color: color || '#FDE68A',
+                  '--couplet-fs': `${clampedDesktopSize}px`,
+                } as React.CSSProperties
+              }
+            >
+              {word}
+            </span>
+          ))}
+        </div>
+
+        <span className={`mt-1 text-[8px] leading-none sm:text-[10px] ${flowerAccent}`}>✿</span>
+      </div>
+
+      {/* Bottom scroll dowel */}
+      <div className="h-1.5 w-9 rounded-full border border-amber-200/60 bg-gradient-to-r from-[#8f6722] via-[#f0cf7b] to-[#8f6722] shadow sm:h-2 sm:w-[62px]" />
+
+      {/* Gold tassel */}
+      <div className="flex flex-col items-center">
+        <div className="h-2 w-0.5 bg-amber-300/85" />
+        <div className="h-1.5 w-1.5 rounded-full bg-amber-400" />
+        <div className="h-4 w-[3px] rounded-b-full bg-gradient-to-b from-amber-300 to-red-600/85 sm:h-5" />
+      </div>
+    </div>
+  );
+}
+
+export const TetSideCouplets: React.FC<TetSideCoupletsProps> = ({ settings, hidden = false }) => {
+  if (settings.seasonalTheme !== 'tet' || hidden) return null;
+
+  const isDao = settings.tetFlowerType === 'dao';
+  const greeting = settings.tetGreeting.trim();
+  const leftText = settings.tetCoupletLeft.trim();
+  const rightText = settings.tetCoupletRight.trim();
+
+  if (!greeting && !leftText && !rightText) return null;
+
+  return (
+    <>
+      {greeting && (
+        <div className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-20 max-w-[74vw] sm:max-w-[60vw]">
+          <div className="flex items-center gap-1.5 rounded-full border border-amber-300/50 bg-[#6B0F0B]/85 px-3 py-1 shadow-lg sm:px-4 sm:py-1.5">
+            <span
+              aria-hidden="true"
+              className={`shrink-0 text-[10px] sm:text-xs ${isDao ? 'text-pink-300' : 'text-yellow-300'}`}
+            >
+              ✿
+            </span>
+            <span
+              className="truncate font-editorial text-xs font-bold tracking-wide text-amber-100 sm:text-sm"
+              style={{
+                fontSize: settings.textStyles?.tetGreeting?.fontSize
+                  ? `${Math.max(11, Math.min(20, settings.textStyles.tetGreeting.fontSize))}px`
+                  : undefined,
+                color: settings.textStyles?.tetGreeting?.color || undefined,
+              }}
+            >
+              {greeting}
+            </span>
+            <span
+              aria-hidden="true"
+              className={`shrink-0 text-[10px] sm:text-xs ${isDao ? 'text-pink-300' : 'text-yellow-300'}`}
+            >
+              ✿
+            </span>
+          </div>
+        </div>
+      )}
+
+      {leftText && (
+        <VerticalCoupletScroll
+          text={leftText}
+          side="left"
+          color={settings.textStyles?.tetCoupletLeft?.color}
+          fontSize={settings.textStyles?.tetCoupletLeft?.fontSize}
+          isDao={isDao}
+        />
+      )}
+
+      {rightText && (
+        <VerticalCoupletScroll
+          text={rightText}
+          side="right"
+          color={settings.textStyles?.tetCoupletRight?.color}
+          fontSize={settings.textStyles?.tetCoupletRight?.fontSize}
+          isDao={isDao}
+        />
+      )}
+    </>
   );
 };
