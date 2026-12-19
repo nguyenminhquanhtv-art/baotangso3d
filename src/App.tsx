@@ -1062,7 +1062,10 @@ function MuseumApp() {
       ) : (
         <>
           {/* Seasonal Effects Overlay (Noel snowfall / Tet hoa mai & couplets) */}
-          <SeasonalParticles theme={settings.seasonalTheme} />
+          <SeasonalParticles
+            theme={settings.seasonalTheme}
+            pauseOnMobile={Boolean(selectedExhibit)}
+          />
           {settings.seasonalTheme !== 'none' && (
             <div className="relative z-20 shrink-0">
               <SeasonalBanner settings={settings} isIvory={false} />

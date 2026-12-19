@@ -113,6 +113,35 @@ export function initAuth(
   });
 }
 
+function mapGoogleAuthError(err: unknown): Error {
+  const code =
+    typeof err === 'object' && err !== null && 'code' in err
+      ? String((err as { code?: unknown }).code || '')
+      : '';
+
+  if (code === 'auth/popup-blocked') {
+    return new Error(
+      'Trình duyệt đang chặn cửa sổ bật lên (pop-up) đăng nhập Google. Hãy bấm biểu tượng chặn pop-up trên thanh địa chỉ (hoặc vào Cài đặt trình duyệt → Cửa sổ bật lên và chuyển hướng) để cho phép trang này, sau đó bấm lại nút đăng nhập.'
+    );
+  }
+  if (code === 'auth/popup-closed-by-user') {
+    return new Error('Bạn đã đóng cửa sổ đăng nhập Google trước khi hoàn tất.');
+  }
+  if (code === 'auth/cancelled-popup-request') {
+    return new Error('Đã hủy yêu cầu đăng nhập cũ. Vui lòng bấm lại một lần để mở cửa sổ đăng nhập Google.');
+  }
+  if (code === 'auth/unauthorized-domain') {
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'tên miền hiện tại';
+    return new Error(
+      `Tên miền "${host}" chưa được cấp phép đăng nhập Google trên Firebase (Authentication → Settings → Authorized domains).`
+    );
+  }
+  if (code === 'auth/network-request-failed') {
+    return new Error('Lỗi kết nối mạng khi đăng nhập Google. Vui lòng kiểm tra internet và thử lại.');
+  }
+  return err instanceof Error ? err : new Error('Đăng nhập Google thất bại.');
+}
+
 export async function googleSignInForDrive(): Promise<{
   user: User;
   accessToken: string;
@@ -126,6 +155,8 @@ export async function googleSignInForDrive(): Promise<{
     }
     cachedAccessToken = credential.accessToken;
     return { user: result.user, accessToken: cachedAccessToken };
+  } catch (err) {
+    throw mapGoogleAuthError(err);
   } finally {
     isSigningIn = false;
   }

@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   increment,
   limit,
@@ -839,22 +840,30 @@ export async function saveExhibit(
     updatedAt: serverTimestamp(),
   };
 
+  let actualOp: OperationType = isNew ? OperationType.CREATE : OperationType.UPDATE;
   try {
+    const ref = doc(db, EXHIBITS_COLLECTION, safeId);
     if (isNew) {
-      await setDoc(doc(db, EXHIBITS_COLLECTION, safeId), {
+      await setDoc(ref, {
         ...basePayload,
         ownerUid: auth.currentUser?.uid || uid,
         createdAt: serverTimestamp(),
       });
     } else {
-      await setDoc(
-        doc(db, EXHIBITS_COLLECTION, safeId),
-        basePayload,
-        { merge: true }
-      );
+      const existingSnap = await getDoc(ref);
+      if (!existingSnap.exists()) {
+        actualOp = OperationType.CREATE;
+        await setDoc(ref, {
+          ...basePayload,
+          ownerUid: auth.currentUser?.uid || uid,
+          createdAt: serverTimestamp(),
+        });
+      } else {
+        await setDoc(ref, basePayload, { merge: true });
+      }
     }
   } catch (error) {
-    handleFirestoreError(error, isNew ? OperationType.CREATE : OperationType.UPDATE, path);
+    handleFirestoreError(error, actualOp, path);
   }
 }
 
