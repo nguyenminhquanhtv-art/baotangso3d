@@ -113,17 +113,6 @@ function writeSessionLastRoom(room: HallRoom): void {
   }
 }
 
-function isMobileAppDevice(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent || '';
-  if (/Android|iPhone|iPad|iPod|Mobile|Zalo|FBAN|FBAV|Line/i.test(ua)) return true;
-  try {
-    return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
-  } catch {
-    return false;
-  }
-}
-
 interface StoredMaintenanceGrant {
   token: string;
   passSig: string;
@@ -379,14 +368,10 @@ function MuseumApp() {
     }
   }, [settingsLoaded, isMaintenanceLocked, settings.introVideoEnabled]);
 
-  // Persist current room & free mobile hardware video decoder when outside lobby or viewing a model
+  // Persist current room in sessionStorage so tab reloads return directly to the last room
   useEffect(() => {
     writeSessionLastRoom(currentRoom);
-    if (isMobileAppDevice() && (selectedExhibit || currentRoom !== 'lobby')) {
-      setLobbyTvKeepAlive(false);
-      pausePersistedLobbyTv(0);
-    }
-  }, [currentRoom, selectedExhibit]);
+  }, [currentRoom]);
 
   // Silently cache museum assets to local disk storage without bloating mobile RAM
   useEffect(() => {

@@ -1823,7 +1823,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const mount = containerRef.current;
     return () => {
       const mobile = detectMobileDevice();
-      if (mobile || !getLobbyTvKeepAlive()) {
+      if (!getLobbyTvKeepAlive()) {
         disposePersistedLobbyTv();
       }
       if (mobile) {
@@ -7517,12 +7517,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         }
         persistedLobbyTvState.url = lobbyResolvedTvUrlForCleanup;
         persistedLobbyTvState.pausedForSideRoom = false;
-        // Keep Lobby TV playing across rooms on desktop only; pause/free decoder on mobile
-        if (isMobileDevice) {
-          setLobbyTvKeepAlive(false);
-        } else {
-          setLobbyTvKeepAlive(true);
-        }
+        // Keep Lobby TV video & audio playing continuously across all rooms & 360° viewer
+        setLobbyTvKeepAlive(true);
         tvVideoEl = null;
       }
       if (tvVideoTex) {
