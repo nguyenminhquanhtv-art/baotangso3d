@@ -188,18 +188,32 @@ function detectMobileDevice(): boolean {
 function isLegacyIOSHall(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
-  const m = ua.match(/OS (\d+)[._]/);
-  return /iPhone|iPad|iPod/i.test(ua) && Boolean(m && Number(m[1]) <= 13);
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    const m = ua.match(/OS\s+(\d+)[_\d]*/i);
+    const major = m ? Number(m[1]) : 99;
+    return Number.isFinite(major) && major <= 15;
+  }
+  if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) {
+    const v = ua.match(/Version\/(\d+)/i);
+    const major = v ? Number(v[1]) : 99;
+    return Number.isFinite(major) && major <= 15;
+  }
+  return false;
 }
 
 let persistedHallDracoLoader: DRACOLoader | null = null;
 let persistedHallGltfLoader: GLTFLoader | null = null;
 function getPersistedHallGltfLoader(): GLTFLoader {
   if (!persistedHallGltfLoader) {
+    const legacyIos = isLegacyIOSHall();
     persistedHallDracoLoader = new DRACOLoader();
     persistedHallDracoLoader.setDecoderPath(
       'https://www.gstatic.com/draco/versioned/decoders/1.5.7/'
     );
+    persistedHallDracoLoader.setWorkerLimit(detectMobileDevice() || legacyIos ? 1 : 2);
+    if (legacyIos) {
+      persistedHallDracoLoader.setDecoderConfig({ type: 'js' });
+    }
     persistedHallDracoLoader.preload();
     persistedHallGltfLoader = new GLTFLoader();
     persistedHallGltfLoader.setDRACOLoader(persistedHallDracoLoader);
@@ -245,7 +259,7 @@ function clampVitrineTextures(root: THREE.Object3D, maxDim: number, maxAniso: nu
       resized.anisotropy = Math.min(2, maxAniso);
       resized.needsUpdate = true;
       const closeable = tex.image as { close?: () => void } | undefined;
-      if (typeof closeable?.close === 'function') {
+      if (!isLegacyIOSHall() && typeof closeable?.close === 'function') {
         try {
           closeable.close();
         } catch {
@@ -1985,15 +1999,22 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
     }
 
+    const isLegacyIos = isLegacyIOSHall();
     if (!rendererRef.current) {
-      const created = new THREE.WebGLRenderer({
-        antialias: !isSoftwareGl,
-        powerPreference: 'high-performance',
-      });
+      let created: THREE.WebGLRenderer;
+      try {
+        created = new THREE.WebGLRenderer({
+          antialias: !isSoftwareGl && !isLegacyIos,
+          powerPreference: isLegacyIos ? 'default' : 'high-performance',
+        });
+      } catch {
+        setWebglLost(true);
+        return;
+      }
       created.outputColorSpace = THREE.SRGBColorSpace;
       created.toneMapping = THREE.ACESFilmicToneMapping;
       created.toneMappingExposure = 0.92;
-      created.shadowMap.enabled = !isSoftwareGl && !isMobileDevice;
+      created.shadowMap.enabled = !isSoftwareGl && !isMobileDevice && !isLegacyIos;
       created.shadowMap.type = THREE.PCFSoftShadowMap;
       created.domElement.style.display = 'block';
       created.domElement.style.width = '100%';
@@ -2004,11 +2025,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const renderer = rendererRef.current;
     renderer.setSize(width, height);
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.15 : 2)
+      isSoftwareGl || isLegacyIos ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.15 : 2)
     );
-    renderer.shadowMap.enabled = !isSoftwareGl && !isMobileDevice;
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobileDevice && !isLegacyIos;
     renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = !isSoftwareGl && !isMobileDevice;
+    renderer.shadowMap.needsUpdate = !isSoftwareGl && !isMobileDevice && !isLegacyIos;
     if (renderer.domElement.parentNode !== mount) {
       mount.appendChild(renderer.domElement);
     }
@@ -2932,6 +2953,48 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       loadingPlaceholder.add(gemBeacon);
       holder.add(loadingPlaceholder);
 
+      const mountThumbnailFallbackPlaque = () => {
+        if (disposed) return;
+        holder.remove(loadingPlaceholder);
+        loadingPlaceholder.traverse((child) => {
+          const m = child as THREE.Mesh;
+          if (m.geometry) m.geometry.dispose();
+        });
+        const frameGroup = new THREE.Group();
+        const easelFrame = new THREE.Mesh(
+          registerDisposable(new THREE.BoxGeometry(0.92, 0.72, 0.05)),
+          goldMat
+        );
+        easelFrame.position.y = 0.44;
+        frameGroup.add(easelFrame);
+        const placeholderTex = registerDisposable(
+          createArtworkPlaceholderTexture(ex.title, canvasRedrawTasks)
+        );
+        const photoMat = registerDisposable(
+          new THREE.MeshStandardMaterial({
+            map: placeholderTex,
+            roughness: 0.35,
+            metalness: 0.05,
+            envMapIntensity: currentVitrineReflection,
+          })
+        );
+        vitrineModelMaterials.push(photoMat);
+        const photoFace = new THREE.Mesh(
+          registerDisposable(new THREE.PlaneGeometry(0.82, 0.62)),
+          photoMat
+        );
+        photoFace.position.set(0, 0.44, 0.03);
+        frameGroup.add(photoFace);
+        if (ex.thumbnailUrl) {
+          applyCachedTexture(ex.thumbnailUrl, (loadedTex) => {
+            photoMat.map = loadedTex;
+            photoMat.needsUpdate = true;
+          });
+        }
+        holder.add(frameGroup);
+        requestRender();
+      };
+
       enqueueGlbLoad(async () => {
         if (disposed || glbAbortController.signal.aborted) return;
         try {
@@ -2985,11 +3048,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 requestRender();
                 resolve();
               },
-              () => resolve()
+              (parseErr) => {
+                console.warn('Vitrine GLB parse failed:', ex.id, parseErr);
+                mountThumbnailFallbackPlaque();
+                resolve();
+              }
             );
           });
-        } catch {
-          // Keep clean loading emblem on failure
+        } catch (err) {
+          if (!glbAbortController.signal.aborted) {
+            console.warn('Vitrine GLB load failed:', ex.id, err);
+            mountThumbnailFallbackPlaque();
+          }
         }
       });
     };

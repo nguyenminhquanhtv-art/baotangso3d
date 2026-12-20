@@ -103,10 +103,17 @@ function detectMobileDevice(): boolean {
 function isLegacyIOSViewer(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
-  if (!/iPhone|iPad|iPod/i.test(ua)) return false;
-  const m = ua.match(/OS\s+(\d+)[_\d]*/i);
-  const major = m ? Number(m[1]) : 99;
-  return Number.isFinite(major) && major <= 13;
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    const m = ua.match(/OS\s+(\d+)[_\d]*/i);
+    const major = m ? Number(m[1]) : 99;
+    return Number.isFinite(major) && major <= 15;
+  }
+  if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) {
+    const v = ua.match(/Version\/(\d+)/i);
+    const major = v ? Number(v[1]) : 99;
+    return Number.isFinite(major) && major <= 15;
+  }
+  return false;
 }
 
 function clampGltfModelTextures(root: THREE.Object3D, maxDim: number, maxAniso: number): void {
@@ -145,11 +152,11 @@ function clampGltfModelTextures(root: THREE.Object3D, maxDim: number, maxAniso: 
           if (ctx) {
             try {
               ctx.drawImage(img as CanvasImageSource, 0, 0, canvas.width, canvas.height);
-              if (typeof img.close === 'function') {
-                img.close();
-              }
               tex.image = canvas;
               tex.needsUpdate = true;
+              if (!isLegacyIOSViewer() && typeof img.close === 'function') {
+                img.close();
+              }
             } catch {
               // ignore non-drawable image sources
             }
@@ -763,6 +770,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
     const isSoftwareGl = detectSoftwareGl();
     const isMobileDevice = detectMobileDevice();
+    const isLegacyIos = isLegacyIOSViewer();
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
     const initialAspect = width / Math.max(1, height);
@@ -783,18 +791,24 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     const camera = new THREE.PerspectiveCamera(45, initialAspect, 0.1, 80);
     camera.position.copy(initialFraming.camPos);
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl && !isLegacyIos,
+        powerPreference: isLegacyIos ? 'default' : 'high-performance',
+      });
+    } catch {
+      setWebglLost(true);
+      return;
+    }
     renderer.setSize(width, height);
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.15 : 2)
+      isSoftwareGl || isLegacyIos ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.15 : 2)
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.78;
-    renderer.shadowMap.enabled = !isSoftwareGl && !isMobileDevice;
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobileDevice && !isLegacyIos;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
@@ -1653,6 +1667,11 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
       dracoLoader = new DRACOLoader();
       dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
+      dracoLoader.setWorkerLimit(isMobileDevice || isLegacyIos ? 1 : 2);
+      if (isLegacyIos) {
+        // Safari <= 15 on 2 GB devices (e.g. iPhone 7) can fail/hang in WASM Blob Workers
+        dracoLoader.setDecoderConfig({ type: 'js' });
+      }
       dracoLoader.preload();
 
       const gltfLoader = new GLTFLoader();
@@ -1682,7 +1701,11 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
               setBackgroundPrefetchPaused('viewer-glb', false);
               if (disposed) return;
               const model = gltf.scene;
-              clampGltfModelTextures(model, isMobileDevice ? 768 : 1536, isMobileDevice ? 2 : 4);
+              clampGltfModelTextures(
+                model,
+                isLegacyIos ? 512 : isMobileDevice ? 768 : 1536,
+                isMobileDevice || isLegacyIos ? 2 : 4
+              );
 
               // Normalize scale and ground onto pedestal surface (y = 0 in exhibitHolder)
               const box = new THREE.Box3().setFromObject(model);

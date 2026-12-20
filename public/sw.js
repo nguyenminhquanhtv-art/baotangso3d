@@ -163,7 +163,7 @@ self.addEventListener('fetch', (event) => {
             return res;
           })
           .catch(() => undefined);
-        return hit || (await networkPromise);
+        return hit || (await networkPromise) || new Response('', { status: 504, statusText: 'Offline' });
       })
     );
     return;

@@ -73,6 +73,10 @@ async function readCachedGlb(key: string): Promise<ArrayBuffer | null> {
       if (match) {
         const ab = await match.arrayBuffer();
         if (isLikely3DAsset(ab)) {
+          if (isMobileBrowser()) {
+            // Avoid doubling multi-MB ArrayBuffer in JS RAM on mobile (e.g. 2 GB iPhone 7)
+            return ab;
+          }
           saveSessionCache(key, ab);
           return ab.slice(0);
         }
@@ -87,6 +91,9 @@ async function readCachedGlb(key: string): Promise<ArrayBuffer | null> {
 
 async function writeCachedGlb(key: string, buf: ArrayBuffer): Promise<void> {
   if (!isLikely3DAsset(buf)) return;
+  // On legacy/low-RAM iOS (<=15, e.g. iPhone 7 2 GB), skip caching oversized GLBs in CacheStorage
+  // so putting a duplicate multi-MB Response doesn't spike RAM during active parsing.
+  if (isLegacyIOSBrowser() && buf.byteLength > 12 * 1024 * 1024) return;
   saveSessionCache(key, buf);
   try {
     if (typeof window !== 'undefined' && 'caches' in window) {
@@ -159,7 +166,7 @@ async function readResponseBytesWithProgress(
   res: Response,
   onBytesReceived: (receivedInResponse: number) => void
 ): Promise<Uint8Array> {
-  if (!res.body) {
+  if (!res.body || typeof res.body.getReader !== 'function') {
     const buf = new Uint8Array(await res.arrayBuffer());
     onBytesReceived(buf.byteLength);
     return buf;
@@ -506,17 +513,24 @@ async function preloadImageAsset(rawUrl: string, signal: AbortSignal): Promise<v
 function isLegacyIOSBrowser(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
-  if (!/iPhone|iPad|iPod/i.test(ua)) return false;
-  const m = ua.match(/OS\s+(\d+)[_\d]*/i);
-  const major = m ? Number(m[1]) : 99;
-  return Number.isFinite(major) && major <= 13;
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    const m = ua.match(/OS\s+(\d+)[_\d]*/i);
+    const major = m ? Number(m[1]) : 99;
+    return Number.isFinite(major) && major <= 15;
+  }
+  if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) {
+    const v = ua.match(/Version\/(\d+)/i);
+    const major = v ? Number(v[1]) : 99;
+    return Number.isFinite(major) && major <= 15;
+  }
+  return false;
 }
 
 async function preloadVideoMetadata(rawUrl: string, signal: AbortSignal): Promise<void> {
   const url = resolveDriveMediaUrl(rawUrl, 'video');
   if (!url) return;
   if (isLegacyIOSBrowser()) {
-    // Legacy iOS (<=13) streams MP4 directly via HTTP Range; avoid bloating Safari RAM with blob cache
+    // Legacy/low-RAM iOS (<=15, e.g. iPhone 7) streams MP4 directly via HTTP Range; avoid bloating Safari RAM with blob cache
     return;
   }
   const cacheKey = getGlbCacheKey(url);

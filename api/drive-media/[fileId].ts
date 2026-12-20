@@ -359,6 +359,8 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=3600, s-maxage=3600');
     res.setHeader('X-Max-Chunk-Bytes', String(MAX_VERCEL_CHUNK_BYTES));
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Expose-Headers', 'X-Max-Chunk-Bytes, Content-Range, Content-Length');
 
     const upstreamLength = Number(upstream.headers.get('content-length') || 0);

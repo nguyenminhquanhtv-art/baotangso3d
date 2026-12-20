@@ -39,10 +39,29 @@ const sessionExtractedFramesCache = new Map<string, HTMLCanvasElement[]>();
 function detectLegacyIOS(): boolean {
   if (typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
-  if (!/iPhone|iPad|iPod/i.test(ua)) return false;
-  const m = ua.match(/OS\s+(\d+)[_\d]*/i);
-  const major = m ? Number(m[1]) : 99;
-  return Number.isFinite(major) && major <= 13;
+  if (/iPhone|iPad|iPod/i.test(ua)) {
+    const m = ua.match(/OS\s+(\d+)[_\d]*/i);
+    const major = m ? Number(m[1]) : 99;
+    return Number.isFinite(major) && major <= 15;
+  }
+  if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) {
+    const v = ua.match(/Version\/(\d+)/i);
+    const major = v ? Number(v[1]) : 99;
+    return Number.isFinite(major) && major <= 15;
+  }
+  return false;
+}
+
+function appendFirstFrameFragment(url: string): string {
+  if (!url || url.startsWith('blob:') || url.startsWith('data:') || url.includes('#')) {
+    return url;
+  }
+  return `${url}#t=0.001`;
+}
+
+function stripUrlFragment(url: string): string {
+  const hashIdx = url.indexOf('#');
+  return hashIdx >= 0 ? url.slice(0, hashIdx) : url;
 }
 
 function drawRoundedRectPath(
@@ -172,7 +191,7 @@ async function readResponseWithProgress(
   res: Response,
   onBytes: (received: number) => void
 ): Promise<Uint8Array> {
-  if (!res.body) {
+  if (!res.body || typeof res.body.getReader !== 'function') {
     const arr = new Uint8Array(await res.arrayBuffer());
     onBytes(arr.byteLength);
     return arr;
@@ -351,7 +370,8 @@ async function loadMp4BlobFast(
   reportMergedProgress();
 
   let nextRangeIdx = 0;
-  const workerCount = Math.min(MAX_PARALLEL_MP4_CHUNKS, remainingRanges.length);
+  const maxWorkers = isMobileTurntableDevice() ? 1 : MAX_PARALLEL_MP4_CHUNKS;
+  const workerCount = Math.min(maxWorkers, remainingRanges.length);
   await Promise.all(
     Array.from({ length: workerCount }, async () => {
       while (nextRangeIdx < remainingRanges.length) {
@@ -710,7 +730,9 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
 
   const resolvedUrl = resolveDriveMediaUrl(videoUrl, 'video');
   const fallbackDriveUrl = resolveDriveMediaFallbackUrl(videoUrl, 'video');
-  const [activeFallbackSrc, setActiveFallbackSrc] = useState(resolvedUrl);
+  const [activeFallbackSrc, setActiveFallbackSrc] = useState(() =>
+    appendFirstFrameFragment(resolvedUrl)
+  );
   const [fallbackPlayBlocked, setFallbackPlayBlocked] = useState(false);
   const fallbackPlayBlockedRef = useRef(false);
   fallbackPlayBlockedRef.current = fallbackPlayBlocked;
@@ -718,7 +740,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   const computedLight = computeViewerLighting(activePreset, lightingSettings, usePresetDefaults);
 
   useEffect(() => {
-    setActiveFallbackSrc(resolvedUrl);
+    setActiveFallbackSrc(appendFirstFrameFragment(resolvedUrl));
     setFallbackPlayBlocked(false);
     setFallbackDuration(0);
   }, [resolvedUrl]);
@@ -751,17 +773,20 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     autoDirRef.current = 1;
     velocityRef.current = 0;
 
-    // On legacy iOS (<=13, e.g. iPhone 7 iOS 12), <video src="blob:..."> hangs at loadeddata.
+    // On legacy/low-RAM iOS (<=15, e.g. iPhone 7), blob: MP4 decoding & 20-frame extraction can stall or OOM.
     // Stream directly with native HTTP Range <video> when chroma-keying isn't required.
     if (isLegacyIOS && !chromaRemove) {
       setLoadingState({ percent: 35 });
       setFallbackVideoMode(true);
+      setBackgroundPrefetchPaused('viewer-mp4', false);
       return;
     }
 
     const video = document.createElement('video');
     video.muted = true;
+    video.defaultMuted = true;
     video.playsInline = true;
+    video.setAttribute('muted', '');
     video.setAttribute('playsinline', 'true');
     video.setAttribute('webkit-playsinline', 'true');
     video.preload = 'auto';
@@ -792,7 +817,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
           resolve(seekedOk);
         };
         const onSeeked = () => finish(true);
-        const timer = window.setTimeout(() => finish(false), isLegacyIOS ? 700 : 450);
+        const timer = window.setTimeout(() => finish(false), isLegacyIOS ? 1200 : 450);
         video.addEventListener('seeked', onSeeked);
         try {
           video.currentTime = targetTime;
@@ -919,17 +944,17 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         const sh = Math.max(16, Math.round(vh * (1 - safeCrop * 2)));
 
         const isCompactMobile = isMobileTurntableDevice() || window.innerWidth < 768;
-        const maxDim = isLegacyIOS ? 420 : isCompactMobile ? 480 : 800;
+        const maxDim = isLegacyIOS ? 360 : isCompactMobile ? 480 : 800;
         const scale = Math.min(1, maxDim / Math.max(sw, sh));
         const outW = Math.max(64, Math.round(sw * scale));
         const outH = Math.max(64, Math.round(sh * scale));
 
-        const targetMaxFrames = isLegacyIOS ? 16 : isCompactMobile ? 20 : TARGET_FRAME_COUNT;
+        const targetMaxFrames = isLegacyIOS ? 12 : isCompactMobile ? 20 : TARGET_FRAME_COUNT;
         const frameCount = Math.min(
           targetMaxFrames,
           Math.max(
-            isLegacyIOS ? 12 : isCompactMobile ? 16 : 24,
-            Math.round(duration * (isLegacyIOS ? 3.5 : isCompactMobile ? 5 : 7))
+            isLegacyIOS ? 10 : isCompactMobile ? 16 : 24,
+            Math.round(duration * (isLegacyIOS ? 3 : isCompactMobile ? 5 : 7))
           )
         );
         const extracted: HTMLCanvasElement[] = [];
@@ -1161,6 +1186,14 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   }, [fallbackVideoMode, chromaRemove]);
 
   useEffect(() => {
+    if (!fallbackVideoMode) return;
+    const safetyClear = window.setTimeout(() => {
+      setLoadingState(null);
+    }, 6000);
+    return () => window.clearTimeout(safetyClear);
+  }, [fallbackVideoMode, activeFallbackSrc]);
+
+  useEffect(() => {
     if (!fallbackVideoMode || !fallbackVideoRef.current || fallbackDuration <= 0) return;
     const vid = fallbackVideoRef.current;
     let rafId = 0;
@@ -1353,13 +1386,18 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       ) : (
         <div className="flex h-full w-full items-center justify-center px-4 pb-16 pt-16">
           <div
-            className="relative overflow-hidden rounded-2xl border border-amber-500/30 bg-black shadow-2xl transition-transform duration-150"
+            className="relative flex min-h-[160px] min-w-[240px] items-center justify-center overflow-hidden rounded-2xl border border-amber-500/30 bg-black shadow-2xl transition-transform duration-150"
             style={{ transform: `scale(${zoomLevel * safeBaseScale})` }}
           >
             <video
               ref={(el) => {
                 fallbackVideoRef.current = el;
                 if (el) {
+                  el.muted = true;
+                  el.defaultMuted = true;
+                  el.playsInline = true;
+                  el.setAttribute('muted', '');
+                  el.setAttribute('playsinline', 'true');
                   el.setAttribute('webkit-playsinline', 'true');
                 }
               }}
@@ -1370,6 +1408,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
               preload="auto"
               onLoadedMetadata={(e) => {
                 setFallbackDuration(e.currentTarget.duration || 0);
+                setLoadingState(null);
               }}
               onLoadedData={() => {
                 setLoadingState(null);
@@ -1383,7 +1422,12 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
                 setErrorMsg(null);
               }}
               onError={() => {
-                if (fallbackDriveUrl && activeFallbackSrc !== fallbackDriveUrl) {
+                const plainCurrent = stripUrlFragment(activeFallbackSrc);
+                if (activeFallbackSrc !== plainCurrent) {
+                  setActiveFallbackSrc(plainCurrent);
+                  return;
+                }
+                if (fallbackDriveUrl && plainCurrent !== fallbackDriveUrl) {
                   setActiveFallbackSrc(fallbackDriveUrl);
                   return;
                 }
@@ -1392,7 +1436,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
                   'Không thể tải video xoay 360°. Vui lòng kiểm tra quyền chia sẻ Google Drive hoặc định dạng .MP4.'
                 );
               }}
-              className="max-h-[62vh] max-w-full object-contain pointer-events-none"
+              className="max-h-[62vh] max-w-full min-h-[140px] min-w-[220px] object-contain pointer-events-none"
               style={{ filter: `brightness(${exposureFilter})` }}
             />
             {fallbackPlayBlocked && (
