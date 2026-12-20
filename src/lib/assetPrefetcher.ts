@@ -203,7 +203,7 @@ async function drainQueue(): Promise<void> {
   if (pendingQueue.length === 0) return;
 
   const mobile = detectMobilePrefetch();
-  const skipHeavy = mobile && shouldSkipHeavyPrefetchOnMobileNetwork();
+  const skipHeavy = mobile || shouldSkipHeavyPrefetchOnMobileNetwork();
 
   if (!activeController || activeController.signal.aborted) {
     activeController = new AbortController();

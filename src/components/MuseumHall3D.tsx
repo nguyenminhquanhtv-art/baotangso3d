@@ -1822,8 +1822,20 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   useEffect(() => {
     const mount = containerRef.current;
     return () => {
-      if (!getLobbyTvKeepAlive()) {
+      const mobile = detectMobileDevice();
+      if (mobile || !getLobbyTvKeepAlive()) {
         disposePersistedLobbyTv();
+      }
+      if (mobile) {
+        persistedVitrineCache.forEach((tpl) => {
+          try {
+            disposeVitrineTemplate(tpl);
+          } catch {
+            // ignore
+          }
+        });
+        persistedVitrineCache.clear();
+        persistedLoadedImageCache.clear();
       }
       if (envTargetRef.current) {
         try {
@@ -1838,7 +1850,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         rendererRef.current = null;
         try {
           r.dispose();
-          if (detectMobileDevice() || isLegacyIOSHall()) {
+          if (mobile || isLegacyIOSHall()) {
             r.forceContextLoss();
           }
         } catch {
@@ -1981,7 +1993,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       created.outputColorSpace = THREE.SRGBColorSpace;
       created.toneMapping = THREE.ACESFilmicToneMapping;
       created.toneMappingExposure = 0.92;
-      created.shadowMap.enabled = !isSoftwareGl;
+      created.shadowMap.enabled = !isSoftwareGl && !isMobileDevice;
       created.shadowMap.type = THREE.PCFSoftShadowMap;
       created.domElement.style.display = 'block';
       created.domElement.style.width = '100%';
@@ -1994,9 +2006,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     renderer.setPixelRatio(
       isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.15 : 2)
     );
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobileDevice;
     renderer.shadowMap.autoUpdate = false;
-    renderer.shadowMap.needsUpdate = true;
+    renderer.shadowMap.needsUpdate = !isSoftwareGl && !isMobileDevice;
     if (renderer.domElement.parentNode !== mount) {
       mount.appendChild(renderer.domElement);
     }
@@ -2065,7 +2077,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       keyLight.shadow.bias = -0.0005;
       keyLight.shadow.normalBias = 0.02;
     }
-    keyLight.castShadow = !isSoftwareGl;
+    keyLight.castShadow = !isSoftwareGl && !isMobileDevice;
     scene.add(keyLight);
 
     const accentPoint = new THREE.PointLight(0xffd796, 2.3, 38, 1.3);
@@ -2559,8 +2571,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         }
       }
 
-      const maxTextureDim = isMobileDevice ? 1024 : 1600;
-      const maxCacheEntries = isMobileDevice ? 12 : 48;
+      const maxTextureDim = isMobileDevice ? 640 : 1600;
+      const maxCacheEntries = isMobileDevice ? 6 : 48;
 
       const attemptLoad = (urlToFetch: string, attemptIdx: number) => {
         if (disposed) return;
@@ -2885,7 +2897,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         return;
       }
 
-      const vitrineMaxTexDim = isMobileDevice ? 384 : 512;
+      const vitrineMaxTexDim = isMobileDevice ? 256 : 512;
       const resolvedGlbUrl = resolveDriveMediaUrl(ex.glbUrl, 'glb');
       const vitrineCacheKey = `${resolvedGlbUrl || ex.glbUrl}:${vitrineMaxTexDim}`;
 
@@ -2946,7 +2958,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 const template = gltf.scene;
                 clampVitrineTextures(template, vitrineMaxTexDim, maxAniso);
                 markSharedVitrineAssets(template);
-                const maxVitrineLimit = isMobileDevice ? 2 : MAX_VITRINE_CACHE_ENTRIES;
+                const maxVitrineLimit = isMobileDevice ? 1 : MAX_VITRINE_CACHE_ENTRIES;
                 while (persistedVitrineCache.size >= maxVitrineLimit) {
                   const oldestKey = persistedVitrineCache.keys().next().value;
                   if (oldestKey) {
@@ -5132,7 +5144,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         const spot = new THREE.SpotLight(0xffe4ad, opts.weight, opts.distance, opts.angle, 0.88, 1.85);
         spot.position.copy(opts.from);
         spot.target.position.copy(opts.to);
-        if (opts.castShadow && !isSoftwareGl) {
+        if (opts.castShadow && !isSoftwareGl && !isMobileDevice) {
           spot.castShadow = true;
           spot.shadow.mapSize.set(shadowMapDim, shadowMapDim);
           spot.shadow.camera.near = 1.5;
@@ -7505,8 +7517,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         }
         persistedLobbyTvState.url = lobbyResolvedTvUrlForCleanup;
         persistedLobbyTvState.pausedForSideRoom = false;
-        // Keep Lobby TV video & audio playing continuously across all rooms & 360° viewer
-        setLobbyTvKeepAlive(true);
+        // Keep Lobby TV playing across rooms on desktop only; pause/free decoder on mobile
+        if (isMobileDevice) {
+          setLobbyTvKeepAlive(false);
+        } else {
+          setLobbyTvKeepAlive(true);
+        }
         tvVideoEl = null;
       }
       if (tvVideoTex) {

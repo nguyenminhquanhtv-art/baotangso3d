@@ -384,7 +384,7 @@ async function downloadGlbFromUrl(
   }
 
   let nextIdx = 0;
-  const maxConcurrent = isMobileBrowser() ? 2 : 4;
+  const maxConcurrent = isMobileBrowser() ? 1 : 4;
   const workerCount = Math.min(maxConcurrent, ranges.length);
   const workerInFlight = new Array<number>(workerCount).fill(0);
 

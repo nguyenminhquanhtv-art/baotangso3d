@@ -69,6 +69,60 @@ const AdminPortal = lazy(() =>
 
 const MAINT_GRANT_STORAGE_KEY = 'htv_museum_maint_grant_v1';
 const MAINT_GRANT_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const INTRO_SEEN_SESSION_KEY = 'htv_intro_seen_v1';
+const LAST_ROOM_SESSION_KEY = 'htv_last_room_v1';
+
+function readSessionIntroSeen(): boolean {
+  try {
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(INTRO_SEEN_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeSessionIntroSeen(): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(INTRO_SEEN_SESSION_KEY, '1');
+    }
+  } catch {
+    // ignore private browsing restrictions
+  }
+}
+
+function readSessionLastRoom(): HallRoom {
+  try {
+    if (typeof sessionStorage === 'undefined') return 'lobby';
+    const v = sessionStorage.getItem(LAST_ROOM_SESSION_KEY);
+    if (v === 'lobby' || v === 'paintings' || v === 'exhibits' || v === 'guestbook') {
+      return v;
+    }
+  } catch {
+    // ignore
+  }
+  return 'lobby';
+}
+
+function writeSessionLastRoom(room: HallRoom): void {
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(LAST_ROOM_SESSION_KEY, room);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function isMobileAppDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile|Zalo|FBAN|FBAV|Line/i.test(ua)) return true;
+  try {
+    return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+  } catch {
+    return false;
+  }
+}
 
 interface StoredMaintenanceGrant {
   token: string;
@@ -192,16 +246,20 @@ function MuseumApp() {
     viewer360Opens: 0,
   });
 
-  const [currentRoom, setCurrentRoom] = useState<HallRoom>('lobby');
-  const [corridorZ, setCorridorZ] = useState<number>(1.8);
+  const [currentRoom, setCurrentRoom] = useState<HallRoom>(() => readSessionLastRoom());
+  const [corridorZ, setCorridorZ] = useState<number>(() =>
+    readSessionLastRoom() === 'lobby' ? 1.8 : -0.6
+  );
   const [selectedExhibit, setSelectedExhibit] = useState<MuseumExhibit | null>(null);
   const [selectedExhibitOrigin, setSelectedExhibitOrigin] = useState<'lobby' | 'exhibits'>('exhibits');
   const [adminOpen, setAdminOpen] = useState(false);
   const [adminEverOpened, setAdminEverOpened] = useState(false);
   const [isMusicPlaying, setIsMusicPlaying] = useState(false);
 
-  const [introPhase, setIntroPhase] = useState<IntroOverlayPhase>('playing');
-  const [hallMounted, setHallMounted] = useState(false);
+  const [introPhase, setIntroPhase] = useState<IntroOverlayPhase>(() =>
+    readSessionIntroSeen() ? 'done' : 'playing'
+  );
+  const [hallMounted, setHallMounted] = useState<boolean>(() => readSessionIntroSeen());
 
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [maintenanceToken, setMaintenanceToken] = useState<string | null>(null);
@@ -321,11 +379,19 @@ function MuseumApp() {
     }
   }, [settingsLoaded, isMaintenanceLocked, settings.introVideoEnabled]);
 
-  // Silently cache all museum paintings, 3D GLBs, and MP4 turntable videos to local phone disk
-  // storage so navigating between rooms and opening models is instant with zero RAM bloat.
+  // Persist current room & free mobile hardware video decoder when outside lobby or viewing a model
+  useEffect(() => {
+    writeSessionLastRoom(currentRoom);
+    if (isMobileAppDevice() && (selectedExhibit || currentRoom !== 'lobby')) {
+      setLobbyTvKeepAlive(false);
+      pausePersistedLobbyTv(0);
+    }
+  }, [currentRoom, selectedExhibit]);
+
+  // Silently cache museum assets to local disk storage without bloating mobile RAM
   useEffect(() => {
     if (!settingsLoaded || isMaintenanceLocked || introPhase !== 'done') return;
-    const delayMs = selectedExhibit ? 600 : 1800;
+    const delayMs = selectedExhibit ? 900 : 1800;
     const timer = window.setTimeout(() => {
       scheduleMuseumBackgroundPrefetch(settings, exhibits, selectedExhibit?.id || null);
     }, delayMs);
@@ -1261,10 +1327,14 @@ function MuseumApp() {
             phase={introPhase}
             onPrewarmHall={() => setHallMounted(true)}
             onStartDissolve={() => {
+              writeSessionIntroSeen();
               setHallMounted(true);
               setIntroPhase('dissolving');
             }}
-            onDissolveComplete={() => setIntroPhase('done')}
+            onDissolveComplete={() => {
+              writeSessionIntroSeen();
+              setIntroPhase('done');
+            }}
           />
         )}
     </div>

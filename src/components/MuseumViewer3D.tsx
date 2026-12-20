@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
@@ -735,12 +735,26 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     setTurntableZoom(1);
   }, [configuredPreset, exhibit.id, exhibit.autoRotateOnOpen, isGuidedTourActive]);
 
-  const paintingsToDisplay =
-    exhibit.paintings && exhibit.paintings.length > 0
-      ? exhibit.paintings
-      : defaultPaintings.length > 0
-      ? defaultPaintings
-      : DEFAULT_PAINTINGS;
+  const paintingsKey = useMemo(() => {
+    const src =
+      exhibit.paintings && exhibit.paintings.length > 0
+        ? exhibit.paintings
+        : defaultPaintings.length > 0
+        ? defaultPaintings
+        : DEFAULT_PAINTINGS;
+    return src.map((p) => `${p.title}|${p.imageUrl || ''}|${p.caption || ''}`).join('||');
+  }, [exhibit.paintings, defaultPaintings]);
+
+  const paintingsToDisplay = useMemo(
+    () =>
+      exhibit.paintings && exhibit.paintings.length > 0
+        ? exhibit.paintings
+        : defaultPaintings.length > 0
+        ? defaultPaintings
+        : DEFAULT_PAINTINGS,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [paintingsKey]
+  );
 
   useEffect(() => {
     if (hasTurntableVideo) return;
@@ -780,7 +794,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 0.78;
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = !isSoftwareGl && !isMobileDevice;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     container.appendChild(renderer.domElement);
 
@@ -904,7 +918,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     const shadowMapDim = isMobileDevice ? 512 : 1024;
     const keyLight = new THREE.DirectionalLight(0xffe2b0, 0.95);
     keyLight.position.set(4.4, 7.2, 4.0);
-    keyLight.castShadow = !isSoftwareGl;
+    keyLight.castShadow = !isSoftwareGl && !isMobileDevice;
     keyLight.shadow.mapSize.set(shadowMapDim, shadowMapDim);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 22;
@@ -1500,8 +1514,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     scene.add(roomGroup);
 
     // Surrounding Framed Classical Paintings (hung on the octagonal walls around the exhibit)
-    const textureLoader = new THREE.TextureLoader();
-    textureLoader.setCrossOrigin('anonymous');
+    const activePaintingImgs: HTMLImageElement[] = [];
     const paintingHitboxes: THREE.Mesh[] = [];
     const paintingCameraTargets: Array<{
       camPos: THREE.Vector3;
@@ -1511,6 +1524,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     }> = [];
 
     const paintingCount = Math.min(8, Math.max(4, paintingsToDisplay.length));
+    const wallPaintingMaxDim = isMobileDevice ? 512 : 1600;
     for (let i = 0; i < paintingCount; i++) {
       const painting = paintingsToDisplay[i % paintingsToDisplay.length];
       const angle = (i / paintingCount) * Math.PI * 2 + Math.PI / 8;
@@ -1538,18 +1552,20 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       });
       if (painting.imageUrl) {
         const loadPaintingImg = (rawUrl: string, attempt = 0) => {
+          if (disposed) return;
           const url =
             attempt === 0
               ? resolveDriveMediaUrl(rawUrl, 'image')
               : resolveDriveMediaFallbackUrl(rawUrl, 'image') || resolveDriveMediaUrl(rawUrl, 'image');
           if (!url) return;
           const img = new Image();
+          activePaintingImgs.push(img);
           if (!url.startsWith('data:')) {
             img.crossOrigin = 'anonymous';
           }
           img.onload = () => {
             if (disposed || img.naturalWidth <= 0) return;
-            const source = downscaleTextureSource(img, isMobileDevice ? 1024 : 1600);
+            const source = downscaleTextureSource(img, wallPaintingMaxDim);
             const tex = new THREE.Texture(source);
             tex.colorSpace = THREE.SRGBColorSpace;
             tex.anisotropy = maxAniso;
@@ -1908,6 +1924,12 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       disposed = true;
       setBackgroundPrefetchPaused('viewer-glb', false);
       abortController.abort();
+      for (const img of activePaintingImgs) {
+        img.onload = null;
+        img.onerror = null;
+        img.src = '';
+      }
+      activePaintingImgs.length = 0;
       dracoLoader?.dispose();
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
