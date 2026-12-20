@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { DEFAULT_PAINTINGS } from '../data/defaultMuseumData';
 import { formatBytes, resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from '../lib/driveService';
+import { setBackgroundPrefetchPaused } from '../lib/assetPrefetcher';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
 import {
   LIGHTING_PRESETS,
@@ -533,20 +534,26 @@ function drawExhibitInfoBoardCanvas(
 }
 
 function createExhibitInfoBoardTexture(
-  exhibit: MuseumExhibit
+  exhibit: MuseumExhibit,
+  compactMobile = false
 ): { texture: THREE.CanvasTexture; redraw: () => void } {
+  const scale = compactMobile ? 0.5 : 1;
   const canvas = document.createElement('canvas');
-  canvas.width = 2048;
-  canvas.height = 2240;
+  canvas.width = Math.round(2048 * scale);
+  canvas.height = Math.round(2240 * scale);
   const ctx = canvas.getContext('2d')!;
-  drawExhibitInfoBoardCanvas(ctx, exhibit);
+  const render = () => {
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+    drawExhibitInfoBoardCanvas(ctx, exhibit);
+  };
+  render();
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   return {
     texture,
     redraw: () => {
-      drawExhibitInfoBoardCanvas(ctx, exhibit);
+      render();
       texture.needsUpdate = true;
     },
   };
@@ -768,7 +775,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     });
     renderer.setSize(width, height);
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.35 : 2)
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.15 : 2)
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -1077,7 +1084,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     roomGroup.add(frontPlaque);
 
     // Standing Gilded Gold Museum Information Board next to the exhibit pedestal (tall portrait profile)
-    const infoBoardData = createExhibitInfoBoardTexture(exhibit);
+    const infoBoardData = createExhibitInfoBoardTexture(exhibit, isMobileDevice);
     infoBoardData.texture.anisotropy = maxAniso;
 
     const infoBoardPos = new THREE.Vector3(2.82, 0, 0.26);
@@ -1285,16 +1292,17 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       }
 
       // Tempered museum glass panels (4 walls + top glass)
+      const useTransmissionGlass = !isSoftwareGl && !isMobileDevice;
       const glassMat = new THREE.MeshPhysicalMaterial({
         color: 0xeaf6ff,
         roughness: 0.04,
         metalness: 0.02,
-        transmission: isSoftwareGl ? 0 : 0.9,
+        transmission: useTransmissionGlass ? 0.9 : 0,
         ior: 1.5,
         thickness: 0.05,
         clearcoat: 1.0,
         transparent: true,
-        opacity: isSoftwareGl ? 0.16 : 1,
+        opacity: useTransmissionGlass ? 1 : 0.18,
         depthWrite: false,
       });
 
@@ -1625,6 +1633,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       setLoadProgress(2);
       setLoadStats(null);
       setLoadError(null);
+      setBackgroundPrefetchPaused('viewer-glb', true);
 
       dracoLoader = new DRACOLoader();
       dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.7/');
@@ -1646,14 +1655,18 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         }
       )
         .then((arrayBuffer) => {
-          if (disposed) return;
+          if (disposed) {
+            setBackgroundPrefetchPaused('viewer-glb', false);
+            return;
+          }
           gltfLoader.parse(
             arrayBuffer,
             '',
             (gltf) => {
+              setBackgroundPrefetchPaused('viewer-glb', false);
               if (disposed) return;
               const model = gltf.scene;
-              clampGltfModelTextures(model, isMobileDevice ? 1024 : 1536, isMobileDevice ? 2 : 4);
+              clampGltfModelTextures(model, isMobileDevice ? 768 : 1536, isMobileDevice ? 2 : 4);
 
               // Normalize scale and ground onto pedestal surface (y = 0 in exhibitHolder)
               const box = new THREE.Box3().setFromObject(model);
@@ -1679,7 +1692,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
               model.traverse((child) => {
                 if ((child as THREE.Mesh).isMesh) {
                   const mesh = child as THREE.Mesh;
-                  mesh.castShadow = !isSoftwareGl;
+                  mesh.castShadow = !isSoftwareGl && !isMobileDevice;
                   mesh.receiveShadow = true;
                   if (mesh.material) {
                     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -1707,6 +1720,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
               requestRender();
             },
             (err) => {
+              setBackgroundPrefetchPaused('viewer-glb', false);
               console.error('Failed to parse GLB model:', err);
               if (disposed) return;
               setLoadError(
@@ -1717,6 +1731,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
           );
         })
         .catch((err) => {
+          setBackgroundPrefetchPaused('viewer-glb', false);
           if (disposed || (err as Error)?.name === 'AbortError') return;
           console.error('Failed to load GLB model:', err);
           const msg = err instanceof Error && err.message ? err.message : '';
@@ -1891,6 +1906,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
     return () => {
       disposed = true;
+      setBackgroundPrefetchPaused('viewer-glb', false);
       abortController.abort();
       dracoLoader?.dispose();
       cancelAnimationFrame(frameId);
@@ -1928,7 +1944,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         }
       });
       renderer.dispose();
-      if (isLegacyIOSViewer()) {
+      if (isMobileDevice || isLegacyIOSViewer()) {
         try {
           renderer.forceContextLoss();
         } catch {

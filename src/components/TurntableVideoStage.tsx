@@ -4,6 +4,7 @@ import {
   resolveDriveMediaFallbackUrl,
   resolveDriveMediaUrl,
 } from '../lib/driveService';
+import { setBackgroundPrefetchPaused } from '../lib/assetPrefetcher';
 import { computeViewerLighting } from '../lib/lightingPresets';
 import { ExhibitLightingPreset, MuseumSettings } from '../types/museum';
 
@@ -74,7 +75,22 @@ function getMp4CacheKey(url: string): string {
   }
 }
 
+function isMobileTurntableDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  if (/Android|iPhone|iPad|iPod|Mobile|Zalo|FBAN|FBAV|Line/i.test(ua)) return true;
+  try {
+    return typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
+  } catch {
+    return false;
+  }
+}
+
 function saveSessionMp4Blob(key: string, blob: Blob) {
+  // On mobile, read/write MP4 directly via CacheStorage disk cache to avoid duplicating multi-MB blobs in JS RAM
+  if (isMobileTurntableDevice()) {
+    return;
+  }
   if (sessionMp4BlobCache.size >= 4) {
     const oldest = sessionMp4BlobCache.keys().next().value;
     if (oldest) sessionMp4BlobCache.delete(oldest);
@@ -83,9 +99,19 @@ function saveSessionMp4Blob(key: string, blob: Blob) {
 }
 
 function saveSessionExtractedFrames(key: string, frames: HTMLCanvasElement[]) {
-  if (sessionExtractedFramesCache.size >= 6) {
+  const maxEntries = isMobileTurntableDevice() ? 1 : 6;
+  while (sessionExtractedFramesCache.size >= maxEntries) {
     const oldest = sessionExtractedFramesCache.keys().next().value;
-    if (oldest) sessionExtractedFramesCache.delete(oldest);
+    if (!oldest) break;
+    const oldFrames = sessionExtractedFramesCache.get(oldest);
+    sessionExtractedFramesCache.delete(oldest);
+    // Explicitly release backing canvas memory on iOS/Android
+    if (oldFrames && oldest !== key) {
+      for (const c of oldFrames) {
+        c.width = 0;
+        c.height = 0;
+      }
+    }
   }
   sessionExtractedFramesCache.set(key, frames);
 }
@@ -717,6 +743,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     }
 
     framesRef.current = [];
+    setBackgroundPrefetchPaused('viewer-mp4', true);
     setLoadingState({ percent: 3 });
     setFallbackVideoMode(false);
     setErrorMsg(null);
@@ -891,15 +918,19 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         const sw = Math.max(16, Math.round(vw * (1 - safeCrop * 2)));
         const sh = Math.max(16, Math.round(vh * (1 - safeCrop * 2)));
 
-        const maxDim = isLegacyIOS ? 448 : window.innerWidth < 768 ? 560 : 800;
+        const isCompactMobile = isMobileTurntableDevice() || window.innerWidth < 768;
+        const maxDim = isLegacyIOS ? 420 : isCompactMobile ? 480 : 800;
         const scale = Math.min(1, maxDim / Math.max(sw, sh));
         const outW = Math.max(64, Math.round(sw * scale));
         const outH = Math.max(64, Math.round(sh * scale));
 
-        const targetMaxFrames = isLegacyIOS ? 18 : TARGET_FRAME_COUNT;
+        const targetMaxFrames = isLegacyIOS ? 16 : isCompactMobile ? 20 : TARGET_FRAME_COUNT;
         const frameCount = Math.min(
           targetMaxFrames,
-          Math.max(isLegacyIOS ? 14 : 24, Math.round(duration * (isLegacyIOS ? 4 : 7)))
+          Math.max(
+            isLegacyIOS ? 12 : isCompactMobile ? 16 : 24,
+            Math.round(duration * (isLegacyIOS ? 3.5 : isCompactMobile ? 5 : 7))
+          )
         );
         const extracted: HTMLCanvasElement[] = [];
         let allowChroma = chromaRemove;
@@ -971,6 +1002,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
           URL.revokeObjectURL(objectBlobUrl);
           objectBlobUrl = null;
         }
+        setBackgroundPrefetchPaused('viewer-mp4', false);
       }
     };
 
@@ -978,6 +1010,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
 
     return () => {
       cancelled = true;
+      setBackgroundPrefetchPaused('viewer-mp4', false);
       abortController.abort();
       try {
         video.pause();

@@ -1838,7 +1838,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         rendererRef.current = null;
         try {
           r.dispose();
-          if (isLegacyIOSHall()) {
+          if (detectMobileDevice() || isLegacyIOSHall()) {
             r.forceContextLoss();
           }
         } catch {
@@ -1992,7 +1992,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     const renderer = rendererRef.current;
     renderer.setSize(width, height);
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.35 : 2)
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileDevice ? 1.15 : 2)
     );
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.autoUpdate = false;
@@ -2560,7 +2560,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       }
 
       const maxTextureDim = isMobileDevice ? 1024 : 1600;
-      const maxCacheEntries = isMobileDevice ? 20 : 48;
+      const maxCacheEntries = isMobileDevice ? 12 : 48;
 
       const attemptLoad = (urlToFetch: string, attemptIdx: number) => {
         if (disposed) return;
@@ -2946,7 +2946,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 const template = gltf.scene;
                 clampVitrineTextures(template, vitrineMaxTexDim, maxAniso);
                 markSharedVitrineAssets(template);
-                while (persistedVitrineCache.size >= MAX_VITRINE_CACHE_ENTRIES) {
+                const maxVitrineLimit = isMobileDevice ? 2 : MAX_VITRINE_CACHE_ENTRIES;
+                while (persistedVitrineCache.size >= maxVitrineLimit) {
                   const oldestKey = persistedVitrineCache.keys().next().value;
                   if (oldestKey) {
                     const evicted = persistedVitrineCache.get(oldestKey);

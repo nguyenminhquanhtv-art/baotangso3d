@@ -128,10 +128,10 @@ export const SeasonalParticles: React.FC<SeasonalParticlesProps> = ({
     };
   }, []);
 
-  // Ultra-lightweight deterministic CSS particles for mobile (zero canvas framebuffer, zero JS RAF loop)
+  // Ultra-lightweight deterministic CSS particles for mobile (zero canvas framebuffer, zero SVG nodes, zero JS RAF loop)
   const cssParticles = useMemo<CssPetal[]>(() => {
     if (!isMobile || theme === 'none') return [];
-    const count = theme === 'noel' ? 14 : 10;
+    const count = theme === 'noel' ? 8 : 6;
     return Array.from({ length: count }, (_, i) => {
       const seed = (i + 1) * 9301 + 49297;
       const randA = ((seed * 13) % 233280) / 233280;
@@ -313,30 +313,21 @@ export const SeasonalParticles: React.FC<SeasonalParticlesProps> = ({
               }
             />
           ) : (
-            <svg
+            <span
               key={p.id}
-              viewBox="0 0 32 32"
-              className="seasonal-css-particle absolute -top-6"
+              className="seasonal-css-particle absolute -top-6 rounded-[65%_35%_65%_35%]"
               style={
                 {
                   left: `${p.leftPct}%`,
-                  width: `${p.sizePx}px`,
-                  height: `${p.sizePx}px`,
+                  width: `${Math.max(8, p.sizePx - 3)}px`,
+                  height: `${Math.max(7, p.sizePx - 4)}px`,
+                  background: `radial-gradient(circle at 38% 38%, ${petalFill} 55%, ${centerFill} 100%)`,
                   opacity: p.opacity,
                   '--drift-x': `${p.driftPx}px`,
                   animation: `seasonal-fall-mai ${p.durationSec}s linear ${p.delaySec}s infinite`,
                 } as React.CSSProperties
               }
-            >
-              <g fill={petalFill}>
-                <circle cx="16" cy="8.5" r="5.3" />
-                <circle cx="23.1" cy="13.7" r="5.3" />
-                <circle cx="20.4" cy="22.1" r="5.3" />
-                <circle cx="11.6" cy="22.1" r="5.3" />
-                <circle cx="8.9" cy="13.7" r="5.3" />
-              </g>
-              <circle cx="16" cy="16" r="2.8" fill={centerFill} />
-            </svg>
+            />
           )
         )}
       </div>

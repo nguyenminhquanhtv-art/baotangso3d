@@ -24,6 +24,10 @@ import {
   DEFAULT_MUSEUM_SETTINGS,
   DEFAULT_PAINTINGS,
 } from './data/defaultMuseumData';
+import {
+  scheduleMuseumBackgroundPrefetch,
+  stopMuseumBackgroundPrefetch,
+} from './lib/assetPrefetcher';
 import { museumAudio } from './lib/ambientAudio';
 import { resolveDriveMediaUrl } from './lib/driveService';
 import { initAuth } from './lib/firebase';
@@ -285,6 +289,7 @@ function MuseumApp() {
       unsubVisitOverview();
       museumAudio.stop();
       disposePersistedLobbyTv();
+      stopMuseumBackgroundPrefetch();
     };
   }, []);
 
@@ -315,6 +320,17 @@ function MuseumApp() {
       setHallMounted(true);
     }
   }, [settingsLoaded, isMaintenanceLocked, settings.introVideoEnabled]);
+
+  // Silently cache all museum paintings, 3D GLBs, and MP4 turntable videos to local phone disk
+  // storage so navigating between rooms and opening models is instant with zero RAM bloat.
+  useEffect(() => {
+    if (!settingsLoaded || isMaintenanceLocked || introPhase !== 'done') return;
+    const delayMs = selectedExhibit ? 600 : 1800;
+    const timer = window.setTimeout(() => {
+      scheduleMuseumBackgroundPrefetch(settings, exhibits, selectedExhibit?.id || null);
+    }, delayMs);
+    return () => window.clearTimeout(timer);
+  }, [settingsLoaded, isMaintenanceLocked, introPhase, settings, exhibits, selectedExhibit]);
 
   // Stop music, Lobby TV & Guided Tour immediately if museum enters maintenance mode
   useEffect(() => {
@@ -1069,7 +1085,7 @@ function MuseumApp() {
           <SeasonalParticles
             theme={settings.seasonalTheme}
             flowerType={settings.tetFlowerType || 'mai'}
-            pauseOnMobile={Boolean(selectedExhibit)}
+            pauseOnMobile={Boolean(selectedExhibit) || tourTransitioning}
           />
           {settings.seasonalTheme === 'noel' && (
             <div className="relative z-20 shrink-0">

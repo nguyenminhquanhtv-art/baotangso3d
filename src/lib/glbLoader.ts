@@ -3,6 +3,8 @@ import { resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from './driveServi
 const INITIAL_GLB_CHUNK_SIZE = 4 * 1024 * 1024; // 4 MiB safe initial probe for Vercel (4.5 MB cap) & Node
 const MAX_GLB_CHUNK_SIZE = 24 * 1024 * 1024;
 const GLB_CACHE_NAME = 'htv-museum-glb-v1';
+const MP4_CACHE_NAME = 'htv-museum-mp4-v1';
+export const IMAGE_CACHE_NAME = 'htv-museum-img-v1';
 const sessionGlbCache = new Map<string, ArrayBuffer>();
 
 function isMobileBrowser(): boolean {
@@ -45,12 +47,12 @@ function getGlbCacheKey(url: string): string {
 }
 
 function saveSessionCache(key: string, buf: ArrayBuffer) {
-  const mobile = isMobileBrowser();
-  // On mobile, avoid keeping huge multi-MB ArrayBuffers duplicated in JS heap when CacheStorage is available
-  if (mobile && buf.byteLength > 18 * 1024 * 1024) {
+  // On mobile, never duplicate multi-MB GLB ArrayBuffers in JS heap RAM;
+  // read directly from persistent CacheStorage disk cache instead.
+  if (isMobileBrowser()) {
     return;
   }
-  const maxEntries = mobile ? 1 : 10;
+  const maxEntries = 10;
   while (sessionGlbCache.size >= maxEntries) {
     const oldest = sessionGlbCache.keys().next().value;
     if (oldest) sessionGlbCache.delete(oldest);
@@ -712,4 +714,146 @@ export async function preloadMuseumTourAssets(
 
   return { totalCount, failedCount };
 }
+
+export async function isImageCachedOnDisk(rawUrl: string): Promise<boolean> {
+  const url = resolveDriveMediaUrl(rawUrl, 'image');
+  if (!url || typeof window === 'undefined' || !('caches' in window)) return false;
+  try {
+    const key = getGlbCacheKey(url);
+    const cache = await window.caches.open(IMAGE_CACHE_NAME);
+    const hit = await cache.match(key);
+    return Boolean(hit);
+  } catch {
+    return false;
+  }
+}
+
+export async function isGlbCachedOnDisk(rawUrl: string): Promise<boolean> {
+  const url = normalizeGlbFetchUrl(rawUrl);
+  if (!url || typeof window === 'undefined' || !('caches' in window)) return false;
+  try {
+    const key = getGlbCacheKey(url);
+    const cache = await window.caches.open(GLB_CACHE_NAME);
+    const hit = await cache.match(key);
+    return Boolean(hit);
+  } catch {
+    return false;
+  }
+}
+
+export async function isVideoCachedOnDisk(rawUrl: string): Promise<boolean> {
+  const url = resolveDriveMediaUrl(rawUrl, 'video');
+  if (!url || typeof window === 'undefined' || !('caches' in window)) return false;
+  try {
+    const key = getGlbCacheKey(url);
+    const cache = await window.caches.open(MP4_CACHE_NAME);
+    const hit = await cache.match(key);
+    return Boolean(hit);
+  } catch {
+    return false;
+  }
+}
+
+export async function prefetchImageToDiskOnly(
+  rawUrl: string,
+  signal: AbortSignal
+): Promise<void> {
+  const url = resolveDriveMediaUrl(rawUrl, 'image');
+  if (!url || typeof window === 'undefined' || !('caches' in window)) return;
+  const key = getGlbCacheKey(url);
+  try {
+    const cache = await window.caches.open(IMAGE_CACHE_NAME);
+    if (await cache.match(key)) return;
+    const res = await fetch(url, { signal, mode: 'cors', credentials: 'omit' });
+    if (res.ok) {
+      const ct = res.headers.get('content-type') || '';
+      if (!ct.includes('text/html')) {
+        await cache.put(key, res);
+      }
+    }
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError' || signal.aborted) throw err;
+    // Fallback to no-cors opaque warm-up for cross-origin images without CORS headers
+    try {
+      const cache = await window.caches.open(IMAGE_CACHE_NAME);
+      const res = await fetch(url, { signal, mode: 'no-cors', credentials: 'omit' });
+      if (res.type === 'opaque') {
+        await cache.put(key, res);
+      }
+    } catch (innerErr) {
+      if ((innerErr as Error)?.name === 'AbortError' || signal.aborted) throw innerErr;
+    }
+  }
+}
+
+export async function prefetchGlbToDiskOnly(
+  rawUrl: string,
+  signal: AbortSignal
+): Promise<void> {
+  const url = normalizeGlbFetchUrl(rawUrl);
+  if (!url || typeof window === 'undefined' || !('caches' in window)) return;
+  const key = getGlbCacheKey(url);
+  const cache = await window.caches.open(GLB_CACHE_NAME);
+  if (await cache.match(key)) return;
+
+  try {
+    const ab = await downloadGlbFromUrl(url, signal, () => undefined);
+    if (isLikely3DAsset(ab)) {
+      await cache.put(
+        key,
+        new Response(ab, {
+          headers: {
+            'Content-Type': 'model/gltf-binary',
+            'Cache-Control': 'public, max-age=604800',
+          },
+        })
+      );
+    }
+  } catch (err) {
+    if ((err as Error)?.name === 'AbortError' || signal.aborted) throw err;
+    const fallbackUrl = resolveDriveMediaFallbackUrl(rawUrl, 'glb');
+    if (fallbackUrl && fallbackUrl !== url) {
+      const abFallback = await downloadGlbFromUrl(fallbackUrl, signal, () => undefined);
+      if (isLikely3DAsset(abFallback)) {
+        await cache.put(
+          key,
+          new Response(abFallback, {
+            headers: {
+              'Content-Type': 'model/gltf-binary',
+              'Cache-Control': 'public, max-age=604800',
+            },
+          })
+        );
+      }
+    }
+  }
+}
+
+export async function prefetchVideoToDiskOnly(
+  rawUrl: string,
+  signal: AbortSignal
+): Promise<void> {
+  await preloadVideoMetadata(rawUrl, signal);
+}
+
+/**
+ * Retrieve a cached painting/image Blob from persistent CacheStorage if available,
+ * avoiding repeat network fetches when navigating between rooms.
+ */
+export async function readCachedImageObjectUrl(rawUrl: string): Promise<string | null> {
+  const url = resolveDriveMediaUrl(rawUrl, 'image');
+  if (!url || typeof window === 'undefined' || !('caches' in window)) return null;
+  try {
+    const key = getGlbCacheKey(url);
+    const cache = await window.caches.open(IMAGE_CACHE_NAME);
+    const hit = await cache.match(key);
+    if (!hit || hit.type === 'opaque') return null;
+    const blob = await hit.blob();
+    if (!blob || blob.size < 32 || blob.type.includes('text/html')) return null;
+    return URL.createObjectURL(blob);
+  } catch {
+    return null;
+  }
+}
+
 
