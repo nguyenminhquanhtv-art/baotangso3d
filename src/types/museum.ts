@@ -64,6 +64,7 @@ export interface MuseumSettings {
   rightHallTitle: string;
   guestbookHallTitle?: string;
   guestbookInviteText?: string;
+  guestbookApprovedIds?: string[];
   heroTitle: string;
   heroDescription: string;
   heroImageUrl: string;

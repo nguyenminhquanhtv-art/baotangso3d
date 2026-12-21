@@ -225,6 +225,14 @@ function MuseumApp() {
   const [exhibits, setExhibits] = useState<MuseumExhibit[]>(DEFAULT_EXHIBITS);
   const [exhibitsInCloud, setExhibitsInCloud] = useState(false);
   const [guestbookEntries, setGuestbookEntries] = useState<VisitorGuestbookEntry[]>([]);
+  const approvedGuestbookIdSet = useMemo(
+    () => new Set(settings.guestbookApprovedIds || []),
+    [settings.guestbookApprovedIds]
+  );
+  const approvedGuestbookEntries = useMemo(
+    () => guestbookEntries.filter((entry) => approvedGuestbookIdSet.has(entry.id)),
+    [guestbookEntries, approvedGuestbookIdSet]
+  );
   const [visitOverview, setVisitOverview] = useState<MuseumVisitStats>({
     id: 'overview',
     totalVisits: 0,
@@ -251,6 +259,10 @@ function MuseumApp() {
   const [hallMounted, setHallMounted] = useState<boolean>(() => readSessionIntroSeen());
 
   const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const pendingGuestbookCount = useMemo(() => {
+    if (!settingsLoaded) return 0;
+    return guestbookEntries.filter((entry) => !approvedGuestbookIdSet.has(entry.id)).length;
+  }, [settingsLoaded, guestbookEntries, approvedGuestbookIdSet]);
   const [maintenanceToken, setMaintenanceToken] = useState<string | null>(null);
   const [maintenancePasscodeInput, setMaintenancePasscodeInput] = useState('');
   const [maintenanceAuthBusy, setMaintenanceAuthBusy] = useState(false);
@@ -505,8 +517,8 @@ function MuseumApp() {
       });
     });
 
-    // 4. Phòng cuối cùng: Phòng ảnh khách tham quan
-    guestbookEntries.slice(0, 3).forEach((entry, idx) => {
+    // 4. Phòng cuối cùng: Phòng ảnh khách tham quan (chỉ hiển thị ảnh đã duyệt)
+    approvedGuestbookEntries.slice(0, 3).forEach((entry, idx) => {
       steps.push({
         id: `guestbook-photo-${entry.id}`,
         room: 'guestbook',
@@ -534,7 +546,7 @@ function MuseumApp() {
     });
 
     return steps;
-  }, [settings, exhibits, guestbookEntries]);
+  }, [settings, exhibits, approvedGuestbookEntries]);
 
   const exitGuidedTour = () => {
     tourPreloadAbortRef.current?.abort();
@@ -1056,9 +1068,22 @@ function MuseumApp() {
                 setAdminEverOpened(true);
                 setAdminOpen(true);
               }}
-              className="museum-gold-sheen rounded-lg px-4 py-2 text-xs font-semibold text-stone-950 transition-transform active:scale-[0.98] whitespace-nowrap shrink-0"
+              title={
+                pendingGuestbookCount > 0
+                  ? `Có ${pendingGuestbookCount} ảnh lưu niệm mới chờ duyệt`
+                  : 'Mở trang Quản trị'
+              }
+              className="relative museum-gold-sheen rounded-lg px-4 py-2 text-xs font-semibold text-stone-950 transition-transform active:scale-[0.98] whitespace-nowrap shrink-0"
             >
-              Quản trị
+              <span>Quản trị</span>
+              {pendingGuestbookCount > 0 && (
+                <span
+                  aria-label={`${pendingGuestbookCount} ảnh chờ duyệt`}
+                  className="absolute -right-2 -top-2 flex h-5 min-w-[20px] items-center justify-center rounded-full border-2 border-[#12100E] bg-red-600 px-1 font-tabular text-[10px] font-bold leading-none text-white shadow-lg"
+                >
+                  {pendingGuestbookCount > 99 ? '99+' : pendingGuestbookCount}
+                </span>
+              )}
             </button>
           </div>
         </div>
@@ -1158,7 +1183,7 @@ function MuseumApp() {
                 <MuseumHall3D
                   settings={effectiveSettings}
                   exhibits={exhibits}
-                  guestbookEntries={guestbookEntries}
+                  guestbookEntries={approvedGuestbookEntries}
                   visitOverview={visitOverview}
                   room={currentRoom}
                   initialCorridorZ={corridorZ}

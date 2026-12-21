@@ -7981,24 +7981,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         lobbyBackdropUrl={lobbyBackdropUrl}
         onClose={() => setPhotoBoothOpen(false)}
         onSubmitEntry={async (input) => {
-          justPostedGuestbookRef.current = true;
-          try {
-            await onCreateGuestbookEntry(input);
-          } catch (err) {
-            justPostedGuestbookRef.current = false;
-            throw err;
-          }
-          setTvNotice('Đã treo ảnh & lời nhắn của bạn lên tường Phòng ảnh khách tham quan!');
+          await onCreateGuestbookEntry(input);
+          const pendingNotice =
+            'Đã gửi ảnh & lời nhắn thành công! Ảnh sẽ hiển thị trên tường bảo tàng sau khi Quản trị viên duyệt.';
+          setTvNotice(pendingNotice);
           window.setTimeout(() => {
-            setTvNotice((cur) =>
-              cur === 'Đã treo ảnh & lời nhắn của bạn lên tường Phòng ảnh khách tham quan!'
-                ? null
-                : cur
-            );
-          }, 4500);
-          if (room === 'guestbook') {
-            corridorControlRef.current?.focusItem(0);
-          }
+            setTvNotice((cur) => (cur === pendingNotice ? null : cur));
+          }, 5500);
         }}
       />
 
