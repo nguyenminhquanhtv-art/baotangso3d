@@ -160,21 +160,6 @@ function sanitizeLobbyVitrineIds(raw: unknown): string[] {
   return slots.some((id) => id.length > 0) ? slots : [];
 }
 
-function sanitizeGuestbookApprovedIds(raw: unknown): string[] {
-  if (!Array.isArray(raw)) return [];
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const item of raw) {
-    if (typeof item !== 'string') continue;
-    const clean = item.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
-    if (!clean || seen.has(clean)) continue;
-    seen.add(clean);
-    out.push(clean);
-    if (out.length >= 200) break;
-  }
-  return out;
-}
-
 export function subscribeMuseumSettings(
   onData: (settings: MuseumSettings, existsInCloud: boolean) => void
 ) {
@@ -221,12 +206,6 @@ export function subscribeMuseumSettings(
         !Array.isArray(rawTextStyles._tetConfig)
           ? (rawTextStyles._tetConfig as Record<string, unknown>)
           : null;
-      const rawGuestbookMod =
-        rawTextStyles._guestbookModeration &&
-        typeof rawTextStyles._guestbookModeration === 'object' &&
-        !Array.isArray(rawTextStyles._guestbookModeration)
-          ? (rawTextStyles._guestbookModeration as Record<string, unknown>)
-          : null;
       const rawSalt = String(rawMaintAuth?.salt || raw.maintenancePasscodeSalt || '').trim();
       const rawHash = String(rawMaintAuth?.hash || raw.maintenancePasscodeHash || '').trim();
       latestMuseum = {
@@ -265,7 +244,6 @@ export function subscribeMuseumSettings(
           DEFAULT_MUSEUM_SETTINGS.guestbookInviteText ||
             'MỜI BẠN THAM GIA CHỤP HÌNH LƯU NIỆM CÙNG VỚI BẢO TÀNG'
         ),
-        guestbookApprovedIds: sanitizeGuestbookApprovedIds(rawGuestbookMod?.approvedIds),
         heroTitle: sanitizeString(raw.heroTitle, 200, DEFAULT_MUSEUM_SETTINGS.heroTitle),
         heroDescription: sanitizeString(raw.heroDescription, 600, DEFAULT_MUSEUM_SETTINGS.heroDescription),
         heroImageUrl: sanitizeString(raw.heroImageUrl, 1000, DEFAULT_MUSEUM_SETTINGS.heroImageUrl),
@@ -715,7 +693,7 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       }),
     lobbyVitrineExhibitIds: sanitizeLobbyVitrineIds(settings.lobbyVitrineExhibitIds),
     textStyles: (() => {
-      const nextStyles = sanitizeTextStyleMap(settings.textStyles, 34) as Record<string, unknown>;
+      const nextStyles = sanitizeTextStyleMap(settings.textStyles, 35) as Record<string, unknown>;
       if (
         settings.maintenancePasscodeSalt &&
         settings.maintenancePasscodeHash &&
@@ -737,9 +715,6 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       };
       nextStyles._tetConfig = {
         flower: settings.tetFlowerType === 'dao' ? 'dao' : 'mai',
-      };
-      nextStyles._guestbookModeration = {
-        approvedIds: sanitizeGuestbookApprovedIds(settings.guestbookApprovedIds),
       };
       return nextStyles;
     })(),
@@ -787,24 +762,6 @@ export async function saveMaintenancePasscodeToCloud(
       'textStyles._maintAuth': {
         salt: cleanSalt,
         hash: cleanHash,
-      },
-      updatedBy: auth.currentUser?.uid || uid,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, SETTINGS_DOC_PATH);
-  }
-}
-
-export async function saveGuestbookApprovedIds(
-  approvedIds: string[],
-  uid: string
-): Promise<void> {
-  const cleanIds = sanitizeGuestbookApprovedIds(approvedIds);
-  try {
-    await updateDoc(doc(db, 'settings', 'museum'), {
-      'textStyles._guestbookModeration': {
-        approvedIds: cleanIds,
       },
       updatedBy: auth.currentUser?.uid || uid,
       updatedAt: serverTimestamp(),
