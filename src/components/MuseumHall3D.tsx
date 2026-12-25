@@ -24,7 +24,12 @@ import {
   X,
   ZoomIn,
 } from 'lucide-react';
-import { DEFAULT_LOBBY_HISTORY_PAINTINGS } from '../data/defaultMuseumData';
+import {
+  DEFAULT_LOBBY_HISTORY_PAINTINGS,
+  clampLedMarqueeFontSize,
+  resolveLedMarqueeFontSpec,
+  sanitizeLedMarqueeFontFamily,
+} from '../data/defaultMuseumData';
 import { resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from '../lib/driveService';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
 import {
@@ -1054,6 +1059,117 @@ function createStageArenaWallTexture(): THREE.CanvasTexture {
 }
 
 /**
+ * Seamless 3x-tall glowing RED LED marquee ticker texture wrapping 360° above the Grand Lobby
+ */
+function createLedMarqueeTexture(
+  rawText: string,
+  fontFamily: string | undefined,
+  fontSizePx: number | undefined,
+  marqueeRadius: number,
+  marqueeH: number,
+  maxTexWidth: number,
+  redrawTasks?: Array<() => void>,
+  onRepeatChange?: (repeatCount: number) => void
+): { texture: THREE.CanvasTexture; repeatCount: number } {
+  const canvas = document.createElement('canvas');
+  canvas.width = maxTexWidth >= 4096 ? 4096 : 2048;
+  canvas.height = 320;
+  const ctx = canvas.getContext('2d')!;
+
+  const message =
+    (rawText || '').trim() ||
+    'CHÀO MỪNG QUÝ KHÁCH ĐẾN VỚI BẢO TÀNG SỐ HTV · ĐÀI PHÁT THANH & TRUYỀN HÌNH TP. HỒ CHÍ MINH';
+  const displayUnit = `${message.toUpperCase()}   ✦   `;
+  const fontSpec = resolveLedMarqueeFontSpec(fontFamily);
+  const requestedFontSize = clampLedMarqueeFontSize(fontSizePx);
+  const circumference = 2 * Math.PI * marqueeRadius;
+  const fullVirtualW = canvas.height * (circumference / Math.max(0.25, marqueeH));
+
+  let activeRepeatCount = 2;
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+
+  const draw = () => {
+    const w = canvas.width;
+    const h = canvas.height;
+
+    // Deep jet-black / dark-crimson LED cabinet housing for vivid red LED pop
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#0a0102');
+    bg.addColorStop(0.5, '#180305');
+    bg.addColorStop(1, '#080102');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+
+    // Subtle red dot-matrix scanlines
+    ctx.fillStyle = 'rgba(255, 42, 42, 0.08)';
+    for (let y = 10; y < h; y += 10) {
+      ctx.fillRect(0, y, w, 2);
+    }
+
+    // Bright glowing red LED top & bottom accent border strips
+    ctx.fillStyle = '#ff2626';
+    ctx.fillRect(0, 4, w, 8);
+    ctx.fillRect(0, h - 12, w, 8);
+    ctx.fillStyle = '#ff7b72';
+    ctx.fillRect(0, 6, w, 2);
+    ctx.fillRect(0, h - 10, w, 2);
+
+    // Measure text at requested height in un-stretched virtual cylinder coordinates
+    ctx.textBaseline = 'middle';
+    ctx.textAlign = 'left';
+    let fontSize = requestedFontSize;
+    ctx.font = `${fontSpec.weight} ${fontSize}px ${fontSpec.cssFamily}`;
+    let measuredW = Math.max(120, ctx.measureText(displayUnit).width);
+
+    // Choose integer wrap count around 360° for crispness & seamless edge join
+    activeRepeatCount = measuredW <= fullVirtualW / 2 - 140 ? 2 : 1;
+    const segmentVirtualW = fullVirtualW / activeRepeatCount;
+
+    // Only gently shrink if the message exceeds the entire available segment width
+    if (measuredW > segmentVirtualW - 120) {
+      const shrink = (segmentVirtualW - 120) / measuredW;
+      fontSize = Math.max(48, Math.floor(fontSize * shrink));
+      ctx.font = `${fontSpec.weight} ${fontSize}px ${fontSpec.cssFamily}`;
+      measuredW = Math.max(120, ctx.measureText(displayUnit).width);
+    }
+
+    const xScale = w / segmentVirtualW;
+    const unitCopies = Math.max(1, Math.floor((segmentVirtualW - 60) / measuredW));
+    const cellW = segmentVirtualW / unitCopies;
+
+    const textGrad = ctx.createLinearGradient(0, 32, 0, h - 32);
+    textGrad.addColorStop(0, '#ff7272');
+    textGrad.addColorStop(0.45, '#ff1e1e');
+    textGrad.addColorStop(1, '#d91212');
+
+    ctx.save();
+    ctx.scale(xScale, 1);
+    for (let r = 0; r < unitCopies; r++) {
+      const startX = r * cellW + (cellW - measuredW) / 2;
+      ctx.save();
+      ctx.shadowColor = 'rgba(255, 24, 24, 0.92)';
+      ctx.shadowBlur = 16;
+      ctx.fillStyle = textGrad;
+      ctx.fillText(displayUnit, startX, h / 2 + 4);
+      ctx.restore();
+    }
+    ctx.restore();
+
+    tex.repeat.set(-activeRepeatCount, 1);
+    tex.needsUpdate = true;
+    if (onRepeatChange) onRepeatChange(activeRepeatCount);
+  };
+
+  draw();
+  if (redrawTasks) redrawTasks.push(draw);
+
+  return { texture: tex, repeatCount: activeRepeatCount };
+}
+
+/**
  * Warm brushed plated-gold frieze texture for the upper Lobby crest plate
  */
 function createBrushedGoldFriezeTexture(): THREE.CanvasTexture {
@@ -1741,7 +1857,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
   const [photoBoothOpen, setPhotoBoothOpen] = useState(false);
   const [guestbookListOpen, setGuestbookListOpen] = useState(false);
   const [lobbyGuideOpen, setLobbyGuideOpen] = useState(false);
-  const [ledExpanded, setLedExpanded] = useState(true);
+  const [ledExpanded, setLedExpanded] = useState(false);
   const [lobbyBackdropUrl, setLobbyBackdropUrl] = useState<string>(persistedLobbyBackdropUrl);
   const [webglLost, setWebglLost] = useState(false);
   const [sceneRecoveryKey, setSceneRecoveryKey] = useState(0);
@@ -1897,6 +2013,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         lobbyTvVideoUrl: settings.lobbyTvVideoUrl,
         lobbyTvVideoTitle: settings.lobbyTvVideoTitle,
         lobbyTvIdleMessage: settings.lobbyTvIdleMessage,
+        lobbyTvVisible: settings.lobbyTvVisible !== false,
+        lobbyLedMarqueeEnabled: settings.lobbyLedMarqueeEnabled !== false,
+        lobbyLedMarqueeText: settings.lobbyLedMarqueeText || '',
+        lobbyLedMarqueeFontFamily: sanitizeLedMarqueeFontFamily(settings.lobbyLedMarqueeFontFamily),
+        lobbyLedMarqueeFontSize: clampLedMarqueeFontSize(settings.lobbyLedMarqueeFontSize),
         lobbyVitrineExhibitIds: settings.lobbyVitrineExhibitIds,
         textStyles: settings.textStyles,
         paintingsList: paintingsList.map((p) => ({
@@ -1952,6 +2073,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       settings.lobbyTvVideoUrl,
       settings.lobbyTvVideoTitle,
       settings.lobbyTvIdleMessage,
+      settings.lobbyTvVisible,
+      settings.lobbyLedMarqueeEnabled,
+      settings.lobbyLedMarqueeText,
+      settings.lobbyLedMarqueeFontFamily,
+      settings.lobbyLedMarqueeFontSize,
       settings.lobbyVitrineExhibitIds,
       settings.textStyles,
       paintingsList,
@@ -2122,6 +2248,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
     let vitrineGlassMatRef: THREE.MeshPhysicalMaterial | null = null;
     let lobbyBeamShaderMat: THREE.ShaderMaterial | null = null;
     let carpetBeamShaderMat: THREE.ShaderMaterial | null = null;
+    let ledMarqueeTexRef: THREE.CanvasTexture | null = null;
+    let ledMarqueeScrollSpeed = 0.011;
     let currentVitrineReflection = computeVitrineLighting(settingsRef.current).modelReflection;
 
     const applyHallLighting = (s: MuseumSettings, corridorBlend = room === 'lobby' ? 0 : 1) => {
@@ -4573,13 +4701,88 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         scene.add(wg);
       }
 
-      // Grand Coffered Rotunda Ceiling + Illuminated Golden Skylight Oculus
+      // 3x-Tall Seamless 360° Wrapping RED LED Marquee Ticker Banner above the Top Cornice
+      const isMarqueeEnabled = settings.lobbyLedMarqueeEnabled !== false;
+      const marqueeTextVal =
+        (settings.lobbyLedMarqueeText ?? '').trim() ||
+        'CHÀO MỪNG QUÝ KHÁCH ĐẾN VỚI BẢO TÀNG SỐ HTV · ĐÀI PHÁT THANH & TRUYỀN HÌNH TP. HỒ CHÍ MINH · LƯU GIỮ DI SẢN PHÁT THANH & TRUYỀN HÌNH';
+      const lobbyCeilingY = isMarqueeEnabled ? 11.78 : 10.22;
+
+      if (isMarqueeEnabled) {
+        const marqueeRadius = 18.08;
+        const marqueeY = 10.94;
+        const marqueeH = 1.5;
+
+        // Solid dark crown drum behind the marquee so no gap appears above the top cornice
+        const crownDrum = new THREE.Mesh(
+          registerDisposable(
+            new THREE.CylinderGeometry(18.6, 18.6, 1.72, 64, 1, true)
+          ),
+          registerDisposable(
+            new THREE.MeshStandardMaterial({
+              color: 0x160d0b,
+              roughness: 0.85,
+              side: THREE.BackSide,
+            })
+          )
+        );
+        crownDrum.position.set(0, 10.98, 0);
+        scene.add(crownDrum);
+
+        const maxMarqueeTexW = isSoftwareGl
+          ? 2048
+          : Math.min(4096, renderer.capabilities.maxTextureSize || 2048);
+        const marqueeResult = createLedMarqueeTexture(
+          marqueeTextVal,
+          settings.lobbyLedMarqueeFontFamily,
+          settings.lobbyLedMarqueeFontSize,
+          marqueeRadius,
+          marqueeH,
+          maxMarqueeTexW,
+          canvasRedrawTasks,
+          (nextRepeat) => {
+            ledMarqueeScrollSpeed = 0.0055 * Math.max(1, nextRepeat);
+          }
+        );
+        const marqueeTex = registerDisposable(marqueeResult.texture);
+        marqueeTex.anisotropy = maxAniso;
+        marqueeTex.offset.set(0, 0);
+        ledMarqueeScrollSpeed = 0.0055 * Math.max(1, marqueeResult.repeatCount);
+        ledMarqueeTexRef = marqueeTex;
+
+        const marqueeBand = new THREE.Mesh(
+          registerDisposable(
+            new THREE.CylinderGeometry(marqueeRadius, marqueeRadius, marqueeH, 64, 1, true)
+          ),
+          registerDisposable(
+            new THREE.MeshBasicMaterial({
+              map: marqueeTex,
+              side: THREE.BackSide,
+              toneMapped: false,
+            })
+          )
+        );
+        marqueeBand.position.set(0, marqueeY, 0);
+        scene.add(marqueeBand);
+
+        for (const railY of [marqueeY + marqueeH / 2 + 0.04, marqueeY - marqueeH / 2 - 0.04]) {
+          const marqueeRail = new THREE.Mesh(
+            registerDisposable(new THREE.TorusGeometry(marqueeRadius - 0.02, 0.055, 8, 64)),
+            goldMat
+          );
+          marqueeRail.rotation.x = Math.PI / 2;
+          marqueeRail.position.set(0, railY, 0);
+          scene.add(marqueeRail);
+        }
+      }
+
+      // Grand Coffered Rotunda Ceiling + Illuminated Golden Skylight Oculus (original style)
       const ceiling = new THREE.Mesh(
         registerDisposable(new THREE.CircleGeometry(20.0, 64)),
         registerDisposable(new THREE.MeshStandardMaterial({ color: 0x241a13, roughness: 0.85 }))
       );
       ceiling.rotation.x = Math.PI / 2;
-      ceiling.position.y = 10.22;
+      ceiling.position.y = lobbyCeilingY;
       scene.add(ceiling);
 
       const skylightRing = new THREE.Mesh(
@@ -4587,7 +4790,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         goldMat
       );
       skylightRing.rotation.x = Math.PI / 2;
-      skylightRing.position.set(0, 10.14, -1.4);
+      skylightRing.position.set(0, lobbyCeilingY - 0.08, -1.4);
       scene.add(skylightRing);
 
       const skylightDome = new THREE.Mesh(
@@ -4601,8 +4804,19 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         )
       );
       skylightDome.rotation.x = Math.PI / 2;
-      skylightDome.position.set(0, 10.18, -1.4);
+      skylightDome.position.set(0, lobbyCeilingY - 0.04, -1.4);
       scene.add(skylightDome);
+
+      // Suspension rod connecting chandelier smoothly to raised ceiling when marquee is active
+      if (isMarqueeEnabled) {
+        const rodLen = lobbyCeilingY - 8.9;
+        const chandelierRod = new THREE.Mesh(
+          registerDisposable(new THREE.CylinderGeometry(0.035, 0.035, rodLen, 8)),
+          goldMat
+        );
+        chandelierRod.position.set(0, 8.9 + rodLen / 2, -1.4);
+        scene.add(chandelierRod);
+      }
 
       // Central Grand Crystal Chandelier hanging gracefully high above the Large Vitrine
       const mainChandelier = buildChandelier(1.52);
@@ -5365,6 +5579,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       applyHallLighting(settings);
 
       // === GRAND 16:9 LUXURY LOBBY TELEVISION DISPLAY & MP4 PLAYER ===
+      const isLobbyTvVisible = settings.lobbyTvVisible !== false;
       const hasLobbyTvVideo = Boolean(settings.lobbyTvVideoUrl && settings.lobbyTvVideoUrl.trim());
       const resolvedLobbyTvUrl = hasLobbyTvVideo
         ? resolveDriveMediaUrl(settings.lobbyTvVideoUrl, 'video')
@@ -5382,6 +5597,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const tvGroup = new THREE.Group();
       tvGroup.position.set(9.6, 0, -1.8);
       tvGroup.rotation.y = -0.82;
+      tvGroup.visible = isLobbyTvVisible;
 
       // Tiered Nero Marquina marble & brushed-gold museum credenza base
       const tvPlinth = new THREE.Mesh(
@@ -5568,7 +5784,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
       );
       tvHitbox.position.set(0, 1.98, 0.12);
-      tvHitbox.layers.set(1);
+      tvHitbox.layers.set(isLobbyTvVisible ? 1 : 0);
       tvGroup.add(tvHitbox);
 
       scene.add(tvGroup);
@@ -5590,7 +5806,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         focusCamPos: tvViewCamPos,
         focusLookAt: tvViewLookPos,
       };
-      clickTargets.set(tvHitbox, tvTargetInfo);
+      if (isLobbyTvVisible) {
+        clickTargets.set(tvHitbox, tvTargetInfo);
+      }
 
       cancelTvVolumeFadeFn = cancelLobbyTvFade;
 
@@ -6732,12 +6950,23 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         let needsMoreFrames = false;
 
-        if (isTvPlaying && tvVideoTex && tvVideoEl && tvVideoEl.readyState >= 2) {
+        if (
+          isTvPlaying &&
+          settingsRef.current.lobbyTvVisible !== false &&
+          tvVideoTex &&
+          tvVideoEl &&
+          tvVideoEl.readyState >= 2
+        ) {
           const curTvTime = tvVideoEl.currentTime;
           if (curTvTime !== lastTvVideoTime) {
             lastTvVideoTime = curTvTime;
             tvVideoTex.needsUpdate = true;
           }
+        }
+
+        if (ledMarqueeTexRef && room === 'lobby') {
+          ledMarqueeTexRef.offset.x =
+            (ledMarqueeTexRef.offset.x + Math.min(0.08, rawDt) * ledMarqueeScrollSpeed) % 1;
         }
 
         if (doorAnim) {
@@ -6990,8 +7219,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           if (disposed) return;
           if (renderDirty || hadRenderDirty || needsMoreFrames) {
             requestRender();
-          } else if (isTvPlaying) {
+          } else if (isTvPlaying && settingsRef.current.lobbyTvVisible !== false) {
             tvPollTimerId = window.setTimeout(requestRender, isMobileDevice ? 42 : 36);
+          } else if (ledMarqueeTexRef && room === 'lobby') {
+            tvPollTimerId = window.setTimeout(requestRender, isMobileDevice ? 55 : 34);
           }
         };
         if (isSoftwareGl) afterDraw(done);
@@ -7013,14 +7244,16 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         pt.x = vitDist > 0.05 ? dxVit * scale : (sideHint >= 0 ? 6.0 : -6.0);
         pt.z = -1.4 + (vitDist > 0.05 ? dzVit * scale : 0);
       }
-      // Keep curved walk clear of the grand 16:9 Lobby TV console
-      const dxTv = pt.x - 9.6;
-      const dzTv = pt.z + 1.8;
-      const tvDist = Math.hypot(dxTv, dzTv);
-      if (tvDist < 3.4) {
-        const scale = tvDist > 0.05 ? 3.4 / tvDist : 1;
-        pt.x = 9.6 + (tvDist > 0.05 ? dxTv * scale : -3.4);
-        pt.z = -1.8 + (tvDist > 0.05 ? dzTv * scale : 0);
+      // Keep curved walk clear of the grand 16:9 Lobby TV console (when visible)
+      if (settingsRef.current.lobbyTvVisible !== false) {
+        const dxTv = pt.x - 9.6;
+        const dzTv = pt.z + 1.8;
+        const tvDist = Math.hypot(dxTv, dzTv);
+        if (tvDist < 3.4) {
+          const scale = tvDist > 0.05 ? 3.4 / tvDist : 1;
+          pt.x = 9.6 + (tvDist > 0.05 ? dxTv * scale : -3.4);
+          pt.z = -1.8 + (tvDist > 0.05 ? dzTv * scale : 0);
+        }
       }
       // Keep inside rotunda perimeter
       const rad = Math.hypot(pt.x, pt.z);
@@ -8216,74 +8449,63 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         !photoBoothOpen &&
         !guestbookListOpen &&
         !lobbyGuideOpen && (
-          <div className="fixed left-3 top-[68px] z-20 sm:left-5 sm:top-[76px]">
-            <div className="w-[186px] sm:w-[228px] overflow-hidden rounded-xl border border-amber-500/45 bg-[#0c0907]/92 shadow-[0_12px_30px_rgba(0,0,0,0.75)] backdrop-blur-sm">
-              <button
-                type="button"
-                onClick={() => setLedExpanded((prev) => !prev)}
-                className="flex w-full items-center justify-between gap-2 border-b border-amber-500/20 bg-black/45 px-3 py-1.5 text-left transition hover:bg-black/65"
-                aria-expanded={ledExpanded}
-                aria-label="Thu gọn hoặc mở bảng LED lượt tham quan"
-              >
-                <span className="flex items-center gap-1.5 min-w-0">
-                  <span className="h-2 w-2 shrink-0 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.9)] animate-pulse" />
-                  <span className="truncate font-tabular text-[10px] font-semibold uppercase tracking-[0.14em] text-amber-300">
-                    Bảng LED Tham Quan
-                  </span>
-                </span>
-                {ledExpanded ? (
-                  <ChevronUp className="h-3.5 w-3.5 shrink-0 text-amber-300/80" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5 shrink-0 text-amber-300/80" />
-                )}
-              </button>
-
-              {ledExpanded ? (
-                <div className="p-2.5 space-y-2">
-                  <div className="flex items-center justify-between rounded-lg border border-amber-500/25 bg-[#16100b] px-2.5 py-1.5">
-                    <span className="text-[10px] font-medium text-stone-300">
-                      Tổng lượt vào
-                    </span>
-                    <span className="font-tabular text-base font-bold tracking-wider text-amber-300 drop-shadow-[0_0_6px_rgba(251,191,36,0.45)]">
-                      {(visitOverview?.totalVisits ?? 0).toLocaleString('vi-VN')}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-1.5">
-                    <div className="rounded-lg border border-stone-800 bg-black/55 px-2 py-1.5">
-                      <p className="truncate text-[9px] text-stone-400">Phòng Tranh</p>
-                      <p className="font-tabular text-xs font-bold text-amber-200">
+          <div className="fixed bottom-3 left-3 z-20 sm:bottom-4 sm:left-5">
+            <div className="overflow-hidden rounded-lg border border-amber-500/45 bg-[#0c0907]/90 shadow-[0_8px_22px_rgba(0,0,0,0.75)] backdrop-blur-sm">
+              {ledExpanded && (
+                <div className="w-[158px] sm:w-[176px] border-b border-amber-500/20 p-1.5 space-y-1">
+                  <div className="grid grid-cols-2 gap-1">
+                    <div className="rounded border border-stone-800 bg-black/55 px-1.5 py-0.5">
+                      <p className="truncate text-[8px] text-stone-400">Phòng Tranh</p>
+                      <p className="font-tabular text-[10px] font-bold text-amber-200">
                         {(visitOverview?.paintingsVisits ?? 0).toLocaleString('vi-VN')}
                       </p>
                     </div>
-                    <div className="rounded-lg border border-stone-800 bg-black/55 px-2 py-1.5">
-                      <p className="truncate text-[9px] text-stone-400">Phòng Thiết bị</p>
-                      <p className="font-tabular text-xs font-bold text-amber-200">
+                    <div className="rounded border border-stone-800 bg-black/55 px-1.5 py-0.5">
+                      <p className="truncate text-[8px] text-stone-400">Thiết bị</p>
+                      <p className="font-tabular text-[10px] font-bold text-amber-200">
                         {(visitOverview?.exhibitsVisits ?? 0).toLocaleString('vi-VN')}
                       </p>
                     </div>
-                    <div className="rounded-lg border border-stone-800 bg-black/55 px-2 py-1.5">
-                      <p className="truncate text-[9px] text-stone-400">Phòng Ảnh</p>
-                      <p className="font-tabular text-xs font-bold text-amber-200">
+                    <div className="rounded border border-stone-800 bg-black/55 px-1.5 py-0.5">
+                      <p className="truncate text-[8px] text-stone-400">Phòng Ảnh</p>
+                      <p className="font-tabular text-[10px] font-bold text-amber-200">
                         {(visitOverview?.guestbookVisits ?? 0).toLocaleString('vi-VN')}
                       </p>
                     </div>
-                    <div className="rounded-lg border border-stone-800 bg-black/55 px-2 py-1.5">
-                      <p className="truncate text-[9px] text-stone-400">Xem 3D 360°</p>
-                      <p className="font-tabular text-xs font-bold text-emerald-300">
+                    <div className="rounded border border-stone-800 bg-black/55 px-1.5 py-0.5">
+                      <p className="truncate text-[8px] text-stone-400">Xem 360°</p>
+                      <p className="font-tabular text-[10px] font-bold text-emerald-300">
                         {(visitOverview?.viewer360Opens ?? 0).toLocaleString('vi-VN')}
                       </p>
                     </div>
                   </div>
                 </div>
-              ) : (
-                <div className="flex items-center justify-between px-3 py-1.5">
-                  <span className="text-[10px] text-stone-400">Tổng lượt</span>
-                  <span className="font-tabular text-xs font-bold text-amber-300">
+              )}
+
+              <button
+                type="button"
+                onClick={() => setLedExpanded((prev) => !prev)}
+                className="flex w-full items-center justify-between gap-2 bg-black/40 px-2 py-1 text-left transition hover:bg-black/65"
+                aria-expanded={ledExpanded}
+                aria-label="Mở hoặc thu gọn số khách đã tham quan"
+              >
+                <span className="flex items-center gap-1.5 min-w-0">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-500 shadow-[0_0_6px_rgba(239,68,68,0.95)] animate-pulse" />
+                  <span className="truncate font-tabular text-[9px] font-semibold uppercase tracking-[0.06em] text-amber-200">
+                    Số khách đã tham quan
+                  </span>
+                </span>
+                <span className="flex shrink-0 items-center gap-1">
+                  <span className="font-tabular text-[11px] font-bold text-red-400 drop-shadow-[0_0_5px_rgba(248,113,113,0.55)]">
                     {(visitOverview?.totalVisits ?? 0).toLocaleString('vi-VN')}
                   </span>
-                </div>
-              )}
+                  {ledExpanded ? (
+                    <ChevronDown className="h-3 w-3 text-amber-300/80" />
+                  ) : (
+                    <ChevronUp className="h-3 w-3 text-amber-300/80" />
+                  )}
+                </span>
+              </button>
             </div>
           </div>
         )}

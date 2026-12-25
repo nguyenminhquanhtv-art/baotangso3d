@@ -1,4 +1,81 @@
-import { GalleryPainting, MuseumExhibit, MuseumSettings } from '../types/museum';
+import {
+  GalleryPainting,
+  LedMarqueeFontFamily,
+  MuseumExhibit,
+  MuseumSettings,
+} from '../types/museum';
+
+export const DEFAULT_LED_MARQUEE_FONT_FAMILY: LedMarqueeFontFamily = 'sans';
+export const DEFAULT_LED_MARQUEE_FONT_SIZE = 168;
+export const MIN_LED_MARQUEE_FONT_SIZE = 64;
+export const MAX_LED_MARQUEE_FONT_SIZE = 260;
+
+export const LED_MARQUEE_FONT_OPTIONS: Array<{
+  value: LedMarqueeFontFamily;
+  label: string;
+  cssFamily: string;
+  weight: string;
+}> = [
+  {
+    value: 'sans',
+    label: 'Plus Jakarta Sans (Hiện đại · Mặc định)',
+    cssFamily: '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif',
+    weight: '800',
+  },
+  {
+    value: 'oswald',
+    label: 'Oswald (Chữ LED cao gọn · Đậm nổi bật)',
+    cssFamily: '"Oswald", "Arial Narrow", Arial, sans-serif',
+    weight: '700',
+  },
+  {
+    value: 'arial-black',
+    label: 'Arial Black (Siêu đậm · Cổ điển)',
+    cssFamily: '"Arial Black", "Segoe UI", Arial, sans-serif',
+    weight: '900',
+  },
+  {
+    value: 'serif',
+    label: 'Cormorant Garamond (Trang trọng · Có chân)',
+    cssFamily: '"Cormorant Garamond", "Times New Roman", Georgia, serif',
+    weight: '700',
+  },
+  {
+    value: 'times',
+    label: 'Times New Roman (Báo chí cổ điển)',
+    cssFamily: '"Times New Roman", Georgia, serif',
+    weight: '700',
+  },
+  {
+    value: 'mono',
+    label: 'JetBrains Mono (Ma trận LED vuông)',
+    cssFamily: '"JetBrains Mono", "Courier New", monospace',
+    weight: '700',
+  },
+];
+
+export function sanitizeLedMarqueeFontFamily(raw: unknown): LedMarqueeFontFamily {
+  const val = String(raw || '').trim();
+  const matched = LED_MARQUEE_FONT_OPTIONS.find((opt) => opt.value === val);
+  return matched ? matched.value : DEFAULT_LED_MARQUEE_FONT_FAMILY;
+}
+
+export function clampLedMarqueeFontSize(raw: unknown): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num)) return DEFAULT_LED_MARQUEE_FONT_SIZE;
+  return Math.max(MIN_LED_MARQUEE_FONT_SIZE, Math.min(MAX_LED_MARQUEE_FONT_SIZE, Math.round(num)));
+}
+
+export function resolveLedMarqueeFontSpec(raw: unknown): {
+  cssFamily: string;
+  weight: string;
+} {
+  const safe = sanitizeLedMarqueeFontFamily(raw);
+  const found = LED_MARQUEE_FONT_OPTIONS.find((opt) => opt.value === safe);
+  return found
+    ? { cssFamily: found.cssFamily, weight: found.weight }
+    : { cssFamily: '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif', weight: '800' };
+}
 
 export const HERO_MUSEUM_IMAGE = '/src/assets/images/hero_museum_hall_1795693870732.jpg';
 
@@ -137,6 +214,12 @@ export const DEFAULT_MUSEUM_SETTINGS: MuseumSettings = {
   lobbyTvVideoDriveId: '',
   lobbyTvVideoTitle: 'Phim Giới thiệu Bảo tàng Số HTV',
   lobbyTvIdleMessage: 'Chào mừng bạn đến tham quan bảo tàng số HTV',
+  lobbyTvVisible: true,
+  lobbyLedMarqueeEnabled: true,
+  lobbyLedMarqueeText:
+    'CHÀO MỪNG QUÝ KHÁCH ĐẾN VỚI BẢO TÀNG SỐ HTV · ĐÀI PHÁT THANH & TRUYỀN HÌNH TP. HỒ CHÍ MINH · LƯU GIỮ DI SẢN PHÁT THANH & TRUYỀN HÌNH',
+  lobbyLedMarqueeFontFamily: DEFAULT_LED_MARQUEE_FONT_FAMILY,
+  lobbyLedMarqueeFontSize: DEFAULT_LED_MARQUEE_FONT_SIZE,
   lightingPreset: 'antique-spot',
   lightingExposure: 0.78,
   lightingKeyIntensity: 0.95,

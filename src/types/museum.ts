@@ -39,6 +39,13 @@ export type ProceduralModelKey = 'camera' | 'microphone' | 'recorder' | 'none';
 export type MuseumThemeMode = 'classical-dark' | 'archival-ivory';
 export type SeasonalTheme = 'none' | 'noel' | 'tet';
 export type TetFlowerType = 'mai' | 'dao';
+export type LedMarqueeFontFamily =
+  | 'sans'
+  | 'serif'
+  | 'mono'
+  | 'oswald'
+  | 'arial-black'
+  | 'times';
 export type ExhibitLightingPreset =
   | 'antique-spot'
   | 'warm-heritage'
@@ -92,6 +99,11 @@ export interface MuseumSettings {
   lobbyTvVideoDriveId: string;
   lobbyTvVideoTitle: string;
   lobbyTvIdleMessage: string;
+  lobbyTvVisible?: boolean;
+  lobbyLedMarqueeEnabled?: boolean;
+  lobbyLedMarqueeText?: string;
+  lobbyLedMarqueeFontFamily?: LedMarqueeFontFamily;
+  lobbyLedMarqueeFontSize?: number;
   lightingPreset: ExhibitLightingPreset;
   lightingExposure: number;
   lightingKeyIntensity: number;

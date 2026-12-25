@@ -31,8 +31,16 @@ import {
   X,
 } from 'lucide-react';
 import {
+  DEFAULT_LED_MARQUEE_FONT_FAMILY,
+  DEFAULT_LED_MARQUEE_FONT_SIZE,
   DEFAULT_LOBBY_HISTORY_PAINTINGS,
   DEFAULT_PAINTINGS,
+  LED_MARQUEE_FONT_OPTIONS,
+  MAX_LED_MARQUEE_FONT_SIZE,
+  MIN_LED_MARQUEE_FONT_SIZE,
+  clampLedMarqueeFontSize,
+  resolveLedMarqueeFontSpec,
+  sanitizeLedMarqueeFontFamily,
 } from '../data/defaultMuseumData';
 import {
   LIGHTING_PRESETS,
@@ -4639,6 +4647,39 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </div>
                     </div>
 
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-stone-700/70 bg-black/40 px-3.5 py-2.5">
+                      <div>
+                        <p className="text-xs font-medium text-amber-100">
+                          Hiển thị nguyên mô hình Tivi 3D ở Đại sảnh
+                        </p>
+                        <p className="text-[11px] text-stone-400">
+                          Tắt để ẩn toàn bộ kệ và màn hình tivi trong sảnh. Dù bật hay tắt mô hình, tiếng của clip MP4 trong tivi vẫn tự động phát xuyên suốt bảo tàng.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={draftSettings.lobbyTvVisible !== false}
+                        onClick={() =>
+                          setDraftSettings({
+                            ...draftSettings,
+                            lobbyTvVisible: draftSettings.lobbyTvVisible === false,
+                          })
+                        }
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                          draftSettings.lobbyTvVisible !== false
+                            ? 'border-emerald-400/60 bg-emerald-600'
+                            : 'border-stone-600 bg-stone-800'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                            draftSettings.lobbyTvVisible !== false ? 'translate-x-6' : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
                     <div>
                       <label className="block text-xs font-medium text-stone-300">
                         Dòng chữ hiển thị trên Tivi khi chưa phát / khi đã phát hết file
@@ -4665,6 +4706,197 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         onChange={(next) => updateSettingTextStyle('lobbyTvIdleMessage', next)}
                       />
                     </div>
+                  </div>
+
+                  {/* Upper Wrapping LED Marquee Ticker Banner */}
+                  <div className="rounded-xl border border-red-500/35 bg-black/30 p-5 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="h-4 w-4 text-red-400" />
+                        <div>
+                          <h4 className="text-sm font-semibold text-red-300">
+                            Bảng LED chạy chữ đỏ bao quanh trên Đại sảnh
+                          </h4>
+                          <p className="text-xs text-stone-400">
+                            Dải đèn LED đỏ bản lớn chạy chữ vòng tròn 360° phía trên Đại sảnh bảo tàng. Nội dung cập nhật ngay sau khi bấm Lưu cấu hình.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={draftSettings.lobbyLedMarqueeEnabled !== false}
+                        onClick={() =>
+                          setDraftSettings({
+                            ...draftSettings,
+                            lobbyLedMarqueeEnabled: draftSettings.lobbyLedMarqueeEnabled === false,
+                          })
+                        }
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+                          draftSettings.lobbyLedMarqueeEnabled !== false
+                            ? 'border-red-400/70 bg-red-600'
+                            : 'border-stone-600 bg-stone-800'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform ${
+                            draftSettings.lobbyLedMarqueeEnabled !== false
+                              ? 'translate-x-6'
+                              : 'translate-x-1'
+                          }`}
+                        />
+                      </button>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-medium text-stone-300">
+                        Nội dung chữ chạy trên bảng LED Đại sảnh
+                      </label>
+                      <input
+                        type="text"
+                        maxLength={300}
+                        value={draftSettings.lobbyLedMarqueeText ?? ''}
+                        onChange={(e) =>
+                          setDraftSettings({
+                            ...draftSettings,
+                            lobbyLedMarqueeText: e.target.value,
+                          })
+                        }
+                        placeholder="CHÀO MỪNG QUÝ KHÁCH ĐẾN VỚI BẢO TÀNG SỐ HTV · ĐÀI PHÁT THANH & TRUYỀN HÌNH TP. HỒ CHÍ MINH"
+                        className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3.5 py-2 text-xs text-white outline-none focus:border-red-400"
+                      />
+                    </div>
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div>
+                        <label className="block text-xs font-medium text-stone-300">
+                          Font chữ bảng LED
+                        </label>
+                        <select
+                          value={sanitizeLedMarqueeFontFamily(draftSettings.lobbyLedMarqueeFontFamily)}
+                          onChange={(e) =>
+                            setDraftSettings({
+                              ...draftSettings,
+                              lobbyLedMarqueeFontFamily: sanitizeLedMarqueeFontFamily(
+                                e.target.value
+                              ),
+                            })
+                          }
+                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/60 px-3 py-2 text-xs text-white outline-none focus:border-red-400"
+                        >
+                          {LED_MARQUEE_FONT_OPTIONS.map((opt) => (
+                            <option key={opt.value} value={opt.value} className="bg-stone-900">
+                              {opt.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-xs font-medium text-stone-300">
+                            Chiều cao chữ trên bảng LED
+                          </label>
+                          <span className="font-tabular text-[11px] text-red-300">
+                            {clampLedMarqueeFontSize(draftSettings.lobbyLedMarqueeFontSize)} px (~
+                            {Math.round(
+                              (clampLedMarqueeFontSize(draftSettings.lobbyLedMarqueeFontSize) /
+                                320) *
+                                100
+                            )}
+                            % bảng)
+                          </span>
+                        </div>
+                        <div className="mt-1.5 flex items-center gap-2.5">
+                          <input
+                            type="range"
+                            min={MIN_LED_MARQUEE_FONT_SIZE}
+                            max={MAX_LED_MARQUEE_FONT_SIZE}
+                            step={2}
+                            value={clampLedMarqueeFontSize(draftSettings.lobbyLedMarqueeFontSize)}
+                            onChange={(e) =>
+                              setDraftSettings({
+                                ...draftSettings,
+                                lobbyLedMarqueeFontSize: clampLedMarqueeFontSize(e.target.value),
+                              })
+                            }
+                            className="h-1.5 flex-1 cursor-pointer accent-red-500"
+                          />
+                          <input
+                            type="number"
+                            min={MIN_LED_MARQUEE_FONT_SIZE}
+                            max={MAX_LED_MARQUEE_FONT_SIZE}
+                            value={clampLedMarqueeFontSize(draftSettings.lobbyLedMarqueeFontSize)}
+                            onChange={(e) =>
+                              setDraftSettings({
+                                ...draftSettings,
+                                lobbyLedMarqueeFontSize: clampLedMarqueeFontSize(e.target.value),
+                              })
+                            }
+                            className="w-16 rounded-lg border border-stone-700 bg-black/60 px-2 py-1 text-center font-tabular text-xs text-white outline-none focus:border-red-400"
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Live LED Marquee Typography Preview */}
+                    {(() => {
+                      const previewFont = resolveLedMarqueeFontSpec(
+                        draftSettings.lobbyLedMarqueeFontFamily
+                      );
+                      const previewSizePx = clampLedMarqueeFontSize(
+                        draftSettings.lobbyLedMarqueeFontSize
+                      );
+                      // Mirror the 320px 3D LED canvas inside a 56px tall preview strip
+                      const scaledPreviewFontSize = Math.max(
+                        11,
+                        Math.round((previewSizePx / 320) * 56)
+                      );
+                      const previewText = (
+                        (draftSettings.lobbyLedMarqueeText ?? '').trim() ||
+                        'CHÀO MỪNG QUÝ KHÁCH ĐẾN VỚI BẢO TÀNG SỐ HTV'
+                      ).toUpperCase();
+                      const isModified =
+                        sanitizeLedMarqueeFontFamily(draftSettings.lobbyLedMarqueeFontFamily) !==
+                          DEFAULT_LED_MARQUEE_FONT_FAMILY ||
+                        previewSizePx !== DEFAULT_LED_MARQUEE_FONT_SIZE;
+                      return (
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-[11px] text-stone-400">
+                            <span>Xem trước tỷ lệ chữ trên dải LED đỏ (cao 1,5 m)</span>
+                            {isModified && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setDraftSettings({
+                                    ...draftSettings,
+                                    lobbyLedMarqueeFontFamily: DEFAULT_LED_MARQUEE_FONT_FAMILY,
+                                    lobbyLedMarqueeFontSize: DEFAULT_LED_MARQUEE_FONT_SIZE,
+                                  })
+                                }
+                                className="rounded border border-stone-700 px-2 py-0.5 text-[10px] text-stone-300 hover:bg-stone-800"
+                              >
+                                Khôi phục mặc định
+                              </button>
+                            )}
+                          </div>
+                          <div className="relative flex h-14 items-center overflow-hidden rounded-lg border-y-2 border-red-500 bg-[#140204] px-3 shadow-inner">
+                            <span
+                              className="whitespace-nowrap tracking-wide text-red-500"
+                              style={{
+                                fontFamily: previewFont.cssFamily,
+                                fontWeight: Number(previewFont.weight),
+                                fontSize: `${scaledPreviewFontSize}px`,
+                                lineHeight: 1,
+                                textShadow: '0 0 10px rgba(255, 34, 34, 0.9)',
+                              }}
+                            >
+                              {previewText}   ✦   {previewText}
+                            </span>
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Seasonal Holiday Theme: Noel Snow & Tet Hoa Mai */}

@@ -15,7 +15,12 @@ import {
   updateDoc,
   where,
 } from 'firebase/firestore';
-import { DEFAULT_EXHIBITS, DEFAULT_MUSEUM_SETTINGS } from '../data/defaultMuseumData';
+import {
+  DEFAULT_EXHIBITS,
+  DEFAULT_MUSEUM_SETTINGS,
+  clampLedMarqueeFontSize,
+  sanitizeLedMarqueeFontFamily,
+} from '../data/defaultMuseumData';
 import {
   clampLightingNumber,
   sanitizeLightingPreset,
@@ -206,6 +211,12 @@ export function subscribeMuseumSettings(
         !Array.isArray(rawTextStyles._tetConfig)
           ? (rawTextStyles._tetConfig as Record<string, unknown>)
           : null;
+      const rawLobbyDisplay =
+        rawTextStyles._lobbyDisplay &&
+        typeof rawTextStyles._lobbyDisplay === 'object' &&
+        !Array.isArray(rawTextStyles._lobbyDisplay)
+          ? (rawTextStyles._lobbyDisplay as Record<string, unknown>)
+          : null;
       const rawSalt = String(rawMaintAuth?.salt || raw.maintenancePasscodeSalt || '').trim();
       const rawHash = String(rawMaintAuth?.hash || raw.maintenancePasscodeHash || '').trim();
       latestMuseum = {
@@ -286,6 +297,22 @@ export function subscribeMuseumSettings(
           300,
           DEFAULT_MUSEUM_SETTINGS.lobbyTvIdleMessage
         ),
+        lobbyTvVisible:
+          rawLobbyDisplay?.tvVisible === undefined ? true : Boolean(rawLobbyDisplay.tvVisible),
+        lobbyLedMarqueeEnabled:
+          rawLobbyDisplay?.marqueeEnabled === undefined
+            ? true
+            : Boolean(rawLobbyDisplay.marqueeEnabled),
+        lobbyLedMarqueeText: sanitizeString(
+          rawLobbyDisplay?.marqueeText,
+          300,
+          DEFAULT_MUSEUM_SETTINGS.lobbyLedMarqueeText ||
+            'CHÀO MỪNG QUÝ KHÁCH ĐẾN VỚI BẢO TÀNG SỐ HTV · ĐÀI PHÁT THANH & TRUYỀN HÌNH TP. HỒ CHÍ MINH'
+        ),
+        lobbyLedMarqueeFontFamily: sanitizeLedMarqueeFontFamily(
+          rawLobbyDisplay?.marqueeFontFamily
+        ),
+        lobbyLedMarqueeFontSize: clampLedMarqueeFontSize(rawLobbyDisplay?.marqueeFontSize),
         lightingPreset: sanitizeLightingPreset(
           raw.lightingPreset,
           DEFAULT_MUSEUM_SETTINGS.lightingPreset
@@ -693,7 +720,7 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       }),
     lobbyVitrineExhibitIds: sanitizeLobbyVitrineIds(settings.lobbyVitrineExhibitIds),
     textStyles: (() => {
-      const nextStyles = sanitizeTextStyleMap(settings.textStyles, 35) as Record<string, unknown>;
+      const nextStyles = sanitizeTextStyleMap(settings.textStyles, 34) as Record<string, unknown>;
       if (
         settings.maintenancePasscodeSalt &&
         settings.maintenancePasscodeHash &&
@@ -715,6 +742,18 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       };
       nextStyles._tetConfig = {
         flower: settings.tetFlowerType === 'dao' ? 'dao' : 'mai',
+      };
+      nextStyles._lobbyDisplay = {
+        tvVisible: settings.lobbyTvVisible !== false,
+        marqueeEnabled: settings.lobbyLedMarqueeEnabled !== false,
+        marqueeText: sanitizeString(
+          settings.lobbyLedMarqueeText,
+          300,
+          DEFAULT_MUSEUM_SETTINGS.lobbyLedMarqueeText ||
+            'CHÀO MỪNG QUÝ KHÁCH ĐẾN VỚI BẢO TÀNG SỐ HTV · ĐÀI PHÁT THANH & TRUYỀN HÌNH TP. HỒ CHÍ MINH'
+        ),
+        marqueeFontFamily: sanitizeLedMarqueeFontFamily(settings.lobbyLedMarqueeFontFamily),
+        marqueeFontSize: clampLedMarqueeFontSize(settings.lobbyLedMarqueeFontSize),
       };
       return nextStyles;
     })(),
