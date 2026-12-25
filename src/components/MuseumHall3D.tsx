@@ -718,105 +718,188 @@ function createMuseumWallTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Gala Stage Center Red Carpet with Glowing Gold Corner Fretwork & Warm Spotlight Gobo Pools
+ * Gala Stage Center Red Carpet — clean minimal royal crimson velvet with subtle thin double gold border
  */
-function createGalaStageCarpetCanvas(): HTMLCanvasElement {
+function createGalaStageCarpetCanvas(w = 1024, h = 824): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = 1024;
-  canvas.height = 640;
+  canvas.width = w;
+  canvas.height = h;
   const ctx = canvas.getContext('2d')!;
-  const w = 1024;
-  const h = 640;
+  const maxR = Math.max(w, h) * 0.62;
 
-  // Deep royal crimson base with warm illuminated stage center glow
-  const bg = ctx.createRadialGradient(w / 2, h / 2, 40, w / 2, h / 2, 580);
-  bg.addColorStop(0, '#a81316');
-  bg.addColorStop(0.55, '#820b0d');
+  // Deep royal crimson base with soft warm stage center gradient
+  const bg = ctx.createRadialGradient(w / 2, h / 2, 48, w / 2, h / 2, maxR);
+  bg.addColorStop(0, '#a81418');
+  bg.addColorStop(0.55, '#820c0e');
   bg.addColorStop(1, '#580608');
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, w, h);
 
-  // Fine plush velvet pile texture
+  // Subtle plush velvet pile texture
   for (let y = 0; y < h; y += 4) {
-    ctx.fillStyle = y % 8 === 0 ? 'rgba(255, 190, 140, 0.04)' : 'rgba(28, 2, 2, 0.14)';
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(255, 190, 140, 0.03)' : 'rgba(28, 2, 2, 0.12)';
     ctx.fillRect(0, y, w, 2);
   }
 
-  // Warm golden floral gobo light pools patterned symmetrically along the carpet
-  const goboSpots = [
-    [250, 210],
-    [512, 180],
-    [774, 210],
-    [250, 430],
-    [512, 460],
-    [774, 430],
-  ];
-  for (const [gx, gy] of goboSpots) {
-    const g = ctx.createRadialGradient(gx, gy, 4, gx, gy, 92);
-    g.addColorStop(0, 'rgba(255, 224, 128, 0.42)');
-    g.addColorStop(0.45, 'rgba(255, 174, 58, 0.22)');
-    g.addColorStop(1, 'rgba(255, 140, 30, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(gx, gy, 92, 0, Math.PI * 2);
-    ctx.fill();
-
-    ctx.strokeStyle = 'rgba(255, 216, 112, 0.22)';
-    ctx.lineWidth = 2;
-    for (let p = 0; p < 8; p++) {
-      const a = (p * Math.PI) / 4;
-      ctx.beginPath();
-      ctx.moveTo(gx + Math.cos(a) * 16, gy + Math.sin(a) * 16);
-      ctx.lineTo(gx + Math.cos(a) * 58, gy + Math.sin(a) * 58);
-      ctx.stroke();
-    }
-  }
-
-  // Outer glowing amber-gold LED perimeter border
+  // Clean outer amber-gold border
   ctx.strokeStyle = '#ff9d24';
-  ctx.lineWidth = 14;
-  ctx.strokeRect(10, 10, w - 20, h - 20);
+  ctx.lineWidth = 10;
+  ctx.strokeRect(8, 8, w - 16, h - 16);
   ctx.strokeStyle = '#ffe58f';
-  ctx.lineWidth = 5;
-  ctx.strokeRect(12, 12, w - 24, h - 24);
+  ctx.lineWidth = 3;
+  ctx.strokeRect(10, 10, w - 20, h - 20);
 
-  // Inner double gold line border
-  ctx.strokeStyle = '#eab854';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(32, 32, w - 64, h - 64);
-
-  // Ornate classical corner Greek-key fretwork ("hồi văn chữ Triện") at all 4 corners
-  const drawCornerFret = (cx: number, cy: number, sx: number, sy: number) => {
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.scale(sx, sy);
-    ctx.strokeStyle = '#f8d26a';
-    ctx.lineWidth = 5.5;
-    ctx.lineCap = 'square';
-    ctx.beginPath();
-    ctx.moveTo(0, 130);
-    ctx.lineTo(0, 0);
-    ctx.lineTo(185, 0);
-    ctx.moveTo(22, 110);
-    ctx.lineTo(22, 22);
-    ctx.lineTo(155, 22);
-    ctx.lineTo(155, 48);
-    ctx.lineTo(92, 48);
-    ctx.lineTo(92, 34);
-    ctx.lineTo(126, 34);
-    ctx.moveTo(46, 22);
-    ctx.lineTo(46, 86);
-    ctx.lineTo(74, 86);
-    ctx.lineTo(74, 58);
-    ctx.stroke();
-    ctx.restore();
-  };
-  drawCornerFret(42, 42, 1, 1);
-  drawCornerFret(w - 42, 42, -1, 1);
-  drawCornerFret(42, h - 42, 1, -1);
-  drawCornerFret(w - 42, h - 42, -1, -1);
+  // Simple refined inner thin gold hairline border
+  ctx.strokeStyle = 'rgba(234, 184, 84, 0.85)';
+  ctx.lineWidth = 2.5;
+  ctx.strokeRect(28, 28, w - 56, h - 56);
 
   return canvas;
+}
+
+/**
+ * Authentic 3:2 Vietnamese ceremonial woven-silk flag texture:
+ * - 'party': Cờ Đảng Cộng sản Việt Nam (vivid crimson + golden yellow hammer & sickle)
+ * - 'national': Cờ Tổ quốc Việt Nam (vivid crimson + exact golden yellow 5-point star)
+ */
+function createCeremonialFlagTexture(kind: 'party' | 'national'): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 1024;
+  canvas.height = 682;
+  const ctx = canvas.getContext('2d')!;
+  const w = canvas.width;
+  const h = canvas.height;
+  const cx = w / 2;
+  const cy = h / 2;
+
+  // Official rich vermilion red silk field (#DA251D)
+  ctx.fillStyle = '#da251d';
+  ctx.fillRect(0, 0, w, h);
+
+  // Subtle radial warm center lift so flag feels illuminated on the royal wall
+  const sheen = ctx.createRadialGradient(cx, cy - 30, 40, cx, cy, w * 0.62);
+  sheen.addColorStop(0, 'rgba(255, 92, 64, 0.22)');
+  sheen.addColorStop(0.6, 'rgba(218, 37, 29, 0)');
+  sheen.addColorStop(1, 'rgba(72, 6, 6, 0.28)');
+  ctx.fillStyle = sheen;
+  ctx.fillRect(0, 0, w, h);
+
+  const drawEmblem = () => {
+    ctx.save();
+    ctx.fillStyle = '#ffde00';
+    ctx.shadowColor = 'rgba(110, 12, 8, 0.35)';
+    ctx.shadowBlur = 10;
+    ctx.shadowOffsetY = 3;
+
+    if (kind === 'national') {
+      // Exact mathematically constructed 5-pointed star (outer radius = 1/5 flag width)
+      const outerR = w * 0.2;
+      const innerR = outerR * (Math.sin(Math.PI / 10) / Math.sin((3 * Math.PI) / 10));
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const angle = -Math.PI / 2 + (i * Math.PI) / 5;
+        const rad = i % 2 === 0 ? outerR : innerR;
+        const px = cx + Math.cos(angle) * rad;
+        const py = cy + Math.sin(angle) * rad;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      // Authentic balanced Vietnamese Communist Party Hammer & Sickle emblem
+      ctx.translate(cx, cy + 6);
+      const s = 1.04;
+      ctx.scale(s, s);
+
+      // 1. Sickle (Lưỡi liềm & cán liềm)
+      ctx.beginPath();
+      // Smooth bold crescent blade sweeping from bottom-left heel around the right & over top to upper-left tip
+      ctx.moveTo(-70, 92);
+      ctx.bezierCurveTo(18, 128, 128, 72, 134, -22);
+      ctx.bezierCurveTo(140, -118, 66, -182, -26, -172);
+      ctx.bezierCurveTo(-56, -168, -74, -158, -86, -148);
+      // Taper back along inner curve of the blade (sharp clean crescent profile)
+      ctx.bezierCurveTo(-50, -152, -16, -148, 18, -128);
+      ctx.bezierCurveTo(84, -90, 98, -2, 62, 54);
+      ctx.bezierCurveTo(36, 94, -18, 108, -62, 82);
+      ctx.closePath();
+      ctx.fill();
+
+      const fillRoundRect = (rx: number, ry: number, rw: number, rh: number, rr: number) => {
+        const r = Math.min(rr, rw / 2, rh / 2);
+        ctx.beginPath();
+        ctx.moveTo(rx + r, ry);
+        ctx.lineTo(rx + rw - r, ry);
+        ctx.quadraticCurveTo(rx + rw, ry, rx + rw, ry + r);
+        ctx.lineTo(rx + rw, ry + rh - r);
+        ctx.quadraticCurveTo(rx + rw, ry + rh, rx + rw - r, ry + rh);
+        ctx.lineTo(rx + r, ry + rh);
+        ctx.quadraticCurveTo(rx, ry + rh, rx, ry + rh - r);
+        ctx.lineTo(rx, ry + r);
+        ctx.quadraticCurveTo(rx, ry, rx + r, ry);
+        ctx.closePath();
+        ctx.fill();
+      };
+
+      // Sickle heel + handle extending diagonally toward lower-left
+      ctx.save();
+      ctx.translate(-58, 72);
+      ctx.rotate((46 * Math.PI) / 180);
+      fillRoundRect(-16, -8, 32, 24, 6);
+      fillRoundRect(-18, 10, 36, 86, 12);
+      ctx.restore();
+
+      // 2. Hammer (Chiếc búa: handle sloping down-right, heavy rectangular head upper-left)
+      ctx.save();
+      ctx.rotate((-45 * Math.PI) / 180);
+      // Long sturdy hammer handle crossing cleanly in front of sickle
+      fillRoundRect(-17, -96, 34, 246, 10);
+      // Heavy rectangular hammer head perpendicular to handle at upper-left end
+      ctx.beginPath();
+      ctx.moveTo(-68, -138);
+      ctx.lineTo(54, -138);
+      ctx.lineTo(68, -104);
+      ctx.lineTo(54, -76);
+      ctx.lineTo(-68, -76);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
+    ctx.restore();
+  };
+
+  drawEmblem();
+
+  // Delicate vertical satin-silk drape folds across the flag for realistic 3D textile depth
+  for (let x = 0; x < w; x += 2) {
+    const wave = Math.sin((x / w) * Math.PI * 10);
+    if (wave > 0) {
+      ctx.fillStyle = `rgba(255, 224, 192, ${wave * 0.042})`;
+    } else {
+      ctx.fillStyle = `rgba(48, 2, 2, ${-wave * 0.075})`;
+    }
+    ctx.fillRect(x, 0, 2, h);
+  }
+
+  // Subtle top rod shadow right beneath the gilded hanging crossbar
+  const topShadow = ctx.createLinearGradient(0, 0, 0, 34);
+  topShadow.addColorStop(0, 'rgba(35, 2, 2, 0.34)');
+  topShadow.addColorStop(1, 'rgba(35, 2, 2, 0)');
+  ctx.fillStyle = topShadow;
+  ctx.fillRect(0, 0, w, 34);
+
+  // Subtle fine woven silk horizontal threads
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.018)';
+  for (let y = 0; y < h; y += 3) {
+    ctx.fillRect(0, y, w, 1);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
@@ -3995,8 +4078,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         })
       );
 
-      // Order the 12 lit rotunda wall bays (bay 12 is dedicated to the Visitor Photo Room archway)
-      const litBaySequence = [7, 9, 5, 11, 4, 3, 13, 2, 14, 1, 15, 0];
+      // Order the 10 lit painting wall bays (bays 9 & 7 flank the HTV stage with Party & National flags; bay 12 is Photo Room)
+      const litBaySequence = [5, 11, 4, 3, 13, 2, 14, 1, 15, 0];
       const litBaySlotMap = new Map<number, number>();
       litBaySequence.forEach((bayIdx, seqIdx) => {
         litBaySlotMap.set(bayIdx, seqIdx);
@@ -4072,8 +4155,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           wg.add(baseEdgeTrim);
 
           if (!isCenterPortalBay) {
-            // Dramatic alternating Crimson-Red & Warm-Amber floor stage uplights shining onto TV History Paintings
-            const useRedWash = i % 2 === 0;
+            const isPartyFlagBay = i === 9; // Viewer's LEFT of BẢO TÀNG SỐ HTV stage
+            const isNationalFlagBay = i === 7; // Viewer's RIGHT of BẢO TÀNG SỐ HTV stage
+            const isFlagBay = isPartyFlagBay || isNationalFlagBay;
+
+            // Warm golden uplights behind crimson flags for crisp contrast; alternating crimson/amber for paintings
+            const useRedWash = !isFlagBay && i % 2 === 0;
             const washPlane = new THREE.Mesh(
               lobbyPaintWashGeo,
               useRedWash ? redUplightMat : amberUplightMat
@@ -4098,8 +4185,129 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             canLens.position.set(0, 0.242, 0.55);
             wg.add(canLens);
 
-            // Hang illuminated Television History Painting inside the lit wall bay
-            if (lobbyHistoryList.length > 0) {
+            if (isFlagBay) {
+              // Ceremonial Party Flag (left) & National Flag (right) flanking the BẢO TÀNG SỐ HTV stage
+              const flagGroup = new THREE.Group();
+              flagGroup.position.set(0, 4.62, 0.34);
+
+              const flagW = 3.96;
+              const flagH = 2.64; // Official 3:2 ratio
+              const flagKind = isPartyFlagBay ? 'party' : 'national';
+
+              const flagTex = registerDisposable(createCeremonialFlagTexture(flagKind));
+              flagTex.anisotropy = maxAniso;
+
+              // Subtle gilded mounting backing plate slightly behind the silk flag
+              const flagBackGlow = new THREE.Mesh(
+                registerDisposable(new THREE.PlaneGeometry(flagW + 0.34, flagH + 0.34)),
+                warmGlowMat
+              );
+              flagBackGlow.position.set(0, 0, -0.04);
+              flagGroup.add(flagBackGlow);
+
+              const flagMesh = new THREE.Mesh(
+                registerDisposable(new THREE.PlaneGeometry(flagW, flagH, 20, 4)),
+                registerDisposable(
+                  new THREE.MeshStandardMaterial({
+                    map: flagTex,
+                    roughness: 0.56,
+                    metalness: 0.08,
+                    emissive: 0x3b0806,
+                    emissiveIntensity: 0.22,
+                  })
+                )
+              );
+              // Gentle sculptural silk wave displacement for realistic hanging presence
+              const fPos = flagMesh.geometry.attributes.position;
+              for (let vi = 0; vi < fPos.count; vi++) {
+                const vx = fPos.getX(vi);
+                const vy = fPos.getY(vi);
+                const topPin = 1 - (vy + flagH / 2) / flagH; // 0 at top bar -> 1 at bottom edge
+                const waveZ = Math.sin((vx / flagW) * Math.PI * 5) * 0.032 * (0.25 + 0.75 * topPin);
+                fPos.setZ(vi, waveZ);
+              }
+              flagMesh.geometry.computeVertexNormals();
+              flagMesh.castShadow = !isSoftwareGl;
+              flagMesh.receiveShadow = true;
+              flagGroup.add(flagMesh);
+
+              // Gilded brass ceremonial horizontal hanging rod with lotus/orb finials
+              const rodBar = new THREE.Mesh(
+                registerDisposable(new THREE.CylinderGeometry(0.042, 0.042, flagW + 0.42, 16)),
+                goldMat
+              );
+              rodBar.rotation.z = Math.PI / 2;
+              rodBar.position.set(0, flagH / 2 + 0.055, 0.03);
+              flagGroup.add(rodBar);
+
+              for (const endX of [-(flagW / 2 + 0.24), flagW / 2 + 0.24]) {
+                const finial = new THREE.Mesh(
+                  registerDisposable(new THREE.SphereGeometry(0.085, 16, 12)),
+                  goldMat
+                );
+                finial.position.set(endX, flagH / 2 + 0.055, 0.03);
+                flagGroup.add(finial);
+              }
+
+              // Brass wall suspension brackets above the rod
+              for (const bx of [-flagW * 0.34, flagW * 0.34]) {
+                const bracket = new THREE.Mesh(
+                  registerDisposable(new THREE.CylinderGeometry(0.018, 0.018, 0.44, 8)),
+                  goldMat
+                );
+                bracket.position.set(bx, flagH / 2 + 0.27, 0.01);
+                flagGroup.add(bracket);
+              }
+
+              // Engraved ceremonial brass plaque beneath each flag
+              const fPlaqueTex = registerDisposable(
+                createItemPlaqueTexture(
+                  isPartyFlagBay ? 'CỜ ĐẢNG CỘNG SẢN VIỆT NAM' : 'CỜ TỔ QUỐC VIỆT NAM',
+                  isPartyFlagBay
+                    ? 'Đảng Cộng sản Việt Nam quang vinh'
+                    : 'Nước Cộng hòa Xã hội Chủ nghĩa Việt Nam',
+                  canvasRedrawTasks
+                )
+              );
+              fPlaqueTex.anisotropy = maxAniso;
+              const fPlaque = new THREE.Mesh(
+                lobbyPaintPlaqueGeo,
+                registerDisposable(
+                  new THREE.MeshStandardMaterial({
+                    map: fPlaqueTex,
+                    metalness: 0.62,
+                    roughness: 0.26,
+                  })
+                )
+              );
+              fPlaque.position.set(0, -flagH / 2 - 0.38, -0.02);
+              flagGroup.add(fPlaque);
+
+              // Overhead spotlight aimed cleanly onto the ceremonial flag
+              const spotFrom = new THREE.Vector3(0, 7.68, 1.38);
+              const spotTo = new THREE.Vector3(0, 4.62, 0.38);
+              const sFixture = new THREE.Group();
+              sFixture.position.copy(spotFrom);
+              sFixture.lookAt(spotTo);
+              const sCan = new THREE.Mesh(lobbyWallSpotCanGeo, darkSteelMat);
+              sCan.rotation.x = Math.PI / 2;
+              sFixture.add(sCan);
+              const sLens = new THREE.Mesh(lobbyWallSpotLensGeo, sconceBulbMat);
+              sLens.position.z = 0.102;
+              sFixture.add(sLens);
+              wg.add(sFixture);
+
+              const beamDist = spotFrom.distanceTo(spotTo);
+              const sBeam = new THREE.Mesh(lobbyWallSpotBeamGeo, lobbyWallSpotBeamMat);
+              sBeam.scale.set(1.12, beamDist, 1.12);
+              const sDir = spotTo.clone().sub(spotFrom).normalize();
+              sBeam.position.copy(spotFrom).addScaledVector(sDir, beamDist * 0.5);
+              sBeam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), sDir);
+              sBeam.renderOrder = 3;
+              wg.add(sBeam);
+
+              wg.add(flagGroup);
+            } else if (lobbyHistoryList.length > 0) {
               const seqIdx = litBaySlotMap.get(i) ?? 0;
               const paintIdx = seqIdx % lobbyHistoryList.length;
               const histPainting = lobbyHistoryList[paintIdx];
@@ -4823,11 +5031,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       mainChandelier.position.set(0, 8.35, -1.4);
       scene.add(mainChandelier);
 
-      // === GRAND RECTANGULAR GLASS VITRINE WITH 3 HERITAGE DEVICES + GLOWING GALA CARPET & GOLD PILLARS ===
+      // === GRAND RECTANGULAR GLASS VITRINE WITH 3 HERITAGE DEVICES + CLEAN GALA CARPET ===
       const vitrineZ = -1.4;
+      const galaCarpetW = 13.2;
+      const galaCarpetD = 10.6;
 
-      // Glowing Amber-Gold Bordered Rectangular Red Gala Carpet centered under the Glass Vitrine
-      const galaCarpetCanvas = createGalaStageCarpetCanvas();
+      // Clean Glowing Amber-Gold Bordered Red Gala Carpet centered under the Glass Vitrine
+      const galaCarpetCanvas = createGalaStageCarpetCanvas(1024, 824);
       const galaCarpetTex = registerDisposable(new THREE.CanvasTexture(galaCarpetCanvas));
       galaCarpetTex.colorSpace = THREE.SRGBColorSpace;
       galaCarpetTex.anisotropy = maxAniso;
@@ -4842,7 +5052,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         })
       );
       const galaCarpet = new THREE.Mesh(
-        registerDisposable(new THREE.PlaneGeometry(10.6, 6.4)),
+        registerDisposable(new THREE.PlaneGeometry(galaCarpetW, galaCarpetD)),
         galaCarpetMat
       );
       galaCarpet.rotation.x = -Math.PI / 2;
@@ -4850,7 +5060,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       galaCarpet.receiveShadow = true;
       scene.add(galaCarpet);
 
-      // Luminous LED Amber-Gold Perimeter Outline around the Central Red Gala Carpet
+      // Luminous LED Amber-Gold Perimeter Outline around the Expanded Red Gala Carpet
       const ledStripMat = registerDisposable(
         new THREE.MeshBasicMaterial({ color: 0xffb336 })
       );
@@ -4863,32 +5073,32 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           blending: THREE.AdditiveBlending,
         })
       );
-      for (const sz of [-3.22, 3.22]) {
+      for (const sz of [-(galaCarpetD / 2 + 0.02), galaCarpetD / 2 + 0.02]) {
         const edgeBar = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(10.68, 0.016, 0.055)),
+          registerDisposable(new THREE.BoxGeometry(galaCarpetW + 0.08, 0.016, 0.055)),
           ledStripMat
         );
         edgeBar.position.set(0, 0.018, vitrineZ + sz);
         scene.add(edgeBar);
 
         const glowStrip = new THREE.Mesh(
-          registerDisposable(new THREE.PlaneGeometry(11.1, 0.36)),
+          registerDisposable(new THREE.PlaneGeometry(galaCarpetW + 0.5, 0.42)),
           ledGlowHaloMat
         );
         glowStrip.rotation.x = -Math.PI / 2;
         glowStrip.position.set(0, 0.012, vitrineZ + sz);
         scene.add(glowStrip);
       }
-      for (const sx of [-5.32, 5.32]) {
+      for (const sx of [-(galaCarpetW / 2 + 0.02), galaCarpetW / 2 + 0.02]) {
         const edgeBar = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(0.055, 0.016, 6.48)),
+          registerDisposable(new THREE.BoxGeometry(0.055, 0.016, galaCarpetD + 0.08)),
           ledStripMat
         );
         edgeBar.position.set(sx, 0.018, vitrineZ);
         scene.add(edgeBar);
 
         const glowStrip = new THREE.Mesh(
-          registerDisposable(new THREE.PlaneGeometry(0.36, 6.8)),
+          registerDisposable(new THREE.PlaneGeometry(0.42, galaCarpetD + 0.4)),
           ledGlowHaloMat
         );
         glowStrip.rotation.x = -Math.PI / 2;
@@ -4905,44 +5115,6 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           metalness: 0.1,
         })
       );
-
-      // 4 Tall Golden Ceremonial Columns framing the corners of the Showcase Vitrine on the Gala Carpet
-      for (const [cx, cz] of [
-        [-4.72, vitrineZ - 2.38],
-        [4.72, vitrineZ - 2.38],
-        [-4.72, vitrineZ + 2.38],
-        [4.72, vitrineZ + 2.38],
-      ]) {
-        const pPlinth = new THREE.Mesh(
-          registerDisposable(new THREE.BoxGeometry(0.42, 0.14, 0.42)),
-          darkMarbleMat
-        );
-        pPlinth.position.set(cx, 0.08, cz);
-        pPlinth.receiveShadow = true;
-        scene.add(pPlinth);
-
-        const pShaft = new THREE.Mesh(
-          registerDisposable(new THREE.CylinderGeometry(0.11, 0.13, 1.48, 20)),
-          goldMat
-        );
-        pShaft.position.set(cx, 0.89, cz);
-        pShaft.castShadow = !isSoftwareGl;
-        scene.add(pShaft);
-
-        const pDisc = new THREE.Mesh(
-          registerDisposable(new THREE.CylinderGeometry(0.24, 0.18, 0.06, 24)),
-          goldMat
-        );
-        pDisc.position.set(cx, 1.66, cz);
-        scene.add(pDisc);
-
-        const pGlowCap = new THREE.Mesh(
-          registerDisposable(new THREE.CylinderGeometry(0.2, 0.2, 0.025, 24)),
-          vitrineBulbMat
-        );
-        pGlowCap.position.set(cx, 1.7, cz);
-        scene.add(pGlowCap);
-      }
 
       const vitrineGroup = new THREE.Group();
       vitrineGroup.position.set(0, 0, vitrineZ);
