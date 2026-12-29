@@ -7,6 +7,7 @@ import {
   BarChart3,
   Camera,
   Database,
+  ExternalLink,
   Frame,
   HardDrive,
   Image as ImageIcon,
@@ -42,6 +43,12 @@ import {
   resolveLedMarqueeFontSpec,
   sanitizeLedMarqueeFontFamily,
 } from '../data/defaultMuseumData';
+import {
+  EXTERNAL_3D_FIELD_KEY,
+  classifyExternal3dUrl,
+  getExhibitExternal3dUrl,
+  setExhibitExternal3dUrl,
+} from '../lib/external3d';
 import {
   LIGHTING_PRESETS,
   LIGHTING_PRESET_ORDER,
@@ -855,9 +862,14 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
           await saveExhibit({ ...prevEx, lobbyVitrineSlot: 0 }, firebaseUser.uid, false);
         }
       }
+      const cleanedCustomFields = setExhibitExternal3dUrl(
+        editingExhibit.customFields,
+        getExhibitExternal3dUrl(editingExhibit)
+      );
       await saveExhibit(
         {
           ...editingExhibit,
+          customFields: cleanedCustomFields,
           lobbyVitrineSlot: nextSlot,
           glbUrl: finalGlbUrl,
           glbDriveId: finalGlbId,
@@ -1732,7 +1744,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                     color: prevField?.color ?? def.color,
                                   };
                                 });
-                                setEditingExhibit({ ...item, customFields: mergedFields });
+                                const extUrl = getExhibitExternal3dUrl(item);
+                                const nextFields = extUrl
+                                  ? setExhibitExternal3dUrl(mergedFields, extUrl)
+                                  : mergedFields;
+                                setEditingExhibit({ ...item, customFields: nextFields });
                               }}
                               className="flex-1 rounded-lg border border-amber-500/30 bg-amber-950/40 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-900/60"
                             >
@@ -2086,6 +2102,92 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           </span>
                         </span>
                       </label>
+
+                      {/* Optional External 3D Link (Tripo3D / Sketchfab) */}
+                      <div className="mt-2 rounded-lg border border-amber-500/25 bg-black/45 p-4 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <ExternalLink className="h-4 w-4 text-amber-300" />
+                            <h5 className="text-xs font-semibold text-amber-200">
+                              Link mô hình 3D ngoài (Tripo3D / Sketchfab)
+                            </h5>
+                          </div>
+                          {getExhibitExternal3dUrl(editingExhibit) && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditingExhibit({
+                                  ...editingExhibit,
+                                  customFields: setExhibitExternal3dUrl(
+                                    editingExhibit.customFields,
+                                    ''
+                                  ),
+                                })
+                              }
+                              className="text-[11px] text-red-300 hover:text-red-200"
+                            >
+                              Xóa link 3D
+                            </button>
+                          )}
+                        </div>
+                        <input
+                          type="url"
+                          maxLength={300}
+                          value={
+                            editingExhibit.customFields.find(
+                              (cf) => cf.key === EXTERNAL_3D_FIELD_KEY
+                            )?.value || ''
+                          }
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            const without = editingExhibit.customFields.filter(
+                              (cf) => cf.key !== EXTERNAL_3D_FIELD_KEY
+                            );
+                            const next = raw.trim()
+                              ? [
+                                  ...without.slice(0, 14),
+                                  {
+                                    key: EXTERNAL_3D_FIELD_KEY,
+                                    label: 'External 3D Link',
+                                    value: raw,
+                                  },
+                                ]
+                              : without;
+                            setEditingExhibit({
+                              ...editingExhibit,
+                              customFields: next,
+                            });
+                          }}
+                          placeholder="Dán link https://studio.tripo3d.ai/3d-model/... hoặc https://sketchfab.com/3d-models/..."
+                          className="w-full rounded-lg border border-stone-700 bg-black/60 px-3 py-2 font-tabular text-xs text-white outline-none focus:border-amber-500"
+                        />
+                        {(() => {
+                          const rawExt =
+                            editingExhibit.customFields.find(
+                              (cf) => cf.key === EXTERNAL_3D_FIELD_KEY
+                            )?.value || '';
+                          const extInfo = classifyExternal3dUrl(rawExt);
+                          if (extInfo?.kind === 'sketchfab') {
+                            return (
+                              <p className="text-[11px] text-emerald-300">
+                                Đã nhận diện link Sketchfab — hệ thống sẽ nhúng trực tiếp trình xem 3D sạch gọn (ẩn thông tin thừa) ngay trong phòng trưng bày.
+                              </p>
+                            );
+                          }
+                          if (extInfo?.kind === 'tripo') {
+                            return (
+                              <p className="text-[11px] leading-relaxed text-amber-200/90">
+                                Lưu ý kỹ thuật: Máy chủ Tripo3D chặn nhúng iframe (bảo mật SAMEORIGIN &amp; Cloudflare) nên không thể cắt/nhúng trực tiếp trang Tripo3D vào khung web. Bảo tàng sẽ hiển thị nút mở xem 3D gốc trên Tripo3D cho khách; nếu muốn xoay 3D sạch không dính chữ Tripo3D ngay trong bảo tàng, bạn hãy quay màn hình 1 vòng (6–10 giây) rồi tải file .MP4 lên ô Video 360° phía trên và bật cắt viền 14–20%.
+                              </p>
+                            );
+                          }
+                          return (
+                            <p className="text-[11px] text-stone-400">
+                              Hỗ trợ nhúng trực tiếp link <strong className="text-stone-200">Sketchfab</strong>; với <strong className="text-stone-200">Tripo3D</strong> (do Tripo chặn iframe), khách sẽ thấy nút mở mô hình gốc ở tab mới hoặc bạn quay nhanh clip .MP4 8 giây tải lên mục trên để cắt viền sạch.
+                            </p>
+                          );
+                        })()}
+                      </div>
                     </div>
                   ) : (
                     <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-black/25 px-4 py-3 text-xs text-stone-400">
@@ -2410,42 +2512,44 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </div>
 
                   {/* Custom Fields ("Thêm trường") */}
-                  {editingExhibit.customFields.length > 0 && (
+                  {editingExhibit.customFields.some((cf) => cf.key !== EXTERNAL_3D_FIELD_KEY) && (
                     <div className="rounded-xl border border-stone-800 bg-black/25 p-5 space-y-3">
                       <h4 className="text-sm font-semibold text-stone-200">Các trường thông tin bổ sung</h4>
                       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                        {editingExhibit.customFields.map((cf, idx) => (
-                          <div key={cf.key}>
-                            <label className="block text-xs text-stone-400">{cf.label}</label>
-                            <input
-                              type="text"
-                              maxLength={300}
-                              value={cf.value}
-                              onChange={(e) => {
-                                const next = [...editingExhibit.customFields];
-                                next[idx] = { ...cf, value: e.target.value };
-                                setEditingExhibit({ ...editingExhibit, customFields: next });
-                              }}
-                              className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
-                            />
-                            <TextStyleControl
-                              value={{ fontSize: cf.fontSize, color: cf.color }}
-                              defaultSize={12}
-                              defaultColor="#FEF3C7"
-                              minSize={10}
-                              maxSize={26}
-                              onChange={(nextStyle) => {
-                                const next = [...editingExhibit.customFields];
-                                next[idx] = {
-                                  ...cf,
-                                  fontSize: nextStyle.fontSize,
-                                  color: nextStyle.color,
-                                };
-                                setEditingExhibit({ ...editingExhibit, customFields: next });
-                              }}
-                            />
-                          </div>
-                        ))}
+                        {editingExhibit.customFields.map((cf, idx) =>
+                          cf.key === EXTERNAL_3D_FIELD_KEY ? null : (
+                            <div key={cf.key}>
+                              <label className="block text-xs text-stone-400">{cf.label}</label>
+                              <input
+                                type="text"
+                                maxLength={300}
+                                value={cf.value}
+                                onChange={(e) => {
+                                  const next = [...editingExhibit.customFields];
+                                  next[idx] = { ...cf, value: e.target.value };
+                                  setEditingExhibit({ ...editingExhibit, customFields: next });
+                                }}
+                                className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
+                              />
+                              <TextStyleControl
+                                value={{ fontSize: cf.fontSize, color: cf.color }}
+                                defaultSize={12}
+                                defaultColor="#FEF3C7"
+                                minSize={10}
+                                maxSize={26}
+                                onChange={(nextStyle) => {
+                                  const next = [...editingExhibit.customFields];
+                                  next[idx] = {
+                                    ...cf,
+                                    fontSize: nextStyle.fontSize,
+                                    color: nextStyle.color,
+                                  };
+                                  setEditingExhibit({ ...editingExhibit, customFields: next });
+                                }}
+                              />
+                            </div>
+                          )
+                        )}
                       </div>
                     </div>
                   )}

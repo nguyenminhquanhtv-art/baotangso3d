@@ -10,6 +10,7 @@ import {
   ChevronDown,
   ChevronUp,
   Compass,
+  ExternalLink,
   FileText,
   RotateCw,
   Sun,
@@ -20,6 +21,11 @@ import {
 import { DEFAULT_PAINTINGS } from '../data/defaultMuseumData';
 import { formatBytes, resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from '../lib/driveService';
 import { setBackgroundPrefetchPaused } from '../lib/assetPrefetcher';
+import {
+  EXTERNAL_3D_FIELD_KEY,
+  classifyExternal3dUrl,
+  getExhibitExternal3dUrl,
+} from '../lib/external3d';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
 import {
   LIGHTING_PRESETS,
@@ -443,6 +449,7 @@ function drawExhibitInfoBoardCanvas(
     specs.push({ label: 'Hãng chế tạo', value: exhibit.manufacturer });
   }
   for (const cf of exhibit.customFields || []) {
+    if (cf.key === EXTERNAL_3D_FIELD_KEY) continue;
     if (cf.value && cf.value.trim()) {
       specs.push({ label: cf.label || cf.key, value: cf.value });
     }
@@ -708,6 +715,11 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   const hasGlbModel = Boolean(exhibit.glbUrl && exhibit.glbUrl.trim().length > 0);
   const hasTurntableVideo =
     !hasGlbModel && Boolean(exhibit.turntableVideoUrl && exhibit.turntableVideoUrl.trim().length > 0);
+  const external3dInfo = useMemo(
+    () => classifyExternal3dUrl(getExhibitExternal3dUrl(exhibit)),
+    [exhibit]
+  );
+  const hasExternal3dOnly = !hasGlbModel && !hasTurntableVideo && Boolean(external3dInfo);
 
   const [autoRotate, setAutoRotate] = useState(
     isGuidedTourActive || exhibit.autoRotateOnOpen !== false
@@ -764,7 +776,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   );
 
   useEffect(() => {
-    if (hasTurntableVideo) return;
+    if (hasTurntableVideo || hasExternal3dOnly) return;
     const container = mountRef.current;
     if (!container) return;
 
@@ -2000,7 +2012,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         container.removeChild(renderer.domElement);
       }
     };
-  }, [exhibit, paintingsToDisplay, hasTurntableVideo, sceneRecoveryKey]);
+  }, [exhibit, paintingsToDisplay, hasTurntableVideo, hasExternal3dOnly, sceneRecoveryKey]);
 
   // Trigger render loop again when autoRotate is toggled back on
   useEffect(() => {
@@ -2029,7 +2041,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     setUsePresetDefaults(!isAdminConfigured);
   };
 
-  const turntableLight = hasTurntableVideo
+  const isSideBySideStage = hasTurntableVideo || hasExternal3dOnly;
+  const turntableLight = isSideBySideStage
     ? computeViewerLighting(activePreset, lightingSettings, usePresetDefaults)
     : null;
   const turntableBgHex = turntableLight
@@ -2038,8 +2051,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#110e0c] text-stone-100 select-none">
-      {/* Isolated WebGL Mount Container or Balanced Side-by-Side 360° Turntable Video + Gold Board */}
-      {hasTurntableVideo ? (
+      {/* Isolated WebGL Mount Container or Side-by-Side 360° Turntable / External 3D + Gold Board */}
+      {isSideBySideStage ? (
         <div
           className="relative flex h-full w-full flex-col md:flex-row overflow-hidden"
           style={{
@@ -2054,23 +2067,70 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
             }}
           />
 
-          {/* Left / Top Stage: 360° Turntable Video Model (unobstructed) */}
+          {/* Left / Top Stage: 360° Turntable Video, Sketchfab Clean Embed, or Tripo3D Showcase Card */}
           <div className="relative h-[52%] md:h-full md:flex-1 min-w-0 pt-16 md:pt-0">
-            <TurntableVideoStage
-              videoUrl={exhibit.turntableVideoUrl!}
-              chromaRemove={Boolean(exhibit.turntableChromaRemove)}
-              cropMargin={exhibit.turntableCropMargin || 0}
-              autoRotate={autoRotate}
-              zoomLevel={turntableZoom}
-              baseScale={Math.min(2.5, Math.max(0.3, Number(exhibit.modelScale) || 1))}
-              onZoomChange={setTurntableZoom}
-              activePreset={activePreset}
-              lightingSettings={lightingSettings}
-              usePresetDefaults={usePresetDefaults}
-              title={exhibit.title}
-              transparentBackground
-              isGuidedTourActive={isGuidedTourActive}
-            />
+            {hasTurntableVideo ? (
+              <TurntableVideoStage
+                videoUrl={exhibit.turntableVideoUrl!}
+                chromaRemove={Boolean(exhibit.turntableChromaRemove)}
+                cropMargin={exhibit.turntableCropMargin || 0}
+                autoRotate={autoRotate}
+                zoomLevel={turntableZoom}
+                baseScale={Math.min(2.5, Math.max(0.3, Number(exhibit.modelScale) || 1))}
+                onZoomChange={setTurntableZoom}
+                activePreset={activePreset}
+                lightingSettings={lightingSettings}
+                usePresetDefaults={usePresetDefaults}
+                title={exhibit.title}
+                transparentBackground
+                isGuidedTourActive={isGuidedTourActive}
+              />
+            ) : external3dInfo?.kind === 'sketchfab' ? (
+              <div className="flex h-full w-full items-center justify-center p-3 pt-4 md:p-8 md:pt-24 md:pb-20">
+                <div className="relative h-full w-full overflow-hidden rounded-2xl border border-amber-500/35 bg-[#0c0c0d] shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
+                  <iframe
+                    src={external3dInfo.embedUrl}
+                    title={exhibit.title}
+                    allow="autoplay; fullscreen; xr-spatial-tracking"
+                    allowFullScreen
+                    className="h-full w-full border-0"
+                  />
+                </div>
+              </div>
+            ) : external3dInfo ? (
+              <div className="flex h-full w-full items-center justify-center p-4 pt-6 md:p-10 md:pt-24 md:pb-20">
+                <div className="flex max-h-full w-full max-w-lg flex-col items-center gap-4 rounded-2xl border border-amber-500/35 bg-[#15110e]/90 p-5 text-center shadow-[0_24px_60px_rgba(0,0,0,0.85)]">
+                  {exhibit.thumbnailUrl ? (
+                    <div className="w-full overflow-hidden rounded-xl border border-amber-500/25 bg-[#0c0c0d]">
+                      <img
+                        src={resolveDriveMediaUrl(exhibit.thumbnailUrl, 'image')}
+                        alt={exhibit.title}
+                        className="mx-auto max-h-[34vh] md:max-h-[46vh] w-full object-contain"
+                      />
+                    </div>
+                  ) : null}
+                  <div className="space-y-1.5">
+                    <p className="font-editorial text-xl sm:text-2xl font-semibold text-amber-100">
+                      Mô hình 3D tương tác trên {external3dInfo.label}
+                    </p>
+                    <p className="text-xs leading-relaxed text-stone-300">
+                      {external3dInfo.kind === 'tripo'
+                        ? 'Tripo3D không cho phép nhúng trực tiếp vào trang web khác để bảo vệ dữ liệu. Bấm nút bên dưới để xoay mô hình 3D đầy đủ.'
+                        : 'Bấm nút bên dưới để mở mô hình 3D tương tác trong tab mới.'}
+                    </p>
+                  </div>
+                  <a
+                    href={external3dInfo.openUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="museum-gold-sheen inline-flex items-center gap-2 rounded-xl px-5 py-2.5 text-sm font-semibold text-stone-950 shadow-lg transition hover:brightness-110"
+                  >
+                    <ExternalLink className="h-4 w-4" />
+                    <span>Mở xem 3D trên {external3dInfo.label}</span>
+                  </a>
+                </div>
+              </div>
+            ) : null}
           </div>
 
           {/* Right / Bottom Stage: Framed Standing Gilded Gold Information Board */}
@@ -2134,7 +2194,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                         </div>
                       )}
                       {exhibit.customFields.map((cf) =>
-                        cf.value ? (
+                        cf.value && cf.key !== EXTERNAL_3D_FIELD_KEY ? (
                           <div key={cf.key}>
                             <dt className="font-tabular text-[11px] font-bold uppercase tracking-wider text-[#4f300b]">
                               {cf.label}
@@ -2146,6 +2206,19 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                         ) : null
                       )}
                     </dl>
+                    {hasTurntableVideo && external3dInfo && (
+                      <div className="mt-3.5 flex justify-end">
+                        <a
+                          href={external3dInfo.openUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-[#5f3b12]/60 bg-[#3d2409]/15 px-3 py-1.5 text-xs font-semibold text-[#3a2006] transition hover:bg-[#3d2409]/25"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          <span>Mở bản 3D gốc trên {external3dInfo.label}</span>
+                        </a>
+                      </div>
+                    )}
                   </div>
                 </div>
               </aside>
@@ -2197,6 +2270,10 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         <div className="hidden md:block rounded-xl border border-amber-500/20 bg-[#171310]/85 px-4 py-2 text-xs text-stone-300">
           {hasTurntableVideo
             ? 'Kéo chuột trái/phải để xoay mô hình 360° · Cuộn chuột để phóng to / thu nhỏ'
+            : hasExternal3dOnly
+            ? external3dInfo?.kind === 'sketchfab'
+              ? 'Kéo chuột trực tiếp trong khung để xoay mô hình 3D · Cuộn để phóng to'
+              : 'Bấm nút mở để xem mô hình 3D tương tác đầy đủ ở tab mới'
             : 'Kéo chuột để xoay 360° · Cuộn để phóng to · Bấm vào bảng vàng hoặc tranh để xem rõ'}
         </div>
       </div>
@@ -2324,49 +2401,53 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
         {!dockCollapsed && (
           <div className="flex max-w-[94vw] flex-wrap items-center justify-center gap-2 rounded-xl border border-amber-500/25 bg-[#171310]/95 px-3 py-2 shadow-2xl">
-            <button
-              type="button"
-              onClick={() => setAutoRotate((v) => !v)}
-              className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                autoRotate
-                  ? 'bg-amber-600/25 text-amber-200 border border-amber-500/40'
-                  : 'bg-stone-900 text-stone-300 border border-stone-800 hover:text-white'
-              }`}
-            >
-              <RotateCw className="h-3.5 w-3.5" />
-              <span>{autoRotate ? 'Đang tự xoay' : 'Tự xoay 360°'}</span>
-            </button>
+            {!hasExternal3dOnly && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setAutoRotate((v) => !v)}
+                  className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                    autoRotate
+                      ? 'bg-amber-600/25 text-amber-200 border border-amber-500/40'
+                      : 'bg-stone-900 text-stone-300 border border-stone-800 hover:text-white'
+                  }`}
+                >
+                  <RotateCw className="h-3.5 w-3.5" />
+                  <span>{autoRotate ? 'Đang tự xoay' : 'Tự xoay 360°'}</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (hasTurntableVideo) {
-                  setTurntableZoom(1);
-                } else {
-                  sceneActionsRef.current?.focusCenter('overview');
-                }
-              }}
-              className="flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
-            >
-              <Compass className="h-3.5 w-3.5" />
-              <span>Toàn cảnh</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (hasTurntableVideo) {
+                      setTurntableZoom(1);
+                    } else {
+                      sceneActionsRef.current?.focusCenter('overview');
+                    }
+                  }}
+                  className="flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
+                >
+                  <Compass className="h-3.5 w-3.5" />
+                  <span>Toàn cảnh</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                if (hasTurntableVideo) {
-                  setTurntableZoom((z) => (z > 1.25 ? 1 : 1.45));
-                } else {
-                  sceneActionsRef.current?.focusCenter('closeup');
-                }
-              }}
-              className="rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
-            >
-              Cận cảnh
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (hasTurntableVideo) {
+                      setTurntableZoom((z) => (z > 1.25 ? 1 : 1.45));
+                    } else {
+                      sceneActionsRef.current?.focusCenter('closeup');
+                    }
+                  }}
+                  className="rounded-lg border border-stone-800 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition-colors hover:bg-stone-800 whitespace-nowrap shrink-0"
+                >
+                  Cận cảnh
+                </button>
+              </>
+            )}
 
-            {!hasTurntableVideo && (
+            {!hasTurntableVideo && !hasExternal3dOnly && (
               <>
                 <button
                   type="button"

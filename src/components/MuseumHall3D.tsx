@@ -4025,17 +4025,18 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
       const sideWingGroups: Array<{ group: THREE.Group; bays: number }> = [];
 
-      // Shared geometries & spotlight cone shader for illuminated Lobby TV History Paintings
-      const lobbyPaintOuterGeo = registerDisposable(new THREE.BoxGeometry(3.48, 2.48, 0.1));
-      const lobbyPaintGoldGeo = registerDisposable(new THREE.BoxGeometry(3.3, 2.3, 0.125));
-      const lobbyPaintMatGeo = registerDisposable(new THREE.BoxGeometry(3.04, 2.04, 0.14));
-      const lobbyPaintArtGeo = registerDisposable(new THREE.PlaneGeometry(2.84, 1.84));
-      const lobbyPaintLightBarGeo = registerDisposable(new THREE.BoxGeometry(1.42, 0.08, 0.28));
-      const lobbyPaintLightStripGeo = registerDisposable(new THREE.BoxGeometry(1.26, 0.032, 0.06));
-      const lobbyPaintHaloGeo = registerDisposable(new THREE.PlaneGeometry(4.6, 3.8));
+      // Shared geometries & spotlight cone shader for 6 large illuminated Lobby TV History Paintings
+      const lobbyPaintOuterGeo = registerDisposable(new THREE.BoxGeometry(5.28, 3.74, 0.12));
+      const lobbyPaintGoldGeo = registerDisposable(new THREE.BoxGeometry(5.02, 3.48, 0.145));
+      const lobbyPaintMatGeo = registerDisposable(new THREE.BoxGeometry(4.68, 3.14, 0.16));
+      const lobbyPaintArtGeo = registerDisposable(new THREE.PlaneGeometry(4.42, 2.88));
+      const lobbyPaintLightBarGeo = registerDisposable(new THREE.BoxGeometry(2.2, 0.09, 0.32));
+      const lobbyPaintLightStripGeo = registerDisposable(new THREE.BoxGeometry(1.96, 0.036, 0.065));
+      const lobbyPaintHaloGeo = registerDisposable(new THREE.PlaneGeometry(6.4, 5.0));
       const lobbyPaintPlaqueGeo = registerDisposable(new THREE.PlaneGeometry(1.9, 0.44));
-      const lobbyPaintHitGeo = registerDisposable(new THREE.BoxGeometry(3.55, 3.15, 0.5));
-      const lobbyPaintWashGeo = registerDisposable(new THREE.PlaneGeometry(3.8, 8.6));
+      const lobbyLargePaintPlaqueGeo = registerDisposable(new THREE.PlaneGeometry(2.55, 0.56));
+      const lobbyPaintHitGeo = registerDisposable(new THREE.BoxGeometry(5.35, 4.65, 0.5));
+      const lobbyPaintWashGeo = registerDisposable(new THREE.PlaneGeometry(5.4, 8.6));
       const lobbyWallCanBodyGeo = registerDisposable(new THREE.CylinderGeometry(0.14, 0.17, 0.24, 14));
       const lobbyWallCanLensGeo = registerDisposable(new THREE.CircleGeometry(0.115, 14));
       const lobbyWallSpotCanGeo = registerDisposable(new THREE.CylinderGeometry(0.085, 0.065, 0.2, 12));
@@ -4078,8 +4079,8 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         })
       );
 
-      // Order the 10 lit painting wall bays (bays 9 & 7 flank the HTV stage with Party & National flags; bay 12 is Photo Room)
-      const litBaySequence = [5, 11, 4, 3, 13, 2, 14, 1, 15, 0];
+      // 6 large symmetrically spaced Lobby painting bays (3 left, 3 right; bays 9 & 7 hold Party & National flags)
+      const litBaySequence = [11, 5, 13, 3, 15, 1];
       const litBaySlotMap = new Map<number, number>();
       litBaySequence.forEach((bayIdx, seqIdx) => {
         litBaySlotMap.set(bayIdx, seqIdx);
@@ -4158,32 +4159,35 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             const isPartyFlagBay = i === 9; // Viewer's LEFT of BẢO TÀNG SỐ HTV stage
             const isNationalFlagBay = i === 7; // Viewer's RIGHT of BẢO TÀNG SỐ HTV stage
             const isFlagBay = isPartyFlagBay || isNationalFlagBay;
+            const isPaintingBay = litBaySlotMap.has(i) && lobbyHistoryList.length > 0;
 
-            // Warm golden uplights behind crimson flags for crisp contrast; alternating crimson/amber for paintings
-            const useRedWash = !isFlagBay && i % 2 === 0;
-            const washPlane = new THREE.Mesh(
-              lobbyPaintWashGeo,
-              useRedWash ? redUplightMat : amberUplightMat
-            );
-            washPlane.position.set(0, 4.35, 0.245);
-            washPlane.renderOrder = 2;
-            wg.add(washPlane);
+            if (isFlagBay || isPaintingBay) {
+              // Warm golden uplights behind crimson flags for crisp contrast; alternating crimson/amber for paintings
+              const useRedWash = !isFlagBay && i % 2 === 0;
+              const washPlane = new THREE.Mesh(
+                lobbyPaintWashGeo,
+                useRedWash ? redUplightMat : amberUplightMat
+              );
+              washPlane.position.set(0, 4.35, 0.245);
+              washPlane.renderOrder = 2;
+              wg.add(washPlane);
 
-            const canBody = new THREE.Mesh(lobbyWallCanBodyGeo, darkSteelMat);
-            canBody.position.set(0, 0.12, 0.56);
-            wg.add(canBody);
+              const canBody = new THREE.Mesh(lobbyWallCanBodyGeo, darkSteelMat);
+              canBody.position.set(0, 0.12, 0.56);
+              wg.add(canBody);
 
-            const canLens = new THREE.Mesh(
-              lobbyWallCanLensGeo,
-              registerDisposable(
-                new THREE.MeshBasicMaterial({
-                  color: useRedWash ? 0xff462a : 0xffb340,
-                })
-              )
-            );
-            canLens.rotation.x = -Math.PI / 2 + 0.22;
-            canLens.position.set(0, 0.242, 0.55);
-            wg.add(canLens);
+              const canLens = new THREE.Mesh(
+                lobbyWallCanLensGeo,
+                registerDisposable(
+                  new THREE.MeshBasicMaterial({
+                    color: useRedWash ? 0xff462a : 0xffb340,
+                  })
+                )
+              );
+              canLens.rotation.x = -Math.PI / 2 + 0.22;
+              canLens.position.set(0, 0.242, 0.55);
+              wg.add(canLens);
+            }
 
             if (isFlagBay) {
               // Ceremonial Party Flag (left) & National Flag (right) flanking the BẢO TÀNG SỐ HTV stage
@@ -4307,13 +4311,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               wg.add(sBeam);
 
               wg.add(flagGroup);
-            } else if (lobbyHistoryList.length > 0) {
+            } else if (litBaySlotMap.has(i) && lobbyHistoryList.length > 0) {
               const seqIdx = litBaySlotMap.get(i) ?? 0;
               const paintIdx = seqIdx % lobbyHistoryList.length;
               const histPainting = lobbyHistoryList[paintIdx];
 
               const pFrameGroup = new THREE.Group();
-              pFrameGroup.position.set(0, 4.48, 0.28);
+              pFrameGroup.position.set(0, 4.68, 0.28);
 
               // Warm light wash illuminating the framed canvas from top & wall uplight
               const pHalo = new THREE.Mesh(lobbyPaintHaloGeo, warmGlowMat);
@@ -4353,16 +4357,16 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 pArtMat.needsUpdate = true;
               });
 
-              // Brass picture-light sconce hood right above the frame
+              // Brass picture-light sconce hood right above the large frame
               const lightBar = new THREE.Mesh(lobbyPaintLightBarGeo, goldMat);
-              lightBar.position.set(0, 1.42, 0.2);
+              lightBar.position.set(0, 2.08, 0.22);
               pFrameGroup.add(lightBar);
 
               const lightStrip = new THREE.Mesh(lobbyPaintLightStripGeo, sconceBulbMat);
-              lightStrip.position.set(0, 1.37, 0.27);
+              lightStrip.position.set(0, 2.02, 0.3);
               pFrameGroup.add(lightStrip);
 
-              // Engraved museum plaque beneath frame
+              // Engraved museum plaque beneath large frame
               const histMeta = [histPainting.artist, histPainting.year].filter(Boolean).join(' · ');
               const pPlaqueTex = registerDisposable(
                 createItemPlaqueTexture(
@@ -4375,7 +4379,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               );
               pPlaqueTex.anisotropy = maxAniso;
               const pPlaque = new THREE.Mesh(
-                lobbyPaintPlaqueGeo,
+                lobbyLargePaintPlaqueGeo,
                 registerDisposable(
                   new THREE.MeshStandardMaterial({
                     map: pPlaqueTex,
@@ -4384,12 +4388,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                   })
                 )
               );
-              pPlaque.position.set(0, -1.56, 0.04);
+              pPlaque.position.set(0, -2.28, 0.04);
               pFrameGroup.add(pPlaque);
 
-              // Overhead wall spotlight aimed cleanly at the painting
-              const spotFrom = new THREE.Vector3(0, 7.62, 1.25);
-              const spotTo = new THREE.Vector3(0, 4.48, 0.36);
+              // Overhead wall spotlight aimed cleanly at the large painting
+              const spotFrom = new THREE.Vector3(0, 8.2, 1.55);
+              const spotTo = new THREE.Vector3(0, 4.68, 0.36);
               const sFixture = new THREE.Group();
               sFixture.position.copy(spotFrom);
               sFixture.lookAt(spotTo);
@@ -4403,7 +4407,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
               const beamDist = spotFrom.distanceTo(spotTo);
               const sBeam = new THREE.Mesh(lobbyWallSpotBeamGeo, lobbyWallSpotBeamMat);
-              sBeam.scale.set(1, beamDist, 1);
+              sBeam.scale.set(1.48, beamDist, 1.48);
               const sDir = spotTo.clone().sub(spotFrom).normalize();
               sBeam.position.copy(spotFrom).addScaledVector(sDir, beamDist * 0.5);
               sBeam.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), sDir);
@@ -4415,27 +4419,27 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 lobbyPaintHitGeo,
                 registerDisposable(new THREE.MeshBasicMaterial({ visible: false }))
               );
-              pHitbox.position.set(0, -0.18, 0.15);
+              pHitbox.position.set(0, -0.22, 0.15);
               pHitbox.layers.set(1);
               pFrameGroup.add(pHitbox);
 
               wg.add(pFrameGroup);
               wg.updateMatrixWorld(true);
-              const paintCamPos = new THREE.Vector3(0, 2.35, 5.2).applyMatrix4(wg.matrixWorld);
-              const paintLookAt = new THREE.Vector3(0, 4.15, 0.28).applyMatrix4(wg.matrixWorld);
+              const paintCamPos = new THREE.Vector3(0, 3.25, 7.6).applyMatrix4(wg.matrixWorld);
+              const paintLookAt = new THREE.Vector3(0, 4.45, 0.28).applyMatrix4(wg.matrixWorld);
               const lobbyAspect = Math.max(0.48, width / Math.max(1, height));
               const lobbyHalfVertTan = Math.tan(THREE.MathUtils.degToRad(52 / 2));
-              const lobbyDistVert = 1.6 / lobbyHalfVertTan;
-              const lobbyDistHoriz = 1.84 / (lobbyAspect * lobbyHalfVertTan);
+              const lobbyDistVert = 2.35 / lobbyHalfVertTan;
+              const lobbyDistHoriz = 2.85 / (lobbyAspect * lobbyHalfVertTan);
               const lobbyTourDist = THREE.MathUtils.clamp(
                 Math.max(lobbyDistVert, lobbyDistHoriz),
-                3.15,
-                4.5
+                4.6,
+                7.4
               );
-              const tourPaintCamPos = new THREE.Vector3(0, 4.1, 0.362 + lobbyTourDist).applyMatrix4(
+              const tourPaintCamPos = new THREE.Vector3(0, 4.42, 0.362 + lobbyTourDist).applyMatrix4(
                 wg.matrixWorld
               );
-              const tourPaintLookAt = new THREE.Vector3(0, 4.16, 0.362).applyMatrix4(wg.matrixWorld);
+              const tourPaintLookAt = new THREE.Vector3(0, 4.48, 0.362).applyMatrix4(wg.matrixWorld);
 
               if (seqIdx < lobbyHistoryList.length || !lobbyPaintingPoses[paintIdx]) {
                 lobbyPaintingPoses[paintIdx] = {
