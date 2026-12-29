@@ -15,6 +15,8 @@ interface TurntableVideoStageProps {
   autoRotate: boolean;
   zoomLevel: number;
   baseScale?: number;
+  offsetX?: number;
+  offsetY?: number;
   onZoomChange: (nextZoom: number) => void;
   activePreset: ExhibitLightingPreset;
   lightingSettings: Pick<
@@ -690,6 +692,8 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   autoRotate,
   zoomLevel,
   baseScale = 1,
+  offsetX = 0,
+  offsetY = 0,
   onZoomChange,
   activePreset,
   lightingSettings,
@@ -701,6 +705,8 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   const safeBaseScale = Number.isFinite(baseScale)
     ? Math.min(2.5, Math.max(0.3, baseScale))
     : 1;
+  const safeOffsetX = Number.isFinite(offsetX) ? Math.max(-0.35, Math.min(0.35, offsetX)) : 0;
+  const safeOffsetY = Number.isFinite(offsetY) ? Math.max(-0.35, Math.min(0.35, offsetY)) : 0;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const framesRef = useRef<HTMLCanvasElement[]>([]);
   const progressRef = useRef<number>(0);
@@ -716,6 +722,10 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   zoomRef.current = zoomLevel;
   const baseScaleRef = useRef<number>(safeBaseScale);
   baseScaleRef.current = safeBaseScale;
+  const offsetXRef = useRef<number>(safeOffsetX);
+  offsetXRef.current = safeOffsetX;
+  const offsetYRef = useRef<number>(safeOffsetY);
+  offsetYRef.current = safeOffsetY;
 
   const [loadingState, setLoadingState] = useState<{
     percent: number;
@@ -1131,17 +1141,21 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         const fitScale = Math.min(availW / frame.width, availH / frame.height);
         const drawW = frame.width * fitScale * zoomRef.current * baseScaleRef.current;
         const drawH = frame.height * fitScale * zoomRef.current * baseScaleRef.current;
-        const drawX = (cw - drawW) / 2;
-        const drawY = topSafe + (availH - drawH) / 2;
+        const baseDrawX = (cw - drawW) / 2;
+        const baseDrawY = topSafe + (availH - drawH) / 2;
+        const drawX = baseDrawX + offsetXRef.current * cw;
+        const drawY = baseDrawY + offsetYRef.current * ch;
 
+        // Keep rotating pedestal shadow anchored beneath the model base so positive Y lowers the device onto the pedestal
+        const shadowCenterX = cw / 2 + offsetXRef.current * cw;
         const shadowW = drawW * 0.64;
         const shadowH = Math.max(18 * dpr, drawH * 0.11);
-        const shadowY = Math.min(ch - bottomSafe * 0.72, drawY + drawH * 0.9);
+        const shadowY = Math.min(ch - bottomSafe * 0.55, baseDrawY + drawH * 0.9);
         const grad = ctx.createRadialGradient(
-          cw / 2,
+          shadowCenterX,
           shadowY,
           shadowW * 0.08,
-          cw / 2,
+          shadowCenterX,
           shadowY,
           shadowW * 0.55
         );
@@ -1150,14 +1164,14 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.fillStyle = grad;
         ctx.beginPath();
-        ctx.ellipse(cw / 2, shadowY, shadowW * 0.55, shadowH, 0, 0, Math.PI * 2);
+        ctx.ellipse(shadowCenterX, shadowY, shadowW * 0.55, shadowH, 0, 0, Math.PI * 2);
         ctx.fill();
 
         if (chromaRemove) {
           ctx.strokeStyle = 'rgba(212, 175, 55, 0.24)';
           ctx.lineWidth = 1.5 * dpr;
           ctx.beginPath();
-          ctx.ellipse(cw / 2, shadowY, shadowW * 0.42, shadowH * 0.62, 0, 0, Math.PI * 2);
+          ctx.ellipse(shadowCenterX, shadowY, shadowW * 0.42, shadowH * 0.62, 0, 0, Math.PI * 2);
           ctx.stroke();
         }
 
@@ -1387,7 +1401,11 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         <div className="flex h-full w-full items-center justify-center px-4 pb-16 pt-16">
           <div
             className="relative flex min-h-[160px] min-w-[240px] items-center justify-center overflow-hidden rounded-2xl border border-amber-500/30 bg-black shadow-2xl transition-transform duration-150"
-            style={{ transform: `scale(${zoomLevel * safeBaseScale})` }}
+            style={{
+              transform: `translate(${Math.round(safeOffsetX * 100)}%, ${Math.round(
+                safeOffsetY * 100
+              )}%) scale(${zoomLevel * safeBaseScale})`,
+            }}
           >
             <video
               ref={(el) => {

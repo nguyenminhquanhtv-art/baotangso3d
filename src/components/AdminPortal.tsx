@@ -47,7 +47,10 @@ import {
   EXTERNAL_3D_FIELD_KEY,
   classifyExternal3dUrl,
   getExhibitExternal3dUrl,
+  getExhibitTurntableOffset,
+  isHiddenInternalCustomField,
   setExhibitExternal3dUrl,
+  setExhibitTurntableOffset,
 } from '../lib/external3d';
 import {
   LIGHTING_PRESETS,
@@ -1745,9 +1748,17 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                   };
                                 });
                                 const extUrl = getExhibitExternal3dUrl(item);
-                                const nextFields = extUrl
+                                const ttOffset = getExhibitTurntableOffset(item);
+                                let nextFields = extUrl
                                   ? setExhibitExternal3dUrl(mergedFields, extUrl)
                                   : mergedFields;
+                                if (ttOffset.x !== 0 || ttOffset.y !== 0) {
+                                  nextFields = setExhibitTurntableOffset(
+                                    nextFields,
+                                    ttOffset.x,
+                                    ttOffset.y
+                                  );
+                                }
                                 setEditingExhibit({ ...item, customFields: nextFields });
                               }}
                               className="flex-1 rounded-lg border border-amber-500/30 bg-amber-950/40 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-900/60"
@@ -2102,6 +2113,132 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           </span>
                         </span>
                       </label>
+
+                      {/* MP4 Scale & Position Controls on Rotating Pedestal */}
+                      {(() => {
+                        const curScale = Math.min(
+                          2.5,
+                          Math.max(0.3, Number(editingExhibit.modelScale) || 1)
+                        );
+                        const curOffset = getExhibitTurntableOffset(editingExhibit);
+                        const isPosModified =
+                          curScale !== 1 || curOffset.x !== 0 || curOffset.y !== 0;
+                        return (
+                          <div className="rounded-lg border border-emerald-500/25 bg-black/45 p-4 space-y-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div>
+                                <h5 className="text-xs font-semibold text-emerald-200">
+                                  Kích thước &amp; Vị trí thiết bị trên bục xoay (.MP4)
+                                </h5>
+                                <p className="text-[11px] text-stone-400">
+                                  Nếu thiết bị bị nổi cao hơn bục xoay, tăng thanh <strong className="text-stone-200">Lên / Xuống (+)</strong> để hạ thiết bị sát xuống vòng tròn sáng.
+                                </p>
+                              </div>
+                              {isPosModified && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingExhibit({
+                                      ...editingExhibit,
+                                      modelScale: 1,
+                                      customFields: setExhibitTurntableOffset(
+                                        editingExhibit.customFields,
+                                        0,
+                                        0
+                                      ),
+                                    })
+                                  }
+                                  className="rounded border border-stone-700 px-2 py-0.5 text-[10px] text-stone-300 hover:bg-stone-800 whitespace-nowrap"
+                                >
+                                  Đặt lại mặc định
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                              <div>
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="text-stone-300">Kích thước (Size)</span>
+                                  <span className="font-tabular text-emerald-300">
+                                    {Math.round(curScale * 100)}%
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={0.3}
+                                  max={2.5}
+                                  step={0.05}
+                                  value={curScale}
+                                  onChange={(e) =>
+                                    setEditingExhibit({
+                                      ...editingExhibit,
+                                      modelScale: Math.min(
+                                        2.5,
+                                        Math.max(0.3, Math.round(Number(e.target.value) * 100) / 100)
+                                      ),
+                                    })
+                                  }
+                                  className="mt-1.5 h-1.5 w-full cursor-pointer accent-emerald-400"
+                                />
+                              </div>
+
+                              <div>
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="text-stone-300">Lên / Xuống (Y)</span>
+                                  <span className="font-tabular text-emerald-300">
+                                    {curOffset.y > 0 ? `+${Math.round(curOffset.y * 100)}% ↓` : curOffset.y < 0 ? `${Math.round(curOffset.y * 100)}% ↑` : '0%'}
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={-0.35}
+                                  max={0.35}
+                                  step={0.01}
+                                  value={curOffset.y}
+                                  onChange={(e) =>
+                                    setEditingExhibit({
+                                      ...editingExhibit,
+                                      customFields: setExhibitTurntableOffset(
+                                        editingExhibit.customFields,
+                                        curOffset.x,
+                                        Number(e.target.value)
+                                      ),
+                                    })
+                                  }
+                                  className="mt-1.5 h-1.5 w-full cursor-pointer accent-emerald-400"
+                                />
+                              </div>
+
+                              <div>
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="text-stone-300">Trái / Phải (X)</span>
+                                  <span className="font-tabular text-emerald-300">
+                                    {curOffset.x > 0 ? `+${Math.round(curOffset.x * 100)}% →` : curOffset.x < 0 ? `${Math.round(curOffset.x * 100)}% ←` : '0%'}
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={-0.35}
+                                  max={0.35}
+                                  step={0.01}
+                                  value={curOffset.x}
+                                  onChange={(e) =>
+                                    setEditingExhibit({
+                                      ...editingExhibit,
+                                      customFields: setExhibitTurntableOffset(
+                                        editingExhibit.customFields,
+                                        Number(e.target.value),
+                                        curOffset.y
+                                      ),
+                                    })
+                                  }
+                                  className="mt-1.5 h-1.5 w-full cursor-pointer accent-emerald-400"
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })()}
 
                       {/* Optional External 3D Link (Tripo3D / Sketchfab) */}
                       <div className="mt-2 rounded-lg border border-amber-500/25 bg-black/45 p-4 space-y-2.5">
@@ -2512,12 +2649,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                   </div>
 
                   {/* Custom Fields ("Thêm trường") */}
-                  {editingExhibit.customFields.some((cf) => cf.key !== EXTERNAL_3D_FIELD_KEY) && (
+                  {editingExhibit.customFields.some((cf) => !isHiddenInternalCustomField(cf.key)) && (
                     <div className="rounded-xl border border-stone-800 bg-black/25 p-5 space-y-3">
                       <h4 className="text-sm font-semibold text-stone-200">Các trường thông tin bổ sung</h4>
                       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                         {editingExhibit.customFields.map((cf, idx) =>
-                          cf.key === EXTERNAL_3D_FIELD_KEY ? null : (
+                          isHiddenInternalCustomField(cf.key) ? null : (
                             <div key={cf.key}>
                               <label className="block text-xs text-stone-400">{cf.label}</label>
                               <input

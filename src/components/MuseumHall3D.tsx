@@ -1484,23 +1484,27 @@ function createItemPlaqueTexture(
 
   const draw = () => {
     const grad = ctx.createLinearGradient(0, 0, 640, 160);
-    grad.addColorStop(0, '#966c26');
-    grad.addColorStop(0.5, '#f0cc7a');
-    grad.addColorStop(1, '#966c26');
+    grad.addColorStop(0, '#c8983b');
+    grad.addColorStop(0.5, '#ffe79c');
+    grad.addColorStop(1, '#c8983b');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 640, 160);
 
-    ctx.fillStyle = '#1b130c';
+    // Warm lifted dark bronze face instead of pitch black for crisp distance legibility
+    const innerBg = ctx.createRadialGradient(320, 76, 30, 320, 80, 360);
+    innerBg.addColorStop(0, '#3e2a16');
+    innerBg.addColorStop(1, '#26180d');
+    ctx.fillStyle = innerBg;
     ctx.fillRect(10, 10, 620, 140);
 
-    ctx.strokeStyle = '#e1b55c';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#ffdf82';
+    ctx.lineWidth = 2.5;
     ctx.strokeRect(18, 18, 604, 124);
 
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = titleStyle?.color || '#faebc2';
-    const titleSize = Math.max(16, Math.min(44, titleStyle?.fontSize ?? 30));
+    ctx.fillStyle = titleStyle?.color || '#fff9e6';
+    const titleSize = Math.max(16, Math.min(44, titleStyle?.fontSize ?? 31));
     ctx.font = `bold ${titleSize}px ${MUSEUM_SERIF_FONT}`;
     const safeTitle = (title || 'Hiện vật trưng bày').normalize('NFC');
     const lines = wrapCanvasText(ctx, safeTitle, 570).slice(0, 2);
@@ -1509,9 +1513,9 @@ function createItemPlaqueTexture(
     lines.forEach((ln, idx) => ctx.fillText(ln, 320, y0 + idx * step));
 
     if (subtitle) {
-      ctx.fillStyle = subtitleStyle?.color || '#e0b35a';
-      const subSize = Math.max(12, Math.min(28, subtitleStyle?.fontSize ?? 19));
-      ctx.font = `500 ${subSize}px ${MUSEUM_SANS_FONT}`;
+      ctx.fillStyle = subtitleStyle?.color || '#ffe082';
+      const subSize = Math.max(12, Math.min(28, subtitleStyle?.fontSize ?? 20));
+      ctx.font = `600 ${subSize}px ${MUSEUM_SANS_FONT}`;
       ctx.fillText(subtitle.normalize('NFC').slice(0, 48), 320, 124);
     }
   };
@@ -1541,17 +1545,20 @@ function createGuestbookPlaqueTexture(
 
   const draw = () => {
     const grad = ctx.createLinearGradient(0, 0, 920, 240);
-    grad.addColorStop(0, '#966c26');
-    grad.addColorStop(0.5, '#f0cc7a');
-    grad.addColorStop(1, '#966c26');
+    grad.addColorStop(0, '#c8983b');
+    grad.addColorStop(0.5, '#ffe79c');
+    grad.addColorStop(1, '#c8983b');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 920, 240);
 
-    ctx.fillStyle = '#19110b';
+    const innerBg = ctx.createRadialGradient(460, 120, 60, 460, 120, 520);
+    innerBg.addColorStop(0, '#3a2715');
+    innerBg.addColorStop(1, '#24160b');
+    ctx.fillStyle = innerBg;
     ctx.fillRect(9, 9, 902, 222);
 
-    ctx.strokeStyle = '#e1b55c';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = '#ffdf82';
+    ctx.lineWidth = 2.5;
     ctx.strokeRect(17, 17, 886, 206);
 
     // Visitor Name + Date inline header
@@ -3822,8 +3829,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             registerDisposable(
               new THREE.MeshStandardMaterial({
                 map: plaqueTex,
-                metalness: item.guestbookPlaque ? 0.35 : 0.62,
-                roughness: item.guestbookPlaque ? 0.32 : 0.26,
+                emissive: 0xffe6b0,
+                emissiveMap: plaqueTex,
+                emissiveIntensity: 0.62,
+                metalness: 0.14,
+                roughness: 0.36,
               })
             )
           );
@@ -4279,8 +4289,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 registerDisposable(
                   new THREE.MeshStandardMaterial({
                     map: fPlaqueTex,
-                    metalness: 0.62,
-                    roughness: 0.26,
+                    emissive: 0xffe6b0,
+                    emissiveMap: fPlaqueTex,
+                    emissiveIntensity: 0.62,
+                    metalness: 0.14,
+                    roughness: 0.36,
                   })
                 )
               );
@@ -4383,8 +4396,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
                 registerDisposable(
                   new THREE.MeshStandardMaterial({
                     map: pPlaqueTex,
-                    metalness: 0.62,
-                    roughness: 0.26,
+                    emissive: 0xffe6b0,
+                    emissiveMap: pPlaqueTex,
+                    emissiveIntensity: 0.65,
+                    metalness: 0.14,
+                    roughness: 0.36,
                   })
                 )
               );
@@ -4821,8 +4837,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
               registerDisposable(
                 new THREE.MeshStandardMaterial({
                   map: stageTablePlaqueTex,
-                  metalness: 0.7,
-                  roughness: 0.25,
+                  emissive: 0xffe6b0,
+                  emissiveMap: stageTablePlaqueTex,
+                  emissiveIntensity: 0.65,
+                  metalness: 0.16,
+                  roughness: 0.34,
                 })
               )
             );
@@ -5209,8 +5228,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         registerDisposable(
           new THREE.MeshStandardMaterial({
             map: lobbyPlaqueTex,
-            metalness: 0.72,
-            roughness: 0.24,
+            emissive: 0xffe6b0,
+            emissiveMap: lobbyPlaqueTex,
+            emissiveIntensity: 0.68,
+            metalness: 0.16,
+            roughness: 0.34,
           })
         )
       );
@@ -5519,8 +5541,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           registerDisposable(
             new THREE.MeshStandardMaterial({
               map: miniPlaqueTex,
-              metalness: 0.58,
-              roughness: 0.28,
+              emissive: 0xffe6b0,
+              emissiveMap: miniPlaqueTex,
+              emissiveIntensity: 0.68,
+              metalness: 0.14,
+              roughness: 0.34,
             })
           )
         );
@@ -5843,8 +5868,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         registerDisposable(
           new THREE.MeshStandardMaterial({
             map: tvPedestalPlaqueTex,
-            metalness: 0.65,
-            roughness: 0.24,
+            emissive: 0xffe6b0,
+            emissiveMap: tvPedestalPlaqueTex,
+            emissiveIntensity: 0.65,
+            metalness: 0.16,
+            roughness: 0.34,
           })
         )
       );
@@ -6805,8 +6833,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           registerDisposable(
             new THREE.MeshStandardMaterial({
               map: plaqueTex,
-              metalness: isGuestbookPlaque ? 0.35 : 0.62,
-              roughness: isGuestbookPlaque ? 0.32 : 0.26,
+              emissive: 0xffe6b0,
+              emissiveMap: plaqueTex,
+              emissiveIntensity: 0.64,
+              metalness: 0.14,
+              roughness: 0.36,
             })
           )
         );

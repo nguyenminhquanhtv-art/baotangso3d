@@ -2,6 +2,12 @@ import { CustomFieldValue, MuseumExhibit } from '../types/museum';
 
 export const EXTERNAL_3D_FIELD_KEY = '_external_3d_url';
 export const EXTERNAL_3D_FIELD_LABEL = 'External 3D Link';
+export const TURNTABLE_POS_FIELD_KEY = '_turntable_pos';
+export const TURNTABLE_POS_FIELD_LABEL = 'Turntable Offset';
+
+export function isHiddenInternalCustomField(key: string): boolean {
+  return key === EXTERNAL_3D_FIELD_KEY || key === TURNTABLE_POS_FIELD_KEY;
+}
 
 export type External3dInfo =
   | {
@@ -93,7 +99,7 @@ export function setExhibitExternal3dUrl(
   const cleaned = normalizeExternal3dUrl(rawUrl);
   const withoutExt = (fields || []).filter((cf) => cf.key !== EXTERNAL_3D_FIELD_KEY);
   if (!cleaned) return withoutExt;
-  // Respect Firestore customFields list cap (max 15 items)
+  // Reserve room within Firestore customFields list cap (max 15 items)
   const trimmedFields = withoutExt.slice(0, 14);
   return [
     ...trimmedFields,
@@ -101,6 +107,46 @@ export function setExhibitExternal3dUrl(
       key: EXTERNAL_3D_FIELD_KEY,
       label: EXTERNAL_3D_FIELD_LABEL,
       value: cleaned,
+    },
+  ];
+}
+
+export function clampTurntableOffset(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(-0.35, Math.min(0.35, Math.round(n * 100) / 100));
+}
+
+export function getExhibitTurntableOffset(
+  exhibit: Pick<MuseumExhibit, 'customFields'>
+): { x: number; y: number } {
+  const found = (exhibit.customFields || []).find(
+    (cf) => cf.key === TURNTABLE_POS_FIELD_KEY
+  );
+  if (!found?.value) return { x: 0, y: 0 };
+  const parts = found.value.split(',');
+  return {
+    x: clampTurntableOffset(parts[0]),
+    y: clampTurntableOffset(parts[1]),
+  };
+}
+
+export function setExhibitTurntableOffset(
+  fields: CustomFieldValue[],
+  rawX: number,
+  rawY: number
+): CustomFieldValue[] {
+  const x = clampTurntableOffset(rawX);
+  const y = clampTurntableOffset(rawY);
+  const withoutPos = (fields || []).filter((cf) => cf.key !== TURNTABLE_POS_FIELD_KEY);
+  if (x === 0 && y === 0) return withoutPos;
+  const trimmedFields = withoutPos.slice(0, 14);
+  return [
+    ...trimmedFields,
+    {
+      key: TURNTABLE_POS_FIELD_KEY,
+      label: TURNTABLE_POS_FIELD_LABEL,
+      value: `${x},${y}`,
     },
   ];
 }

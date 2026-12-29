@@ -22,9 +22,10 @@ import { DEFAULT_PAINTINGS } from '../data/defaultMuseumData';
 import { formatBytes, resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from '../lib/driveService';
 import { setBackgroundPrefetchPaused } from '../lib/assetPrefetcher';
 import {
-  EXTERNAL_3D_FIELD_KEY,
   classifyExternal3dUrl,
   getExhibitExternal3dUrl,
+  getExhibitTurntableOffset,
+  isHiddenInternalCustomField,
 } from '../lib/external3d';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
 import {
@@ -449,7 +450,7 @@ function drawExhibitInfoBoardCanvas(
     specs.push({ label: 'Hãng chế tạo', value: exhibit.manufacturer });
   }
   for (const cf of exhibit.customFields || []) {
-    if (cf.key === EXTERNAL_3D_FIELD_KEY) continue;
+    if (isHiddenInternalCustomField(cf.key)) continue;
     if (cf.value && cf.value.trim()) {
       specs.push({ label: cf.label || cf.key, value: cf.value });
     }
@@ -720,6 +721,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     [exhibit]
   );
   const hasExternal3dOnly = !hasGlbModel && !hasTurntableVideo && Boolean(external3dInfo);
+  const turntableOffset = useMemo(() => getExhibitTurntableOffset(exhibit), [exhibit]);
 
   const [autoRotate, setAutoRotate] = useState(
     isGuidedTourActive || exhibit.autoRotateOnOpen !== false
@@ -2077,6 +2079,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                 autoRotate={autoRotate}
                 zoomLevel={turntableZoom}
                 baseScale={Math.min(2.5, Math.max(0.3, Number(exhibit.modelScale) || 1))}
+                offsetX={turntableOffset.x}
+                offsetY={turntableOffset.y}
                 onZoomChange={setTurntableZoom}
                 activePreset={activePreset}
                 lightingSettings={lightingSettings}
@@ -2194,7 +2198,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                         </div>
                       )}
                       {exhibit.customFields.map((cf) =>
-                        cf.value && cf.key !== EXTERNAL_3D_FIELD_KEY ? (
+                        cf.value && !isHiddenInternalCustomField(cf.key) ? (
                           <div key={cf.key}>
                             <dt className="font-tabular text-[11px] font-bold uppercase tracking-wider text-[#4f300b]">
                               {cf.label}
