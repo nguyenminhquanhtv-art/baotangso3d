@@ -6155,38 +6155,97 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         }
 
         let tvStreamRetries = 0;
+        let tvStallRecoverTimer = 0;
+        const clearTvStallTimer = () => {
+          if (tvStallRecoverTimer) {
+            window.clearTimeout(tvStallRecoverTimer);
+            tvStallRecoverTimer = 0;
+          }
+        };
         const activeVideoElForError = tvVideoEl;
+        const attemptTvStreamRecover = (forceReload: boolean) => {
+          if (disposed || tvVideoEl !== activeVideoElForError || !isTvPlaying) return;
+          if (persistedLobbyTvState.userStopped) return;
+          if (!forceReload && activeVideoElForError.readyState >= 2) {
+            void activeVideoElForError.play().catch(() => {
+              // Keep waiting for user gesture if autoplay blocked
+            });
+            return;
+          }
+          if (tvStreamRetries >= 3) return;
+          tvStreamRetries += 1;
+          const resumeTime = Number.isFinite(activeVideoElForError.currentTime)
+            ? activeVideoElForError.currentTime
+            : persistedLobbyTvState.currentTime;
+          const fallbackVideoUrl =
+            tvStreamRetries >= 2
+              ? resolveDriveMediaFallbackUrl(settingsRef.current.lobbyTvVideoUrl || '', 'video')
+              : null;
+          const nextSrc = fallbackVideoUrl || resolvedLobbyTvUrl;
+          const tid = window.setTimeout(() => {
+            if (disposed || tvVideoEl !== activeVideoElForError || !isTvPlaying) return;
+            try {
+              activeVideoElForError.src = nextSrc;
+              activeVideoElForError.load();
+              if (resumeTime > 0.5) {
+                seekToTimeSafely(activeVideoElForError, resumeTime);
+              }
+              void activeVideoElForError.play().catch(() => {
+                // Let mute fallback or user tap handle play
+              });
+            } catch {
+              tvStopFn(true);
+            }
+          }, 900);
+          safetyTimers.push(tid);
+        };
+        const scheduleTvStallRecovery = () => {
+          if (disposed || tvVideoEl !== activeVideoElForError || !isTvPlaying) return;
+          if (tvStallRecoverTimer || activeVideoElForError.paused || activeVideoElForError.ended) {
+            return;
+          }
+          const frozenAt = activeVideoElForError.currentTime;
+          tvStallRecoverTimer = window.setTimeout(() => {
+            tvStallRecoverTimer = 0;
+            if (disposed || tvVideoEl !== activeVideoElForError || !isTvPlaying) return;
+            if (activeVideoElForError.paused || activeVideoElForError.ended) return;
+            if (Math.abs(activeVideoElForError.currentTime - frozenAt) < 0.05) {
+              attemptTvStreamRecover(activeVideoElForError.readyState < 2);
+            }
+          }, 4000);
+          safetyTimers.push(tvStallRecoverTimer);
+        };
         tvVideoEl.onloadeddata = () => {
           tvStreamRetries = 0;
+          clearTvStallTimer();
+        };
+        tvVideoEl.onplaying = () => {
+          clearTvStallTimer();
+          requestRender();
+        };
+        tvVideoEl.ontimeupdate = () => {
+          clearTvStallTimer();
+        };
+        tvVideoEl.onwaiting = () => {
+          scheduleTvStallRecovery();
+        };
+        tvVideoEl.onstalled = () => {
+          scheduleTvStallRecovery();
+        };
+        tvVideoEl.onended = () => {
+          if (disposed || tvVideoEl !== activeVideoElForError || !isTvPlaying) return;
+          try {
+            activeVideoElForError.currentTime = 0;
+            void activeVideoElForError.play().catch(() => undefined);
+          } catch {
+            // ignore
+          }
         };
         tvVideoEl.onerror = () => {
           if (disposed || tvVideoEl !== activeVideoElForError) return;
-          if (tvStreamRetries < 2) {
-            tvStreamRetries += 1;
-            const resumeTime = Number.isFinite(activeVideoElForError.currentTime)
-              ? activeVideoElForError.currentTime
-              : persistedLobbyTvState.currentTime;
-            const fallbackVideoUrl =
-              tvStreamRetries === 2
-                ? resolveDriveMediaFallbackUrl(settingsRef.current.lobbyTvVideoUrl || '', 'video')
-                : null;
-            const nextSrc = fallbackVideoUrl || resolvedLobbyTvUrl;
-            const tid = window.setTimeout(() => {
-              if (disposed || tvVideoEl !== activeVideoElForError || !isTvPlaying) return;
-              try {
-                activeVideoElForError.src = nextSrc;
-                activeVideoElForError.load();
-                if (resumeTime > 0.5) {
-                  seekToTimeSafely(activeVideoElForError, resumeTime);
-                }
-                void activeVideoElForError.play().catch(() => {
-                  // Let mute fallback or user tap handle play
-                });
-              } catch {
-                tvStopFn(true);
-              }
-            }, 1500);
-            safetyTimers.push(tid);
+          clearTvStallTimer();
+          if (tvStreamRetries < 3) {
+            attemptTvStreamRecover(true);
             return;
           }
           tvStopFn(true);
@@ -7456,8 +7515,14 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             } else if (isLegacyIos) {
               tvPollTimerId = window.setTimeout(requestRender, 30);
             } else {
-              // Run directly on display vsync for silky-smooth Lobby TV video & red LED marquee
-              requestRender();
+              // Pace stationary ambient TV/marquee cleanly around 30 FPS on rAF so GPU never chokes or freezes frames
+              const elapsedSinceRender = performance.now() - now;
+              const waitMs = Math.max(0, 28 - elapsedSinceRender);
+              if (waitMs > 4) {
+                tvPollTimerId = window.setTimeout(requestRender, Math.round(waitMs));
+              } else {
+                requestRender();
+              }
             }
           }
         };
@@ -8051,6 +8116,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       cancelTvVolumeFadeFn();
       if (tvVideoEl) {
         tvVideoEl.onerror = null;
+        tvVideoEl.onloadeddata = null;
+        tvVideoEl.onplaying = null;
+        tvVideoEl.ontimeupdate = null;
+        tvVideoEl.onwaiting = null;
+        tvVideoEl.onstalled = null;
+        tvVideoEl.onended = null;
         if (Number.isFinite(tvVideoEl.currentTime)) {
           persistedLobbyTvState.currentTime = tvVideoEl.currentTime;
         }

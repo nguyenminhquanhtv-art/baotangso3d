@@ -35,14 +35,14 @@ export function ensureLobbyTvVideoHost(videoEl: HTMLVideoElement) {
     lobbyTvHostEl = document.createElement('div');
     lobbyTvHostEl.setAttribute('aria-hidden', 'true');
     lobbyTvHostEl.style.position = 'fixed';
-    lobbyTvHostEl.style.left = '-8px';
-    lobbyTvHostEl.style.bottom = '-8px';
-    lobbyTvHostEl.style.width = '2px';
-    lobbyTvHostEl.style.height = '2px';
-    lobbyTvHostEl.style.opacity = '0.001';
+    lobbyTvHostEl.style.left = '0';
+    lobbyTvHostEl.style.bottom = '0';
+    lobbyTvHostEl.style.width = '4px';
+    lobbyTvHostEl.style.height = '4px';
+    lobbyTvHostEl.style.opacity = '0.01';
     lobbyTvHostEl.style.overflow = 'hidden';
     lobbyTvHostEl.style.pointerEvents = 'none';
-    lobbyTvHostEl.style.zIndex = '-1';
+    lobbyTvHostEl.style.zIndex = '0';
     document.body.appendChild(lobbyTvHostEl);
   }
   if (videoEl.parentNode !== lobbyTvHostEl) {

@@ -291,9 +291,8 @@ export default async function handler(req: VercelReq, res: ServerResponse) {
   const kind = String(kindParam || urlObj.searchParams.get('kind') || '');
   const rawRange = typeof req.headers.range === 'string' ? req.headers.range.trim() : '';
   const parsedRange = rawRange ? parseByteRange(rawRange) : null;
-  const videoInitialChunkBytes = 2 * 1024 * 1024;
-  const maxChunkForKind =
-    kind === 'video' && !parsedRange ? videoInitialChunkBytes : MAX_VERCEL_CHUNK_BYTES;
+  const videoInitialChunkBytes = MAX_VERCEL_CHUNK_BYTES;
+  const maxChunkForKind = MAX_VERCEL_CHUNK_BYTES;
   let validRange: string | undefined;
   if (parsedRange) {
     const requestedSpan =
