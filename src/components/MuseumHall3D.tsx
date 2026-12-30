@@ -8666,10 +8666,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         !photoBoothOpen &&
         !guestbookListOpen &&
         !lobbyGuideOpen && (
-          <div className="fixed bottom-2 left-2 z-20 sm:bottom-2.5 sm:left-3">
+          <div className="fixed bottom-2.5 left-2.5 z-20 sm:bottom-3.5 sm:left-4">
             <div
               className={`origin-bottom-left overflow-hidden rounded-lg border border-amber-500/45 bg-[#0c0907]/90 shadow-[0_6px_16px_rgba(0,0,0,0.75)] backdrop-blur-sm transition-transform duration-150 ${
-                ledExpanded ? 'scale-[0.76]' : 'scale-[0.52]'
+                ledExpanded ? 'scale-[0.92]' : 'scale-[0.78]'
               }`}
             >
               {ledExpanded && (
