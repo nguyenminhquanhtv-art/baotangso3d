@@ -31,7 +31,7 @@ import {
   sanitizeLedMarqueeFontFamily,
 } from '../data/defaultMuseumData';
 import { resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from '../lib/driveService';
-import { getExhibitVintageWear } from '../lib/external3d';
+import { getExhibitVintageWear, getExhibitVitrineScale } from '../lib/external3d';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
 import {
   clampLightingNumber,
@@ -5517,10 +5517,11 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         modelHolder.rotation.y = yaw;
         vitrineGroup.add(modelHolder);
 
-        const exhibitScale = Math.min(
-          2.5,
-          Math.max(0.3, Number(slotExhibit.modelScale) || 1)
-        );
+        const explicitVitrineScale = getExhibitVitrineScale(slotExhibit);
+        const exhibitScale =
+          explicitVitrineScale !== null
+            ? explicitVitrineScale
+            : Math.min(2.5, Math.max(0.3, Number(slotExhibit.modelScale) || 1));
         mountLobbyVitrineExhibit(slotExhibit, modelHolder, 1.32 * exhibitScale);
 
         const miniPlaqueTex = registerDisposable(
@@ -6121,7 +6122,7 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           tvVideoEl.playsInline = true;
           tvVideoEl.setAttribute('playsinline', '');
           tvVideoEl.setAttribute('webkit-playsinline', '');
-          tvVideoEl.preload = isMobileDevice ? 'metadata' : 'auto';
+          tvVideoEl.preload = isLegacyIos ? 'metadata' : 'auto';
           tvVideoEl.loop = true;
           tvVideoEl.muted = false;
           tvVideoEl.src = resolvedLobbyTvUrl;
@@ -7438,15 +7439,26 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
 
         renderer.render(scene, camera);
 
+        const tvActivelyAnimating =
+          isTvPlaying &&
+          settingsRef.current.lobbyTvVisible !== false &&
+          Boolean(tvVideoEl && !tvVideoEl.paused && !tvVideoEl.ended);
+        const marqueeActivelyAnimating = Boolean(ledMarqueeTexRef && room === 'lobby');
+
         const done = () => {
           renderBusy = false;
           if (disposed) return;
           if (renderDirty || hadRenderDirty || needsMoreFrames) {
             requestRender();
-          } else if (isTvPlaying && settingsRef.current.lobbyTvVisible !== false) {
-            tvPollTimerId = window.setTimeout(requestRender, isMobileDevice ? 42 : 36);
-          } else if (ledMarqueeTexRef && room === 'lobby') {
-            tvPollTimerId = window.setTimeout(requestRender, isMobileDevice ? 55 : 34);
+          } else if (tvActivelyAnimating || marqueeActivelyAnimating) {
+            if (isSoftwareGl) {
+              tvPollTimerId = window.setTimeout(requestRender, 65);
+            } else if (isLegacyIos) {
+              tvPollTimerId = window.setTimeout(requestRender, 30);
+            } else {
+              // Run directly on display vsync for silky-smooth Lobby TV video & red LED marquee
+              requestRender();
+            }
           }
         };
         if (isSoftwareGl) afterDraw(done);

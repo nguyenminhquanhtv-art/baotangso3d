@@ -6,6 +6,8 @@ export const TURNTABLE_POS_FIELD_KEY = '_turntable_pos';
 export const TURNTABLE_POS_FIELD_LABEL = 'Turntable Offset';
 export const VINTAGE_WEAR_FIELD_KEY = '_vintage_wear';
 export const VINTAGE_WEAR_FIELD_LABEL = 'Vintage Wear';
+export const VITRINE_SCALE_FIELD_KEY = '_vitrine_scale';
+export const VITRINE_SCALE_FIELD_LABEL = 'Vitrine Scale';
 
 const MAX_CUSTOM_FIELDS = 15;
 
@@ -13,7 +15,8 @@ export function isHiddenInternalCustomField(key: string): boolean {
   return (
     key === EXTERNAL_3D_FIELD_KEY ||
     key === TURNTABLE_POS_FIELD_KEY ||
-    key === VINTAGE_WEAR_FIELD_KEY
+    key === VINTAGE_WEAR_FIELD_KEY ||
+    key === VITRINE_SCALE_FIELD_KEY
   );
 }
 
@@ -198,5 +201,44 @@ export function setExhibitVintageWear(
     VINTAGE_WEAR_FIELD_KEY,
     VINTAGE_WEAR_FIELD_LABEL,
     pct > 0 ? String(pct) : ''
+  );
+}
+
+export function clampVitrineScale(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 1;
+  return Math.max(0.3, Math.min(2.5, Math.round(n * 100) / 100));
+}
+
+export function getExhibitVitrineScale(
+  exhibit: Pick<MuseumExhibit, 'customFields'>
+): number | null {
+  const found = (exhibit.customFields || []).find(
+    (cf) => cf.key === VITRINE_SCALE_FIELD_KEY
+  );
+  if (!found?.value) return null;
+  const n = Number(found.value);
+  if (!Number.isFinite(n) || n <= 0) return null;
+  return clampVitrineScale(n);
+}
+
+export function setExhibitVitrineScale(
+  fields: CustomFieldValue[],
+  rawScale: number | null
+): CustomFieldValue[] {
+  if (rawScale === null || !Number.isFinite(rawScale)) {
+    return upsertInternalCustomField(
+      fields,
+      VITRINE_SCALE_FIELD_KEY,
+      VITRINE_SCALE_FIELD_LABEL,
+      ''
+    );
+  }
+  const scale = clampVitrineScale(rawScale);
+  return upsertInternalCustomField(
+    fields,
+    VITRINE_SCALE_FIELD_KEY,
+    VITRINE_SCALE_FIELD_LABEL,
+    String(scale)
   );
 }

@@ -49,10 +49,12 @@ import {
   getExhibitExternal3dUrl,
   getExhibitTurntableOffset,
   getExhibitVintageWear,
+  getExhibitVitrineScale,
   isHiddenInternalCustomField,
   setExhibitExternal3dUrl,
   setExhibitTurntableOffset,
   setExhibitVintageWear,
+  setExhibitVitrineScale,
 } from '../lib/external3d';
 import {
   LIGHTING_PRESETS,
@@ -1752,6 +1754,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 const extUrl = getExhibitExternal3dUrl(item);
                                 const ttOffset = getExhibitTurntableOffset(item);
                                 const wearPct = getExhibitVintageWear(item);
+                                const vitrineScale = getExhibitVitrineScale(item);
                                 let nextFields = extUrl
                                   ? setExhibitExternal3dUrl(mergedFields, extUrl)
                                   : mergedFields;
@@ -1764,6 +1767,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 }
                                 if (wearPct > 0) {
                                   nextFields = setExhibitVintageWear(nextFields, wearPct);
+                                }
+                                if (vitrineScale !== null) {
+                                  nextFields = setExhibitVitrineScale(nextFields, vitrineScale);
                                 }
                                 setEditingExhibit({ ...item, customFields: nextFields });
                               }}
@@ -2744,6 +2750,128 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           );
                         })}
                       </select>
+
+                      {(editingExhibit.lobbyVitrineSlot === 1 ||
+                        editingExhibit.lobbyVitrineSlot === 2 ||
+                        editingExhibit.lobbyVitrineSlot === 3) &&
+                        (() => {
+                          const overrideScale = getExhibitVitrineScale(editingExhibit);
+                          const fallbackScale = Math.min(
+                            2.5,
+                            Math.max(0.3, Number(editingExhibit.modelScale) || 1)
+                          );
+                          const curVitrineScale =
+                            overrideScale !== null ? overrideScale : fallbackScale;
+                          return (
+                            <div className="mt-3 rounded-lg border border-amber-500/30 bg-black/45 p-3.5 space-y-2.5">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <p className="text-xs font-semibold text-amber-200">
+                                    Tỷ lệ kích thước riêng trong Lồng kính Đại sảnh
+                                  </p>
+                                  <p className="text-[11px] text-stone-400">
+                                    Chỉnh lớn/nhỏ riêng khi trưng bày trong lồng kính (không làm ảnh hưởng kích thước trong phòng xoay 360°).
+                                  </p>
+                                </div>
+                                <div className="flex items-center gap-2">
+                                  <span className="rounded border border-amber-500/35 bg-amber-950/50 px-2 py-0.5 font-tabular text-[11px] font-semibold text-amber-200">
+                                    {Math.round(curVitrineScale * 100)}% ({curVitrineScale.toFixed(2)}x)
+                                    {overrideScale === null ? ' · Theo chung' : ''}
+                                  </span>
+                                  {overrideScale !== null && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setEditingExhibit({
+                                          ...editingExhibit,
+                                          customFields: setExhibitVitrineScale(
+                                            editingExhibit.customFields,
+                                            null
+                                          ),
+                                        })
+                                      }
+                                      className="rounded border border-stone-700 bg-stone-900 px-2 py-0.5 text-[10px] font-medium text-stone-300 hover:bg-stone-800 whitespace-nowrap"
+                                    >
+                                      Theo tỷ lệ chung
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[1fr_110px] sm:items-center">
+                                <input
+                                  type="range"
+                                  min={0.3}
+                                  max={2.5}
+                                  step={0.05}
+                                  value={curVitrineScale}
+                                  onChange={(e) => {
+                                    const next = parseFloat(e.target.value);
+                                    if (!Number.isFinite(next)) return;
+                                    setEditingExhibit({
+                                      ...editingExhibit,
+                                      customFields: setExhibitVitrineScale(
+                                        editingExhibit.customFields,
+                                        next
+                                      ),
+                                    });
+                                  }}
+                                  className="w-full accent-amber-400 cursor-pointer"
+                                />
+                                <input
+                                  type="number"
+                                  min={0.3}
+                                  max={2.5}
+                                  step={0.05}
+                                  value={curVitrineScale}
+                                  onChange={(e) => {
+                                    const next = parseFloat(e.target.value);
+                                    if (!Number.isFinite(next)) return;
+                                    setEditingExhibit({
+                                      ...editingExhibit,
+                                      customFields: setExhibitVitrineScale(
+                                        editingExhibit.customFields,
+                                        next
+                                      ),
+                                    });
+                                  }}
+                                  className="w-full rounded-lg border border-stone-700 bg-black/55 px-2.5 py-1 font-tabular text-xs text-white outline-none focus:border-amber-500"
+                                />
+                              </div>
+
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                <span className="text-[11px] text-stone-400">Chọn nhanh:</span>
+                                {[0.6, 0.8, 1, 1.25, 1.5, 2].map((preset) => {
+                                  const active =
+                                    overrideScale !== null &&
+                                    Math.abs(curVitrineScale - preset) < 0.01;
+                                  return (
+                                    <button
+                                      key={preset}
+                                      type="button"
+                                      onClick={() =>
+                                        setEditingExhibit({
+                                          ...editingExhibit,
+                                          customFields: setExhibitVitrineScale(
+                                            editingExhibit.customFields,
+                                            preset
+                                          ),
+                                        })
+                                      }
+                                      className={`rounded border px-2 py-0.5 font-tabular text-[11px] font-medium transition-colors ${
+                                        active
+                                          ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                                          : 'border-stone-700 bg-stone-900/70 text-stone-300 hover:border-amber-500/40'
+                                      }`}
+                                    >
+                                      {Math.round(preset * 100)}%
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          );
+                        })()}
                     </div>
                   </div>
 
