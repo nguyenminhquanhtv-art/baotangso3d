@@ -31,6 +31,7 @@ import {
   sanitizeLedMarqueeFontFamily,
 } from '../data/defaultMuseumData';
 import { resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from '../lib/driveService';
+import { getExhibitVintageWear } from '../lib/external3d';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
 import {
   clampLightingNumber,
@@ -38,6 +39,7 @@ import {
   getWarmthPalette,
   sanitizeLightingWarmth,
 } from '../lib/lightingPresets';
+import { applyVintageWearToObject3D } from '../three/vintageWear';
 import {
   attachLobbyTvAutoUnmute,
   cancelLobbyTvFade,
@@ -3095,6 +3097,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         if (ex.proceduralModelKey && ex.proceduralModelKey !== 'none') {
           const { group: procModel } = buildProceduralExhibit(ex.proceduralModelKey, isSoftwareGl);
           normalizeAndGroundModel(procModel, maxFitSize);
+          const wear = getExhibitVintageWear(ex);
+          if (wear > 0) {
+            applyVintageWearToObject3D(procModel, wear);
+          }
           registerVitrineModelMaterials(procModel);
           holder.add(procModel);
           return;
@@ -3143,6 +3149,10 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       const mountClonedVitrineTemplate = (template: THREE.Group) => {
         const cloned = template.clone(true);
         normalizeAndGroundModel(cloned, maxFitSize);
+        const wear = getExhibitVintageWear(ex);
+        if (wear > 0) {
+          applyVintageWearToObject3D(cloned, wear);
+        }
         registerVitrineModelMaterials(cloned);
         holder.add(cloned);
       };
@@ -8656,8 +8666,12 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         !photoBoothOpen &&
         !guestbookListOpen &&
         !lobbyGuideOpen && (
-          <div className="fixed bottom-3 left-3 z-20 sm:bottom-4 sm:left-5">
-            <div className="overflow-hidden rounded-lg border border-amber-500/45 bg-[#0c0907]/90 shadow-[0_8px_22px_rgba(0,0,0,0.75)] backdrop-blur-sm">
+          <div className="fixed bottom-2 left-2 z-20 sm:bottom-2.5 sm:left-3">
+            <div
+              className={`origin-bottom-left overflow-hidden rounded-lg border border-amber-500/45 bg-[#0c0907]/90 shadow-[0_6px_16px_rgba(0,0,0,0.75)] backdrop-blur-sm transition-transform duration-150 ${
+                ledExpanded ? 'scale-[0.76]' : 'scale-[0.52]'
+              }`}
+            >
               {ledExpanded && (
                 <div className="w-[158px] sm:w-[176px] border-b border-amber-500/20 p-1.5 space-y-1">
                   <div className="grid grid-cols-2 gap-1">

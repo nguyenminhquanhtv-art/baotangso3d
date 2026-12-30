@@ -414,7 +414,7 @@ export function mountTurntablePedestalExhibit(
       planeMesh.rotation.y = camAzimuth;
 
       if (autoRotate) {
-        spinAngle += dt * 0.48;
+        spinAngle -= dt * 0.48;
       }
 
       if (corsFallbackVideo && corsVideoTex) {

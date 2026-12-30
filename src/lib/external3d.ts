@@ -4,9 +4,40 @@ export const EXTERNAL_3D_FIELD_KEY = '_external_3d_url';
 export const EXTERNAL_3D_FIELD_LABEL = 'External 3D Link';
 export const TURNTABLE_POS_FIELD_KEY = '_turntable_pos';
 export const TURNTABLE_POS_FIELD_LABEL = 'Turntable Offset';
+export const VINTAGE_WEAR_FIELD_KEY = '_vintage_wear';
+export const VINTAGE_WEAR_FIELD_LABEL = 'Vintage Wear';
+
+const MAX_CUSTOM_FIELDS = 15;
 
 export function isHiddenInternalCustomField(key: string): boolean {
-  return key === EXTERNAL_3D_FIELD_KEY || key === TURNTABLE_POS_FIELD_KEY;
+  return (
+    key === EXTERNAL_3D_FIELD_KEY ||
+    key === TURNTABLE_POS_FIELD_KEY ||
+    key === VINTAGE_WEAR_FIELD_KEY
+  );
+}
+
+function upsertInternalCustomField(
+  fields: CustomFieldValue[],
+  key: string,
+  label: string,
+  value: string
+): CustomFieldValue[] {
+  const list = fields || [];
+  const userFields = list.filter((cf) => !isHiddenInternalCustomField(cf.key));
+  const otherInternal = list.filter(
+    (cf) => isHiddenInternalCustomField(cf.key) && cf.key !== key
+  );
+  if (!value) {
+    return [...userFields, ...otherInternal].slice(0, MAX_CUSTOM_FIELDS);
+  }
+  const internalSlotCount = otherInternal.length + 1;
+  const maxUserFields = Math.max(0, MAX_CUSTOM_FIELDS - internalSlotCount);
+  return [
+    ...userFields.slice(0, maxUserFields),
+    ...otherInternal,
+    { key, label, value },
+  ];
 }
 
 export type External3dInfo =
@@ -97,18 +128,12 @@ export function setExhibitExternal3dUrl(
   rawUrl: string
 ): CustomFieldValue[] {
   const cleaned = normalizeExternal3dUrl(rawUrl);
-  const withoutExt = (fields || []).filter((cf) => cf.key !== EXTERNAL_3D_FIELD_KEY);
-  if (!cleaned) return withoutExt;
-  // Reserve room within Firestore customFields list cap (max 15 items)
-  const trimmedFields = withoutExt.slice(0, 14);
-  return [
-    ...trimmedFields,
-    {
-      key: EXTERNAL_3D_FIELD_KEY,
-      label: EXTERNAL_3D_FIELD_LABEL,
-      value: cleaned,
-    },
-  ];
+  return upsertInternalCustomField(
+    fields,
+    EXTERNAL_3D_FIELD_KEY,
+    EXTERNAL_3D_FIELD_LABEL,
+    cleaned
+  );
 }
 
 export function clampTurntableOffset(raw: unknown): number {
@@ -138,15 +163,40 @@ export function setExhibitTurntableOffset(
 ): CustomFieldValue[] {
   const x = clampTurntableOffset(rawX);
   const y = clampTurntableOffset(rawY);
-  const withoutPos = (fields || []).filter((cf) => cf.key !== TURNTABLE_POS_FIELD_KEY);
-  if (x === 0 && y === 0) return withoutPos;
-  const trimmedFields = withoutPos.slice(0, 14);
-  return [
-    ...trimmedFields,
-    {
-      key: TURNTABLE_POS_FIELD_KEY,
-      label: TURNTABLE_POS_FIELD_LABEL,
-      value: `${x},${y}`,
-    },
-  ];
+  const encoded = x === 0 && y === 0 ? '' : `${x},${y}`;
+  return upsertInternalCustomField(
+    fields,
+    TURNTABLE_POS_FIELD_KEY,
+    TURNTABLE_POS_FIELD_LABEL,
+    encoded
+  );
+}
+
+export function clampVintageWear(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+export function getExhibitVintageWear(
+  exhibit: Pick<MuseumExhibit, 'customFields'>
+): number {
+  const found = (exhibit.customFields || []).find(
+    (cf) => cf.key === VINTAGE_WEAR_FIELD_KEY
+  );
+  if (!found?.value) return 0;
+  return clampVintageWear(found.value);
+}
+
+export function setExhibitVintageWear(
+  fields: CustomFieldValue[],
+  rawPercent: number
+): CustomFieldValue[] {
+  const pct = clampVintageWear(rawPercent);
+  return upsertInternalCustomField(
+    fields,
+    VINTAGE_WEAR_FIELD_KEY,
+    VINTAGE_WEAR_FIELD_LABEL,
+    pct > 0 ? String(pct) : ''
+  );
 }

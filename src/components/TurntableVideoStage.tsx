@@ -6,6 +6,7 @@ import {
 } from '../lib/driveService';
 import { setBackgroundPrefetchPaused } from '../lib/assetPrefetcher';
 import { computeViewerLighting } from '../lib/lightingPresets';
+import { getVintageScratchOverlayCanvas } from '../three/vintageWear';
 import { ExhibitLightingPreset, MuseumSettings } from '../types/museum';
 
 interface TurntableVideoStageProps {
@@ -17,6 +18,7 @@ interface TurntableVideoStageProps {
   baseScale?: number;
   offsetX?: number;
   offsetY?: number;
+  vintageWear?: number;
   onZoomChange: (nextZoom: number) => void;
   activePreset: ExhibitLightingPreset;
   lightingSettings: Pick<
@@ -694,6 +696,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   baseScale = 1,
   offsetX = 0,
   offsetY = 0,
+  vintageWear = 0,
   onZoomChange,
   activePreset,
   lightingSettings,
@@ -707,10 +710,13 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     : 1;
   const safeOffsetX = Number.isFinite(offsetX) ? Math.max(-0.35, Math.min(0.35, offsetX)) : 0;
   const safeOffsetY = Number.isFinite(offsetY) ? Math.max(-0.35, Math.min(0.35, offsetY)) : 0;
+  const safeVintageWear = Number.isFinite(vintageWear)
+    ? Math.max(0, Math.min(100, Math.round(vintageWear)))
+    : 0;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const framesRef = useRef<HTMLCanvasElement[]>([]);
-  const progressRef = useRef<number>(0);
-  const autoDirRef = useRef<1 | -1>(1);
+  const progressRef = useRef<number>(1);
+  const autoDirRef = useRef<1 | -1>(-1);
   const velocityRef = useRef<number>(0);
   const isDraggingRef = useRef<boolean>(false);
   const lastPointerXRef = useRef<number>(0);
@@ -726,6 +732,8 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   offsetXRef.current = safeOffsetX;
   const offsetYRef = useRef<number>(safeOffsetY);
   offsetYRef.current = safeOffsetY;
+  const vintageWearRef = useRef<number>(safeVintageWear);
+  vintageWearRef.current = safeVintageWear;
 
   const [loadingState, setLoadingState] = useState<{
     percent: number;
@@ -768,8 +776,8 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       setLoadingState(null);
       setFallbackVideoMode(false);
       setErrorMsg(null);
-      progressRef.current = 0;
-      autoDirRef.current = 1;
+      progressRef.current = 1;
+      autoDirRef.current = -1;
       velocityRef.current = 0;
       return;
     }
@@ -779,13 +787,14 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     setLoadingState({ percent: 3 });
     setFallbackVideoMode(false);
     setErrorMsg(null);
-    progressRef.current = 0;
-    autoDirRef.current = 1;
+    const useLegacyNativeVideo = isLegacyIOS && !chromaRemove;
+    progressRef.current = useLegacyNativeVideo ? 0 : 1;
+    autoDirRef.current = useLegacyNativeVideo ? 1 : -1;
     velocityRef.current = 0;
 
     // On legacy/low-RAM iOS (<=15, e.g. iPhone 7), blob: MP4 decoding & 20-frame extraction can stall or OOM.
     // Stream directly with native HTTP Range <video> when chroma-keying isn't required.
-    if (isLegacyIOS && !chromaRemove) {
+    if (useLegacyNativeVideo) {
       setLoadingState({ percent: 35 });
       setFallbackVideoMode(true);
       setBackgroundPrefetchPaused('viewer-mp4', false);
@@ -1184,6 +1193,17 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
           ctx.clip();
         }
         ctx.drawImage(frame, drawX, drawY, drawW, drawH);
+        const wearPct = vintageWearRef.current;
+        if (wearPct > 0) {
+          const overlay = getVintageScratchOverlayCanvas();
+          if (overlay) {
+            ctx.globalAlpha = Math.min(0.62, (wearPct / 100) * 0.58);
+            ctx.globalCompositeOperation = chromaRemove ? 'source-atop' : 'source-over';
+            ctx.drawImage(overlay, drawX, drawY, drawW, drawH);
+            ctx.globalCompositeOperation = 'source-over';
+            ctx.globalAlpha = 1;
+          }
+        }
         ctx.restore();
       }
 
@@ -1363,6 +1383,11 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
 
   const bgColorHex = `#${computedLight.bgHex.toString(16).padStart(6, '0')}`;
   const exposureFilter = Math.max(0.86, Math.min(1.16, computedLight.exposure + 0.14));
+  const wearT = safeVintageWear / 100;
+  const vintageFilterSuffix =
+    wearT > 0
+      ? ` sepia(${(wearT * 0.42).toFixed(2)}) saturate(${(1 - wearT * 0.28).toFixed(2)})`
+      : '';
 
   return (
     <div
@@ -1395,7 +1420,11 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         <canvas
           ref={canvasRef}
           className="h-full w-full block"
-          style={{ filter: `brightness(${exposureFilter}) contrast(1.06) saturate(1.04)` }}
+          style={{
+            filter: `brightness(${exposureFilter}) contrast(${(
+              1.06 + wearT * 0.08
+            ).toFixed(2)}) saturate(1.04)${vintageFilterSuffix}`,
+          }}
         />
       ) : (
         <div className="flex h-full w-full items-center justify-center px-4 pb-16 pt-16">
@@ -1455,7 +1484,9 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
                 );
               }}
               className="max-h-[62vh] max-w-full min-h-[140px] min-w-[220px] object-contain pointer-events-none"
-              style={{ filter: `brightness(${exposureFilter})` }}
+              style={{
+                filter: `brightness(${exposureFilter})${vintageFilterSuffix}`,
+              }}
             />
             {fallbackPlayBlocked && (
               <button

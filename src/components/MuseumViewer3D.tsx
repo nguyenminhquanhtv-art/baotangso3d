@@ -25,6 +25,7 @@ import {
   classifyExternal3dUrl,
   getExhibitExternal3dUrl,
   getExhibitTurntableOffset,
+  getExhibitVintageWear,
   isHiddenInternalCustomField,
 } from '../lib/external3d';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
@@ -34,6 +35,7 @@ import {
   computeViewerLighting,
 } from '../lib/lightingPresets';
 import { buildProceduralExhibit } from '../three/proceduralExhibits';
+import { applyVintageWearToObject3D } from '../three/vintageWear';
 import {
   ExhibitLightingPreset,
   GalleryPainting,
@@ -722,6 +724,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   );
   const hasExternal3dOnly = !hasGlbModel && !hasTurntableVideo && Boolean(external3dInfo);
   const turntableOffset = useMemo(() => getExhibitTurntableOffset(exhibit), [exhibit]);
+  const vintageWear = useMemo(() => getExhibitVintageWear(exhibit), [exhibit]);
 
   const [autoRotate, setAutoRotate] = useState(
     isGuidedTourActive || exhibit.autoRotateOnOpen !== false
@@ -894,7 +897,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         const dt = Math.min(clock.getDelta(), 0.05);
 
         if (autoRotateRef.current && !isSoftwareGl) {
-          exhibitHolder.rotation.y += dt * (isGuidedTourActive ? 0.22 : 0.35);
+          exhibitHolder.rotation.y -= dt * (isGuidedTourActive ? 0.22 : 0.35);
         }
         if (activeModelUpdate) {
           activeModelUpdate(dt);
@@ -1666,6 +1669,9 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       if (procScale !== 1) {
         built.group.scale.setScalar(procScale);
       }
+      if (vintageWear > 0) {
+        applyVintageWearToObject3D(built.group, vintageWear);
+      }
       exhibitHolder.add(built.group);
       activeModelUpdate = built.update;
       setLoadProgress(null);
@@ -1766,6 +1772,9 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                 activeModelUpdate = (dt: number) => mixer.update(dt);
               }
 
+              if (vintageWear > 0) {
+                applyVintageWearToObject3D(model, vintageWear);
+              }
               exhibitHolder.add(model);
               setLoadProgress(null);
               setLoadStats(null);
@@ -2081,6 +2090,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                 baseScale={Math.min(2.5, Math.max(0.3, Number(exhibit.modelScale) || 1))}
                 offsetX={turntableOffset.x}
                 offsetY={turntableOffset.y}
+                vintageWear={vintageWear}
                 onZoomChange={setTurntableZoom}
                 activePreset={activePreset}
                 lightingSettings={lightingSettings}
