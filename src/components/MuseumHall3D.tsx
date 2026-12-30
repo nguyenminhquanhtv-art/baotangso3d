@@ -6259,25 +6259,20 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
             }
             isTvAutoMutedPending = true;
             tvTargetInfo.sublabel = 'Đang phát video (chạm màn hình để bật tiếng)';
+            attachLobbyTvAutoUnmute(activeVideoEl, () => {
+              isTvAutoMutedPending = false;
+              if (!disposed) {
+                tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
+              }
+            });
             void activeVideoEl
               .play()
-              .then(() => {
-                if (!isTvAutoMutedPending || persistedLobbyTvState.userStopped) {
-                  return;
-                }
-                attachLobbyTvAutoUnmute(activeVideoEl, () => {
-                  isTvAutoMutedPending = false;
-                  if (!disposed) {
-                    tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
-                  }
-                });
-              })
               .catch(() => {
                 if (disposed) return;
-                tvStopFn(true);
+                // Keep listener alive so the visitor's first tap on mobile can still start audio cleanly
                 if (glideCamera) {
                   setTvNotice(
-                    'Trình duyệt không thể phát video MP4. Vui lòng bấm lại vào màn hình tivi.'
+                    'Trình duyệt điện thoại chặn tự phát âm thanh. Hãy chạm vào màn hình hoặc bấm vào tivi để mở tiếng.'
                   );
                 }
               });
@@ -6287,7 +6282,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
       tvToggleFn = () => {
         if (isTvPlaying) {
           if (isTvAutoMutedPending && tvVideoEl) {
+            tvVideoEl.removeAttribute('muted');
             tvVideoEl.muted = false;
+            tvVideoEl.defaultMuted = false;
+            tvVideoEl.volume = 1;
+            if (tvVideoEl.paused) {
+              void tvVideoEl.play().catch(() => undefined);
+            }
             isTvAutoMutedPending = false;
             clearLobbyTvAutoUnmute();
             tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';
@@ -6309,7 +6310,13 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           if (!isTvPlaying) {
             startTvPlayback(false, false);
           } else if (isTvAutoMutedPending && tvVideoEl) {
+            tvVideoEl.removeAttribute('muted');
             tvVideoEl.muted = false;
+            tvVideoEl.defaultMuted = false;
+            tvVideoEl.volume = 1;
+            if (tvVideoEl.paused) {
+              void tvVideoEl.play().catch(() => undefined);
+            }
             isTvAutoMutedPending = false;
             clearLobbyTvAutoUnmute();
             tvTargetInfo.sublabel = 'Đang phát video · Nhấn vào tivi để dừng';

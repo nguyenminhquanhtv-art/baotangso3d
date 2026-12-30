@@ -66,31 +66,67 @@ export function attachLobbyTvAutoUnmute(
   if (typeof window === 'undefined') return;
   persistedLobbyTvState.isAutoMutedPending = true;
 
-  const unlockSound = () => {
+  let unlocking = false;
+
+  const finalizeUnlocked = () => {
     clearLobbyTvAutoUnmute();
-    if (persistedLobbyTvState.videoEl !== videoEl || persistedLobbyTvState.userStopped) {
-      return;
-    }
-    try {
-      videoEl.muted = false;
-      videoEl.volume = 1;
-      if (videoEl.paused) {
-        void videoEl.play().catch(() => undefined);
-      }
-    } catch {
-      // ignore
-    }
     onUnlocked?.();
   };
 
-  window.addEventListener('pointerdown', unlockSound, { passive: true });
-  window.addEventListener('touchstart', unlockSound, { passive: true });
-  window.addEventListener('keydown', unlockSound, { passive: true });
+  const unlockSound = () => {
+    if (unlocking) return;
+    if (persistedLobbyTvState.videoEl !== videoEl || persistedLobbyTvState.userStopped) {
+      clearLobbyTvAutoUnmute();
+      return;
+    }
+
+    unlocking = true;
+    try {
+      videoEl.removeAttribute('muted');
+      videoEl.muted = false;
+      videoEl.defaultMuted = false;
+      videoEl.volume = 1;
+      const playResult = videoEl.play();
+      if (playResult && typeof playResult.then === 'function') {
+        playResult
+          .then(() => {
+            unlocking = false;
+            if (!videoEl.muted && !videoEl.paused) {
+              finalizeUnlocked();
+            }
+          })
+          .catch(() => {
+            // Browser rejected unmuted playback on this gesture; keep listening for the next valid tap/click
+            unlocking = false;
+            try {
+              videoEl.muted = true;
+            } catch {
+              // ignore
+            }
+          });
+      } else {
+        unlocking = false;
+        if (!videoEl.muted && !videoEl.paused) {
+          finalizeUnlocked();
+        }
+      }
+    } catch {
+      unlocking = false;
+    }
+  };
+
+  // iOS Safari reliably treats touchend / click (not touchstart / pointerdown) as media-activation gestures
+  const eventOpts: AddEventListenerOptions = { capture: true, passive: true };
+  window.addEventListener('touchend', unlockSound, eventOpts);
+  window.addEventListener('click', unlockSound, eventOpts);
+  window.addEventListener('pointerup', unlockSound, eventOpts);
+  window.addEventListener('keydown', unlockSound, eventOpts);
 
   autoUnmuteCleanup = () => {
-    window.removeEventListener('pointerdown', unlockSound);
-    window.removeEventListener('touchstart', unlockSound);
-    window.removeEventListener('keydown', unlockSound);
+    window.removeEventListener('touchend', unlockSound, eventOpts);
+    window.removeEventListener('click', unlockSound, eventOpts);
+    window.removeEventListener('pointerup', unlockSound, eventOpts);
+    window.removeEventListener('keydown', unlockSound, eventOpts);
   };
 }
 
