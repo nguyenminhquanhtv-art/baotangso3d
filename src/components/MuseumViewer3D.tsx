@@ -1672,7 +1672,11 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         built.group.scale.setScalar(procScale);
       }
       if (vintageWear > 0 || scratchLevel > 0) {
-        applyVintageWearToObject3D(built.group, vintageWear, scratchLevel);
+        try {
+          applyVintageWearToObject3D(built.group, vintageWear, scratchLevel);
+        } catch (wearErr) {
+          console.warn('Could not apply wear/scratches to procedural model:', wearErr);
+        }
       }
       exhibitHolder.add(built.group);
       activeModelUpdate = built.update;
@@ -1775,7 +1779,11 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
               }
 
               if (vintageWear > 0 || scratchLevel > 0) {
-                applyVintageWearToObject3D(model, vintageWear, scratchLevel);
+                try {
+                  applyVintageWearToObject3D(model, vintageWear, scratchLevel);
+                } catch (wearErr) {
+                  console.warn('Could not apply wear/scratches to GLB model:', wearErr);
+                }
               }
               exhibitHolder.add(model);
               setLoadProgress(null);
@@ -1802,7 +1810,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
           setLoadError(
             msg
               ? `${msg} Đang hiển thị mô hình dự phòng.`
-              : 'Không thể tải mô hình .glb từ Google Drive. Đang hiển thị mô hình dự phòng.'
+              : 'Không thể tải mô hình 3D. Đang hiển thị mô hình dự phòng.'
           );
           mountProceduralFallback();
         });
@@ -2299,13 +2307,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       {loadProgress !== null && (
         <div className="fixed left-1/2 top-24 z-20 -translate-x-1/2 rounded-xl border border-amber-500/30 bg-[#171310]/95 px-6 py-3 text-center shadow-2xl">
           <p className="text-xs font-medium text-amber-200">
-            Đang tải mô hình 3D từ Google Drive… <span className="font-tabular">{loadProgress}%</span>
-            {loadStats && loadStats.total > 0 && (
-              <span className="ml-2 font-tabular text-stone-400">
-                ({formatBytes(loadStats.loaded)} / {formatBytes(loadStats.total)}
-                {loadStats.speedBps && loadStats.speedBps > 0 ? ` · ${formatBytes(loadStats.speedBps)}/s` : ''})
-              </span>
-            )}
+            Thiết bị đang được tạo… <span className="font-tabular">{loadProgress}%</span>
           </p>
           <div className="mx-auto mt-2 h-1.5 w-56 overflow-hidden rounded-full bg-stone-800">
             <div

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 
-let cachedScratchesBumpTex: THREE.CanvasTexture | null = null;
-let cachedScratchRoughnessTex: THREE.CanvasTexture | null = null;
+// Cache ONLY plain HTMLCanvasElements globally (never shared THREE.CanvasTexture instances),
+// because MuseumViewer3D disposes every texture attached to its scene on unmount.
+let cachedScratchesBumpCanvas: HTMLCanvasElement | null = null;
+let cachedScratchRoughnessCanvas: HTMLCanvasElement | null = null;
 let cachedOverlayCanvas: HTMLCanvasElement | null = null;
-let cachedScratchNeutralBaseTex: THREE.CanvasTexture | null = null;
+let cachedNeutralScratchCanvas: HTMLCanvasElement | null = null;
 let cachedOverlayDataUrl: string | null = null;
 
 function createSeededRandom(seed: number): () => number {
@@ -14,9 +16,9 @@ function createSeededRandom(seed: number): () => number {
   };
 }
 
-function getOrCreateScratchesBumpTexture(): THREE.CanvasTexture | null {
+function getOrCreateScratchesBumpCanvas(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  if (cachedScratchesBumpTex) return cachedScratchesBumpTex;
+  if (cachedScratchesBumpCanvas) return cachedScratchesBumpCanvas;
 
   const size = 512;
   const canvas = document.createElement('canvas');
@@ -27,11 +29,9 @@ function getOrCreateScratchesBumpTexture(): THREE.CanvasTexture | null {
 
   const rand = createSeededRandom(19750430);
 
-  // Neutral mid-gray base height
   ctx.fillStyle = '#888888';
   ctx.fillRect(0, 0, size, size);
 
-  // Crisp brushed wear & deep diagonal scratches
   for (let i = 0; i < 480; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -49,7 +49,6 @@ function getOrCreateScratchesBumpTexture(): THREE.CanvasTexture | null {
     ctx.lineTo(x + dx, y + dy);
     ctx.stroke();
 
-    // Wrap across seam edges for clean tiling
     if (x + dx > size || x + dx < 0 || y + dy > size || y + dy < 0) {
       const ox = x + dx > size ? -size : x + dx < 0 ? size : 0;
       const oy = y + dy > size ? -size : y + dy < 0 ? size : 0;
@@ -60,7 +59,6 @@ function getOrCreateScratchesBumpTexture(): THREE.CanvasTexture | null {
     }
   }
 
-  // Small surface dings / pits
   for (let i = 0; i < 320; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -74,19 +72,13 @@ function getOrCreateScratchesBumpTexture(): THREE.CanvasTexture | null {
     ctx.fill();
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 2);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  cachedScratchesBumpTex = tex;
-  return tex;
+  cachedScratchesBumpCanvas = canvas;
+  return canvas;
 }
 
-function getOrCreateScratchRoughnessTexture(): THREE.CanvasTexture | null {
+function getOrCreateScratchRoughnessCanvas(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  if (cachedScratchRoughnessTex) return cachedScratchRoughnessTex;
+  if (cachedScratchRoughnessCanvas) return cachedScratchRoughnessCanvas;
 
   const size = 512;
   const canvas = document.createElement('canvas');
@@ -116,14 +108,8 @@ function getOrCreateScratchRoughnessTexture(): THREE.CanvasTexture | null {
     ctx.stroke();
   }
 
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 2);
-  tex.colorSpace = THREE.NoColorSpace;
-  tex.needsUpdate = true;
-  cachedScratchRoughnessTex = tex;
-  return tex;
+  cachedScratchRoughnessCanvas = canvas;
+  return canvas;
 }
 
 /**
@@ -143,7 +129,6 @@ export function getVintageScratchOverlayCanvas(): HTMLCanvasElement | null {
 
   const rand = createSeededRandom(19861224);
 
-  // Scuff patches & wear smudges
   for (let i = 0; i < 42; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -158,7 +143,6 @@ export function getVintageScratchOverlayCanvas(): HTMLCanvasElement | null {
     ctx.fill();
   }
 
-  // Primary bright metallic scratches + dark recessed edge shadows
   for (let i = 0; i < 220; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -170,7 +154,6 @@ export function getVintageScratchOverlayCanvas(): HTMLCanvasElement | null {
     const isLight = rand() > 0.34;
     const width = isMajor ? 1.5 + rand() * 1.9 : 0.7 + rand() * 1.0;
 
-    // Slight dark shadow line beside major bright scratches for depth
     if (isMajor && isLight) {
       ctx.strokeStyle = 'rgba(18, 14, 10, 0.38)';
       ctx.lineWidth = width + 0.9;
@@ -189,7 +172,6 @@ export function getVintageScratchOverlayCanvas(): HTMLCanvasElement | null {
     ctx.lineTo(x + dx, y + dy);
     ctx.stroke();
 
-    // Seam wrapping for clean tiling on 3D UVs
     if (x + dx > size || x + dx < 0 || y + dy > size || y + dy < 0) {
       const ox = x + dx > size ? -size : x + dx < 0 ? size : 0;
       const oy = y + dy > size ? -size : y + dy < 0 ? size : 0;
@@ -200,7 +182,6 @@ export function getVintageScratchOverlayCanvas(): HTMLCanvasElement | null {
     }
   }
 
-  // Tiny chip marks / flecks
   for (let i = 0; i < 240; i++) {
     const x = rand() * size;
     const y = rand() * size;
@@ -230,9 +211,9 @@ export function getVintageScratchOverlayDataUrl(): string | null {
   }
 }
 
-function getOrCreateNeutralScratchMap(): THREE.CanvasTexture | null {
+function getOrCreateNeutralScratchCanvas(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
-  if (cachedScratchNeutralBaseTex) return cachedScratchNeutralBaseTex;
+  if (cachedNeutralScratchCanvas) return cachedNeutralScratchCanvas;
   const overlay = getVintageScratchOverlayCanvas();
   if (!overlay) return null;
 
@@ -246,13 +227,21 @@ function getOrCreateNeutralScratchMap(): THREE.CanvasTexture | null {
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.drawImage(overlay, 0, 0);
 
-  const tex = new THREE.CanvasTexture(canvas);
+  cachedNeutralScratchCanvas = canvas;
+  return canvas;
+}
+
+function createFreshTiledTexture(
+  sourceCanvas: HTMLCanvasElement | null,
+  colorSpace: THREE.ColorSpace
+): THREE.CanvasTexture | null {
+  if (!sourceCanvas) return null;
+  const tex = new THREE.CanvasTexture(sourceCanvas);
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
-  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.colorSpace = colorSpace;
   tex.needsUpdate = true;
-  cachedScratchNeutralBaseTex = tex;
   return tex;
 }
 
@@ -263,28 +252,32 @@ function createScratchedDiffuseMap(
   if (typeof document === 'undefined') return null;
   const overlay = getVintageScratchOverlayCanvas();
   const img = origMap.image as
-    | HTMLImageElement
+    | (HTMLImageElement & { naturalWidth?: number; naturalHeight?: number })
     | HTMLCanvasElement
     | ImageBitmap
     | undefined;
   if (!overlay || !img) return null;
 
-  const srcW =
-    (img as HTMLImageElement).naturalWidth ||
-    (img as HTMLCanvasElement).width ||
-    0;
-  const srcH =
-    (img as HTMLImageElement).naturalHeight ||
-    (img as HTMLCanvasElement).height ||
-    0;
-  if (!srcW || !srcH) return null;
-
-  const maxDim = 512;
-  const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
-  const w = Math.max(64, Math.round(srcW * scale));
-  const h = Math.max(64, Math.round(srcH * scale));
-
   try {
+    const srcW = Number(
+      ('naturalWidth' in img ? img.naturalWidth : 0) ||
+        ('width' in img ? img.width : 0) ||
+        0
+    );
+    const srcH = Number(
+      ('naturalHeight' in img ? img.naturalHeight : 0) ||
+        ('height' in img ? img.height : 0) ||
+        0
+    );
+    if (!Number.isFinite(srcW) || !Number.isFinite(srcH) || srcW < 1 || srcH < 1) {
+      return null;
+    }
+
+    const maxDim = 512;
+    const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
+    const w = Math.max(32, Math.round(srcW * scale));
+    const h = Math.max(32, Math.round(srcH * scale));
+
     const canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
@@ -293,7 +286,6 @@ function createScratchedDiffuseMap(
 
     ctx.drawImage(img as CanvasImageSource, 0, 0, w, h);
 
-    // Tile overlay cleanly across diffuse texture UV space
     ctx.save();
     ctx.globalAlpha = Math.max(0, Math.min(0.92, scratchAlpha));
     const pattern = ctx.createPattern(overlay, 'repeat');
@@ -306,19 +298,19 @@ function createScratchedDiffuseMap(
     ctx.restore();
 
     const tex = new THREE.CanvasTexture(canvas);
-    tex.wrapS = origMap.wrapS;
-    tex.wrapT = origMap.wrapT;
-    tex.repeat.copy(origMap.repeat);
-    tex.offset.copy(origMap.offset);
-    tex.center.copy(origMap.center);
-    tex.rotation = origMap.rotation;
-    tex.flipY = origMap.flipY;
+    tex.wrapS = origMap.wrapS ?? THREE.RepeatWrapping;
+    tex.wrapT = origMap.wrapT ?? THREE.RepeatWrapping;
+    if (origMap.repeat) tex.repeat.copy(origMap.repeat);
+    if (origMap.offset) tex.offset.copy(origMap.offset);
+    if (origMap.center) tex.center.copy(origMap.center);
+    if (Number.isFinite(origMap.rotation)) tex.rotation = origMap.rotation;
+    tex.flipY = Boolean(origMap.flipY);
     tex.colorSpace = origMap.colorSpace || THREE.SRGBColorSpace;
-    tex.anisotropy = origMap.anisotropy;
+    tex.anisotropy = Math.max(1, Number(origMap.anisotropy) || 1);
     tex.needsUpdate = true;
     return tex;
   } catch {
-    // Tainted/unreadable cross-origin image: fall back safely to bump/roughness scratches
+    // Tainted/closed ImageBitmap or unreadable texture: skip diffuse overlay safely
     return null;
   }
 }
@@ -327,7 +319,8 @@ const ANTIQUE_PATINA_COLOR = new THREE.Color(0xb8a07a);
 
 /**
  * Applies independent antique aging (patina/oxidation) and visible surface scratches
- * onto a cloned/owned 3D exhibit without modifying cached shared templates.
+ * onto a cloned/owned 3D exhibit. Each call allocates its own lightweight CanvasTextures
+ * backed by cached canvases so disposing one scene never corrupts another.
  */
 export function applyVintageWearToObject3D(
   root: THREE.Object3D,
@@ -338,79 +331,97 @@ export function applyVintageWearToObject3D(
   const clampedScratch = Math.max(0, Math.min(100, Number(scratchPercent) || 0));
   if (clampedWear <= 0 && clampedScratch <= 0) return;
 
-  const t = clampedWear / 100;
-  const s = clampedScratch / 100;
-  const bumpTex = s > 0 ? getOrCreateScratchesBumpTexture() : null;
-  const roughTex = s > 0 ? getOrCreateScratchRoughnessTexture() : null;
-  const neutralScratchMap = s > 0 ? getOrCreateNeutralScratchMap() : null;
-  const clonedMaterialMap = new Map<THREE.Material, THREE.Material>();
-  const scratchedMapCache = new Map<string, THREE.CanvasTexture | null>();
+  try {
+    const t = clampedWear / 100;
+    const s = clampedScratch / 100;
 
-  root.traverse((child) => {
-    const mesh = child as THREE.Mesh;
-    if (!mesh.isMesh || !mesh.material) return;
+    // Fresh per-instance textures so scene unmount .dispose() never kills cached globals
+    const bumpTex =
+      s > 0 ? createFreshTiledTexture(getOrCreateScratchesBumpCanvas(), THREE.NoColorSpace) : null;
+    const roughTex =
+      s > 0 ? createFreshTiledTexture(getOrCreateScratchRoughnessCanvas(), THREE.NoColorSpace) : null;
+    const neutralScratchMap =
+      s >= 0.12
+        ? createFreshTiledTexture(getOrCreateNeutralScratchCanvas(), THREE.SRGBColorSpace)
+        : null;
 
-    const hasUv = Boolean(mesh.geometry?.attributes?.uv);
-    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const nextMats = mats.map((rawMat) => {
-      if (!(rawMat instanceof THREE.MeshStandardMaterial)) {
-        return rawMat;
-      }
-      // Leave clear glass panes & pure light-emitting screens untouched
-      if (rawMat.transparent && rawMat.opacity < 0.65) {
-        return rawMat;
-      }
-      if (rawMat.userData?.__vintageWearApplied) {
-        return rawMat;
-      }
+    const clonedMaterialMap = new Map<THREE.Material, THREE.Material>();
+    const scratchedMapCache = new Map<string, THREE.CanvasTexture | null>();
 
-      const existingClone = clonedMaterialMap.get(rawMat);
-      if (existingClone) return existingClone;
+    root.traverse((child) => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh || !mesh.material) return;
 
-      const mat = rawMat.clone();
-      mat.userData = { ...mat.userData, __vintageWearApplied: true };
-
-      // 1. Aging / Patina (independent from scratches)
-      if (t > 0) {
-        if (mat.color) {
-          mat.color.lerp(ANTIQUE_PATINA_COLOR, t * 0.34);
-        }
-        mat.roughness = THREE.MathUtils.clamp(mat.roughness + t * 0.22, 0.15, 0.98);
-        if (mat.metalness > 0.08) {
-          mat.metalness = THREE.MathUtils.clamp(mat.metalness * (1 - t * 0.2), 0.05, 1);
-        }
-        mat.envMapIntensity = Math.max(0.28, (mat.envMapIntensity ?? 1) * (1 - t * 0.24));
-      }
-
-      // 2. Visible Surface Scratches (independent from aging)
-      if (s > 0 && hasUv) {
-        if (bumpTex && !mat.bumpMap) {
-          mat.bumpMap = bumpTex;
-          mat.bumpScale = 0.024 + s * 0.095;
-        }
-        if (roughTex && !mat.roughnessMap) {
-          mat.roughnessMap = roughTex;
-        }
-        if (mat.map) {
-          const cacheKey = `${mat.map.uuid}`;
-          let scratchedTex = scratchedMapCache.get(cacheKey);
-          if (scratchedTex === undefined) {
-            scratchedTex = createScratchedDiffuseMap(mat.map, Math.min(0.92, s * 0.88));
-            scratchedMapCache.set(cacheKey, scratchedTex);
+      const hasUv = Boolean(mesh.geometry?.attributes?.uv);
+      const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      const nextMats = mats.map((rawMat) => {
+        try {
+          if (!(rawMat instanceof THREE.MeshStandardMaterial)) {
+            return rawMat;
           }
-          if (scratchedTex) {
-            mat.map = scratchedTex;
+          if (rawMat.transparent && rawMat.opacity < 0.65) {
+            return rawMat;
           }
-        } else if (neutralScratchMap && s >= 0.12) {
-          mat.map = neutralScratchMap;
-        }
-      }
+          if (rawMat.userData?.__vintageWearApplied) {
+            return rawMat;
+          }
 
-      mat.needsUpdate = true;
-      clonedMaterialMap.set(rawMat, mat);
-      return mat;
+          const existingClone = clonedMaterialMap.get(rawMat);
+          if (existingClone) return existingClone;
+
+          const mat = rawMat.clone();
+          mat.userData = { ...mat.userData, __vintageWearApplied: true };
+
+          // 1. Aging / Patina (independent from scratches)
+          if (t > 0) {
+            if (mat.color) {
+              mat.color.lerp(ANTIQUE_PATINA_COLOR, t * 0.34);
+            }
+            mat.roughness = THREE.MathUtils.clamp(mat.roughness + t * 0.22, 0.15, 0.98);
+            if (mat.metalness > 0.08) {
+              mat.metalness = THREE.MathUtils.clamp(mat.metalness * (1 - t * 0.2), 0.05, 1);
+            }
+            mat.envMapIntensity = Math.max(0.28, (mat.envMapIntensity ?? 1) * (1 - t * 0.24));
+          }
+
+          // 2. Visible Surface Scratches (independent from aging)
+          if (s > 0 && hasUv) {
+            if (bumpTex && !mat.bumpMap) {
+              mat.bumpMap = bumpTex;
+              mat.bumpScale = 0.024 + s * 0.095;
+            }
+            if (roughTex && !mat.roughnessMap) {
+              mat.roughnessMap = roughTex;
+            }
+            if (mat.map) {
+              const cacheKey = `${mat.map.uuid}`;
+              let scratchedTex = scratchedMapCache.get(cacheKey);
+              if (scratchedTex === undefined) {
+                scratchedTex = createScratchedDiffuseMap(
+                  mat.map,
+                  Math.min(0.92, s * 0.88)
+                );
+                scratchedMapCache.set(cacheKey, scratchedTex);
+              }
+              if (scratchedTex) {
+                mat.map = scratchedTex;
+              }
+            } else if (neutralScratchMap) {
+              mat.map = neutralScratchMap;
+            }
+          }
+
+          mat.needsUpdate = true;
+          clonedMaterialMap.set(rawMat, mat);
+          return mat;
+        } catch {
+          return rawMat;
+        }
+      });
+
+      mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
     });
-
-    mesh.material = Array.isArray(mesh.material) ? nextMats : nextMats[0];
-  });
+  } catch (err) {
+    console.warn('Skipped vintage wear/scratches effect safely:', err);
+  }
 }

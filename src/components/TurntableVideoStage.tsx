@@ -1535,17 +1535,8 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       {loadingState !== null && (
         <div className="pointer-events-none absolute left-1/2 top-24 z-20 -translate-x-1/2 rounded-xl border border-amber-500/35 bg-[#171310]/95 px-5 py-3 text-center shadow-2xl whitespace-nowrap">
           <p className="text-xs font-medium text-amber-200">
-            Bạn đợi tí, thiết bị đang phục dựng…{' '}
+            Thiết bị đang được tạo…{' '}
             <span className="font-tabular">{loadingState.percent}%</span>
-            {loadingState.totalBytes && loadingState.totalBytes > 0 && loadingState.loadedBytes ? (
-              <span className="ml-2 font-tabular text-stone-400">
-                ({formatBytes(loadingState.loadedBytes)} / {formatBytes(loadingState.totalBytes)}
-                {loadingState.speedBps && loadingState.speedBps > 0
-                  ? ` · ${formatBytes(loadingState.speedBps)}/s`
-                  : ''}
-                )
-              </span>
-            ) : null}
           </p>
           <div className="mx-auto mt-2 h-1.5 w-60 overflow-hidden rounded-full bg-stone-800">
             <div
