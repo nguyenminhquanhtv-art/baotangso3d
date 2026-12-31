@@ -6,6 +6,8 @@ export const TURNTABLE_POS_FIELD_KEY = '_turntable_pos';
 export const TURNTABLE_POS_FIELD_LABEL = 'Turntable Offset';
 export const VINTAGE_WEAR_FIELD_KEY = '_vintage_wear';
 export const VINTAGE_WEAR_FIELD_LABEL = 'Vintage Wear';
+export const SCRATCH_LEVEL_FIELD_KEY = '_scratch_level';
+export const SCRATCH_LEVEL_FIELD_LABEL = 'Scratch Level';
 export const VITRINE_SCALE_FIELD_KEY = '_vitrine_scale';
 export const VITRINE_SCALE_FIELD_LABEL = 'Vitrine Scale';
 
@@ -16,6 +18,7 @@ export function isHiddenInternalCustomField(key: string): boolean {
     key === EXTERNAL_3D_FIELD_KEY ||
     key === TURNTABLE_POS_FIELD_KEY ||
     key === VINTAGE_WEAR_FIELD_KEY ||
+    key === SCRATCH_LEVEL_FIELD_KEY ||
     key === VITRINE_SCALE_FIELD_KEY
   );
 }
@@ -200,6 +203,35 @@ export function setExhibitVintageWear(
     fields,
     VINTAGE_WEAR_FIELD_KEY,
     VINTAGE_WEAR_FIELD_LABEL,
+    pct > 0 ? String(pct) : ''
+  );
+}
+
+export function clampScratchLevel(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(0, Math.min(100, Math.round(n)));
+}
+
+export function getExhibitScratchLevel(
+  exhibit: Pick<MuseumExhibit, 'customFields'>
+): number {
+  const found = (exhibit.customFields || []).find(
+    (cf) => cf.key === SCRATCH_LEVEL_FIELD_KEY
+  );
+  if (!found?.value) return 0;
+  return clampScratchLevel(found.value);
+}
+
+export function setExhibitScratchLevel(
+  fields: CustomFieldValue[],
+  rawPercent: number
+): CustomFieldValue[] {
+  const pct = clampScratchLevel(rawPercent);
+  return upsertInternalCustomField(
+    fields,
+    SCRATCH_LEVEL_FIELD_KEY,
+    SCRATCH_LEVEL_FIELD_LABEL,
     pct > 0 ? String(pct) : ''
   );
 }

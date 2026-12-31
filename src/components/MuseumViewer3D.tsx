@@ -24,6 +24,7 @@ import { setBackgroundPrefetchPaused } from '../lib/assetPrefetcher';
 import {
   classifyExternal3dUrl,
   getExhibitExternal3dUrl,
+  getExhibitScratchLevel,
   getExhibitTurntableOffset,
   getExhibitVintageWear,
   isHiddenInternalCustomField,
@@ -725,6 +726,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   const hasExternal3dOnly = !hasGlbModel && !hasTurntableVideo && Boolean(external3dInfo);
   const turntableOffset = useMemo(() => getExhibitTurntableOffset(exhibit), [exhibit]);
   const vintageWear = useMemo(() => getExhibitVintageWear(exhibit), [exhibit]);
+  const scratchLevel = useMemo(() => getExhibitScratchLevel(exhibit), [exhibit]);
 
   const [autoRotate, setAutoRotate] = useState(
     isGuidedTourActive || exhibit.autoRotateOnOpen !== false
@@ -1669,8 +1671,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
       if (procScale !== 1) {
         built.group.scale.setScalar(procScale);
       }
-      if (vintageWear > 0) {
-        applyVintageWearToObject3D(built.group, vintageWear);
+      if (vintageWear > 0 || scratchLevel > 0) {
+        applyVintageWearToObject3D(built.group, vintageWear, scratchLevel);
       }
       exhibitHolder.add(built.group);
       activeModelUpdate = built.update;
@@ -1772,8 +1774,8 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                 activeModelUpdate = (dt: number) => mixer.update(dt);
               }
 
-              if (vintageWear > 0) {
-                applyVintageWearToObject3D(model, vintageWear);
+              if (vintageWear > 0 || scratchLevel > 0) {
+                applyVintageWearToObject3D(model, vintageWear, scratchLevel);
               }
               exhibitHolder.add(model);
               setLoadProgress(null);
@@ -2091,6 +2093,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                 offsetX={turntableOffset.x}
                 offsetY={turntableOffset.y}
                 vintageWear={vintageWear}
+                scratchLevel={scratchLevel}
                 onZoomChange={setTurntableZoom}
                 activePreset={activePreset}
                 lightingSettings={lightingSettings}

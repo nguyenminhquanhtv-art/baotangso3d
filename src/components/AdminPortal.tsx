@@ -47,11 +47,13 @@ import {
   EXTERNAL_3D_FIELD_KEY,
   classifyExternal3dUrl,
   getExhibitExternal3dUrl,
+  getExhibitScratchLevel,
   getExhibitTurntableOffset,
   getExhibitVintageWear,
   getExhibitVitrineScale,
   isHiddenInternalCustomField,
   setExhibitExternal3dUrl,
+  setExhibitScratchLevel,
   setExhibitTurntableOffset,
   setExhibitVintageWear,
   setExhibitVitrineScale,
@@ -1754,6 +1756,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 const extUrl = getExhibitExternal3dUrl(item);
                                 const ttOffset = getExhibitTurntableOffset(item);
                                 const wearPct = getExhibitVintageWear(item);
+                                const scratchPct = getExhibitScratchLevel(item);
                                 const vitrineScale = getExhibitVitrineScale(item);
                                 let nextFields = extUrl
                                   ? setExhibitExternal3dUrl(mergedFields, extUrl)
@@ -1767,6 +1770,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                 }
                                 if (wearPct > 0) {
                                   nextFields = setExhibitVintageWear(nextFields, wearPct);
+                                }
+                                if (scratchPct > 0) {
+                                  nextFields = setExhibitScratchLevel(nextFields, scratchPct);
                                 }
                                 if (vitrineScale !== null) {
                                   nextFields = setExhibitVitrineScale(nextFields, vitrineScale);
@@ -2469,129 +2475,256 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     </div>
                   </div>
 
-                  {/* Vintage Wear / Scratches Control */}
+                  {/* Vintage Wear & Independent Surface Scratches Controls */}
                   {(() => {
                     const curWear = getExhibitVintageWear(editingExhibit);
+                    const curScratch = getExhibitScratchLevel(editingExhibit);
                     return (
-                      <div className="rounded-xl border border-amber-500/25 bg-black/30 p-5 space-y-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div>
-                            <h4 className="text-sm font-semibold text-amber-200">
-                              Độ cũ &amp; Trầy xước (phong cách đồ cổ)
-                            </h4>
-                            <p className="mt-0.5 text-xs text-stone-400">
-                              Thêm lớp patina ấm, vết trầy xước mảnh và độ lì tự nhiên để hiện vật trông cổ kính hơn (áp dụng cho mô hình 3D .GLB, video xoay .MP4 và lồng kính Đại sảnh).
-                            </p>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            <span className="rounded-lg border border-amber-500/35 bg-amber-950/50 px-2.5 py-1 font-tabular text-xs font-semibold text-amber-200">
-                              {curWear === 0 ? 'Mới (0%)' : `${curWear}%`}
-                            </span>
-                            {curWear > 0 && (
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setEditingExhibit({
-                                    ...editingExhibit,
-                                    customFields: setExhibitVintageWear(
-                                      editingExhibit.customFields,
-                                      0
-                                    ),
-                                  })
-                                }
-                                className="flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[11px] font-medium text-stone-200 hover:bg-stone-800"
-                              >
-                                <RefreshCw className="h-3 w-3" />
-                                <span>Đặt lại 0%</span>
-                              </button>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_130px] md:items-center">
-                          <div className="space-y-1.5">
-                            <input
-                              type="range"
-                              min={0}
-                              max={100}
-                              step={5}
-                              value={curWear}
-                              onChange={(e) =>
-                                setEditingExhibit({
-                                  ...editingExhibit,
-                                  customFields: setExhibitVintageWear(
-                                    editingExhibit.customFields,
-                                    parseInt(e.target.value, 10) || 0
-                                  ),
-                                })
-                              }
-                              className="w-full accent-amber-400 cursor-pointer"
-                            />
-                            <div className="flex justify-between font-tabular text-[11px] text-stone-500">
-                              <span>0% (Mới nguyên bản)</span>
-                              <span>50% (Trầy xước vừa)</span>
-                              <span>100% (Rất cổ kính)</span>
+                      <div className="space-y-4">
+                        {/* Độ cũ thiết bị */}
+                        <div className="rounded-xl border border-amber-500/25 bg-black/30 p-5 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <h4 className="text-sm font-semibold text-amber-200">
+                                Độ cũ thiết bị (màu patina &amp; độ lì)
+                              </h4>
+                              <p className="mt-0.5 text-xs text-stone-400">
+                                Chỉnh sắc độ ngả ấm, oxy hóa nhẹ và độ lì bề mặt để thiết bị trông cũ theo thời gian (áp dụng cho 3D .GLB, video .MP4 và lồng kính Đại sảnh).
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="rounded-lg border border-amber-500/35 bg-amber-950/50 px-2.5 py-1 font-tabular text-xs font-semibold text-amber-200">
+                                {curWear === 0 ? 'Mới (0%)' : `${curWear}%`}
+                              </span>
+                              {curWear > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingExhibit({
+                                      ...editingExhibit,
+                                      customFields: setExhibitVintageWear(
+                                        editingExhibit.customFields,
+                                        0
+                                      ),
+                                    })
+                                  }
+                                  className="flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[11px] font-medium text-stone-200 hover:bg-stone-800"
+                                >
+                                  <RefreshCw className="h-3 w-3" />
+                                  <span>Đặt lại 0%</span>
+                                </button>
+                              )}
                             </div>
                           </div>
-                          <div>
-                            <label className="block text-[11px] text-stone-400">
-                              Mức độ (0 – 100%)
-                            </label>
-                            <input
-                              type="number"
-                              min={0}
-                              max={100}
-                              step={5}
-                              value={curWear}
-                              onChange={(e) => {
-                                const parsed = parseInt(e.target.value, 10);
-                                if (!Number.isFinite(parsed)) return;
-                                setEditingExhibit({
-                                  ...editingExhibit,
-                                  customFields: setExhibitVintageWear(
-                                    editingExhibit.customFields,
-                                    parsed
-                                  ),
-                                });
-                              }}
-                              className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-1.5 font-tabular text-xs text-white outline-none focus:border-amber-500"
-                            />
-                          </div>
-                        </div>
 
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-[11px] text-stone-400">Chọn nhanh:</span>
-                          {[
-                            { label: 'Mới (0%)', value: 0 },
-                            { label: 'Nhẹ (25%)', value: 25 },
-                            { label: 'Vừa (50%)', value: 50 },
-                            { label: 'Cổ kính (75%)', value: 75 },
-                            { label: 'Rất cũ (100%)', value: 100 },
-                          ].map((preset) => {
-                            const active = curWear === preset.value;
-                            return (
-                              <button
-                                key={preset.value}
-                                type="button"
-                                onClick={() =>
+                          <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_130px] md:items-center">
+                            <div className="space-y-1.5">
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                step={5}
+                                value={curWear}
+                                onChange={(e) =>
                                   setEditingExhibit({
                                     ...editingExhibit,
                                     customFields: setExhibitVintageWear(
                                       editingExhibit.customFields,
-                                      preset.value
+                                      parseInt(e.target.value, 10) || 0
                                     ),
                                   })
                                 }
-                                className={`rounded-lg border px-2.5 py-1 font-tabular text-[11px] font-medium transition-colors ${
-                                  active
-                                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
-                                    : 'border-stone-700 bg-stone-900/70 text-stone-300 hover:border-amber-500/40'
-                                }`}
-                              >
-                                {preset.label}
-                              </button>
-                            );
-                          })}
+                                className="w-full accent-amber-400 cursor-pointer"
+                              />
+                              <div className="flex justify-between font-tabular text-[11px] text-stone-500">
+                                <span>0% (Mới nguyên bản)</span>
+                                <span>50% (Cũ vừa)</span>
+                                <span>100% (Rất cổ kính)</span>
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-stone-400">
+                                Mức độ (0 – 100%)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step={5}
+                                value={curWear}
+                                onChange={(e) => {
+                                  const parsed = parseInt(e.target.value, 10);
+                                  if (!Number.isFinite(parsed)) return;
+                                  setEditingExhibit({
+                                    ...editingExhibit,
+                                    customFields: setExhibitVintageWear(
+                                      editingExhibit.customFields,
+                                      parsed
+                                    ),
+                                  });
+                                }}
+                                className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-1.5 font-tabular text-xs text-white outline-none focus:border-amber-500"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] text-stone-400">Chọn nhanh:</span>
+                            {[
+                              { label: 'Mới (0%)', value: 0 },
+                              { label: 'Nhẹ (25%)', value: 25 },
+                              { label: 'Vừa (50%)', value: 50 },
+                              { label: 'Cổ kính (75%)', value: 75 },
+                              { label: 'Rất cũ (100%)', value: 100 },
+                            ].map((preset) => {
+                              const active = curWear === preset.value;
+                              return (
+                                <button
+                                  key={preset.value}
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingExhibit({
+                                      ...editingExhibit,
+                                      customFields: setExhibitVintageWear(
+                                        editingExhibit.customFields,
+                                        preset.value
+                                      ),
+                                    })
+                                  }
+                                  className={`rounded-lg border px-2.5 py-1 font-tabular text-[11px] font-medium transition-colors ${
+                                    active
+                                      ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                                      : 'border-stone-700 bg-stone-900/70 text-stone-300 hover:border-amber-500/40'
+                                  }`}
+                                >
+                                  {preset.label}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Độ trầy xước thiết bị (độc lập) */}
+                        <div className="rounded-xl border border-amber-500/35 bg-black/30 p-5 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <h4 className="text-sm font-semibold text-amber-200">
+                                Độ trầy xước thiết bị (vết xước &amp; va quẹt)
+                              </h4>
+                              <p className="mt-0.5 text-xs text-stone-400">
+                                Thêm các vết xước kim loại mảnh, vết sờn và va quẹt rõ nét lên bề mặt thiết bị — chỉnh độc lập với độ cũ (áp dụng cho 3D .GLB, video .MP4 và lồng kính Đại sảnh).
+                              </p>
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <span className="rounded-lg border border-amber-500/35 bg-amber-950/50 px-2.5 py-1 font-tabular text-xs font-semibold text-amber-200">
+                                {curScratch === 0 ? 'Không xước (0%)' : `${curScratch}%`}
+                              </span>
+                              {curScratch > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingExhibit({
+                                      ...editingExhibit,
+                                      customFields: setExhibitScratchLevel(
+                                        editingExhibit.customFields,
+                                        0
+                                      ),
+                                    })
+                                  }
+                                  className="flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[11px] font-medium text-stone-200 hover:bg-stone-800"
+                                >
+                                  <RefreshCw className="h-3 w-3" />
+                                  <span>Đặt lại 0%</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-1 gap-3 md:grid-cols-[1fr_130px] md:items-center">
+                            <div className="space-y-1.5">
+                              <input
+                                type="range"
+                                min={0}
+                                max={100}
+                                step={5}
+                                value={curScratch}
+                                onChange={(e) =>
+                                  setEditingExhibit({
+                                    ...editingExhibit,
+                                    customFields: setExhibitScratchLevel(
+                                      editingExhibit.customFields,
+                                      parseInt(e.target.value, 10) || 0
+                                    ),
+                                  })
+                                }
+                                className="w-full accent-amber-400 cursor-pointer"
+                              />
+                              <div className="flex justify-between font-tabular text-[11px] text-stone-500">
+                                <span>0% (Không xước)</span>
+                                <span>50% (Xước rõ vừa)</span>
+                                <span>100% (Trầy xước nhiều)</span>
+                              </div>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-stone-400">
+                                Mức độ (0 – 100%)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                step={5}
+                                value={curScratch}
+                                onChange={(e) => {
+                                  const parsed = parseInt(e.target.value, 10);
+                                  if (!Number.isFinite(parsed)) return;
+                                  setEditingExhibit({
+                                    ...editingExhibit,
+                                    customFields: setExhibitScratchLevel(
+                                      editingExhibit.customFields,
+                                      parsed
+                                    ),
+                                  });
+                                }}
+                                className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-1.5 font-tabular text-xs text-white outline-none focus:border-amber-500"
+                              />
+                            </div>
+                          </div>
+
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] text-stone-400">Chọn nhanh:</span>
+                            {[
+                              { label: 'Không xước (0%)', value: 0 },
+                              { label: 'Xước nhẹ (25%)', value: 25 },
+                              { label: 'Xước vừa (50%)', value: 50 },
+                              { label: 'Xước nhiều (75%)', value: 75 },
+                              { label: 'Rất xước (100%)', value: 100 },
+                            ].map((preset) => {
+                              const active = curScratch === preset.value;
+                              return (
+                                <button
+                                  key={preset.value}
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingExhibit({
+                                      ...editingExhibit,
+                                      customFields: setExhibitScratchLevel(
+                                        editingExhibit.customFields,
+                                        preset.value
+                                      ),
+                                    })
+                                  }
+                                  className={`rounded-lg border px-2.5 py-1 font-tabular text-[11px] font-medium transition-colors ${
+                                    active
+                                      ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                                      : 'border-stone-700 bg-stone-900/70 text-stone-300 hover:border-amber-500/40'
+                                  }`}
+                                >
+                                  {preset.label}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
                       </div>
                     );

@@ -6,7 +6,10 @@ import {
 } from '../lib/driveService';
 import { setBackgroundPrefetchPaused } from '../lib/assetPrefetcher';
 import { computeViewerLighting } from '../lib/lightingPresets';
-import { getVintageScratchOverlayCanvas } from '../three/vintageWear';
+import {
+  getVintageScratchOverlayCanvas,
+  getVintageScratchOverlayDataUrl,
+} from '../three/vintageWear';
 import { ExhibitLightingPreset, MuseumSettings } from '../types/museum';
 
 interface TurntableVideoStageProps {
@@ -19,6 +22,7 @@ interface TurntableVideoStageProps {
   offsetX?: number;
   offsetY?: number;
   vintageWear?: number;
+  scratchLevel?: number;
   onZoomChange: (nextZoom: number) => void;
   activePreset: ExhibitLightingPreset;
   lightingSettings: Pick<
@@ -697,6 +701,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   offsetX = 0,
   offsetY = 0,
   vintageWear = 0,
+  scratchLevel = 0,
   onZoomChange,
   activePreset,
   lightingSettings,
@@ -712,6 +717,9 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   const safeOffsetY = Number.isFinite(offsetY) ? Math.max(-0.35, Math.min(0.35, offsetY)) : 0;
   const safeVintageWear = Number.isFinite(vintageWear)
     ? Math.max(0, Math.min(100, Math.round(vintageWear)))
+    : 0;
+  const safeScratchLevel = Number.isFinite(scratchLevel)
+    ? Math.max(0, Math.min(100, Math.round(scratchLevel)))
     : 0;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const framesRef = useRef<HTMLCanvasElement[]>([]);
@@ -734,6 +742,8 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   offsetYRef.current = safeOffsetY;
   const vintageWearRef = useRef<number>(safeVintageWear);
   vintageWearRef.current = safeVintageWear;
+  const scratchLevelRef = useRef<number>(safeScratchLevel);
+  scratchLevelRef.current = safeScratchLevel;
 
   const [loadingState, setLoadingState] = useState<{
     percent: number;
@@ -1193,11 +1203,11 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
           ctx.clip();
         }
         ctx.drawImage(frame, drawX, drawY, drawW, drawH);
-        const wearPct = vintageWearRef.current;
-        if (wearPct > 0) {
+        const scratchPct = scratchLevelRef.current;
+        if (scratchPct > 0) {
           const overlay = getVintageScratchOverlayCanvas();
           if (overlay) {
-            ctx.globalAlpha = Math.min(0.62, (wearPct / 100) * 0.58);
+            ctx.globalAlpha = Math.min(0.92, (scratchPct / 100) * 0.88);
             ctx.globalCompositeOperation = chromaRemove ? 'source-atop' : 'source-over';
             ctx.drawImage(overlay, drawX, drawY, drawW, drawH);
             ctx.globalCompositeOperation = 'source-over';
@@ -1488,6 +1498,21 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
                 filter: `brightness(${exposureFilter})${vintageFilterSuffix}`,
               }}
             />
+            {safeScratchLevel > 0 && (() => {
+              const overlayUrl = getVintageScratchOverlayDataUrl();
+              if (!overlayUrl) return null;
+              return (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    backgroundImage: `url(${overlayUrl})`,
+                    backgroundSize: '360px 360px',
+                    opacity: Math.min(0.92, (safeScratchLevel / 100) * 0.88),
+                  }}
+                />
+              );
+            })()}
             {fallbackPlayBlocked && (
               <button
                 type="button"

@@ -31,7 +31,11 @@ import {
   sanitizeLedMarqueeFontFamily,
 } from '../data/defaultMuseumData';
 import { resolveDriveMediaFallbackUrl, resolveDriveMediaUrl } from '../lib/driveService';
-import { getExhibitVintageWear, getExhibitVitrineScale } from '../lib/external3d';
+import {
+  getExhibitScratchLevel,
+  getExhibitVintageWear,
+  getExhibitVitrineScale,
+} from '../lib/external3d';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
 import {
   clampLightingNumber,
@@ -3098,8 +3102,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
           const { group: procModel } = buildProceduralExhibit(ex.proceduralModelKey, isSoftwareGl);
           normalizeAndGroundModel(procModel, maxFitSize);
           const wear = getExhibitVintageWear(ex);
-          if (wear > 0) {
-            applyVintageWearToObject3D(procModel, wear);
+          const scratch = getExhibitScratchLevel(ex);
+          if (wear > 0 || scratch > 0) {
+            applyVintageWearToObject3D(procModel, wear, scratch);
           }
           registerVitrineModelMaterials(procModel);
           holder.add(procModel);
@@ -3150,8 +3155,9 @@ export const MuseumHall3D: React.FC<MuseumHall3DProps> = ({
         const cloned = template.clone(true);
         normalizeAndGroundModel(cloned, maxFitSize);
         const wear = getExhibitVintageWear(ex);
-        if (wear > 0) {
-          applyVintageWearToObject3D(cloned, wear);
+        const scratch = getExhibitScratchLevel(ex);
+        if (wear > 0 || scratch > 0) {
+          applyVintageWearToObject3D(cloned, wear, scratch);
         }
         registerVitrineModelMaterials(cloned);
         holder.add(cloned);
