@@ -1,7 +1,50 @@
 import * as THREE from 'three';
 
-// Cache ONLY plain HTMLCanvasElements globally (never shared THREE.CanvasTexture instances),
+interface ChipCluster {
+  x: number;
+  y: number;
+  radius: number;
+}
+
+interface ChipPolygon {
+  points: Array<{ x: number; y: number }>;
+  metalShade: number;
+  alpha: number;
+  hasLightRim: boolean;
+}
+
+interface MicroFleck {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  rot: number;
+  metalShade: number;
+  alpha: number;
+}
+
+interface FineScratch {
+  x1: number;
+  y1: number;
+  cx: number;
+  cy: number;
+  x2: number;
+  y2: number;
+  width: number;
+  alpha: number;
+  metalShade: number;
+}
+
+interface WearPatternData {
+  size: number;
+  chips: ChipPolygon[];
+  flecks: MicroFleck[];
+  scratches: FineScratch[];
+}
+
+// Cache ONLY plain data & HTMLCanvasElements globally (never shared THREE.CanvasTexture instances),
 // because MuseumViewer3D disposes every texture attached to its scene on unmount.
+let cachedPatternData: WearPatternData | null = null;
 let cachedScratchesBumpCanvas: HTMLCanvasElement | null = null;
 let cachedScratchRoughnessCanvas: HTMLCanvasElement | null = null;
 let cachedOverlayCanvas: HTMLCanvasElement | null = null;
@@ -16,186 +59,354 @@ function createSeededRandom(seed: number): () => number {
   };
 }
 
-function getOrCreateScratchesBumpCanvas(): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  if (cachedScratchesBumpCanvas) return cachedScratchesBumpCanvas;
+/**
+ * Builds one shared deterministic map of clustered paint chips, micro-flakes,
+ * and sparse fine hairline scratches so color, roughness, and bump layers align 1:1.
+ */
+function getWearPatternData(): WearPatternData {
+  if (cachedPatternData) return cachedPatternData;
 
   const size = 512;
+  const rand = createSeededRandom(19750430);
+
+  // Cluster wear organically in realistic patches (leaving clean untouched resting areas)
+  const clusters: ChipCluster[] = [];
+  for (let i = 0; i < 14; i++) {
+    clusters.push({
+      x: rand() * size,
+      y: rand() * size,
+      radius: 18 + rand() * 48,
+    });
+  }
+
+  const pickClusterPoint = (spread = 1): { x: number; y: number } => {
+    const c = clusters[Math.floor(rand() * clusters.length)];
+    const a = rand() * Math.PI * 2;
+    const d = Math.pow(rand(), 0.72) * c.radius * spread;
+    return {
+      x: (c.x + Math.cos(a) * d + size) % size,
+      y: (c.y + Math.sin(a) * d + size) % size,
+    };
+  };
+
+  // Irregular jagged polygons simulating flaked/chipped paint revealing bare metal
+  const chips: ChipPolygon[] = [];
+  for (let i = 0; i < 64; i++) {
+    const center = pickClusterPoint(0.95);
+    const verts = 6 + Math.floor(rand() * 5);
+    const baseRx = 3 + rand() * 11;
+    const baseRy = baseRx * (0.38 + rand() * 0.65);
+    const rot = rand() * Math.PI * 2;
+    const cosR = Math.cos(rot);
+    const sinR = Math.sin(rot);
+    const points: Array<{ x: number; y: number }> = [];
+
+    for (let v = 0; v < verts; v++) {
+      const theta = (v / verts) * Math.PI * 2 + (rand() - 0.5) * 0.42;
+      const jag = 0.55 + rand() * 0.78;
+      const lx = Math.cos(theta) * baseRx * jag;
+      const ly = Math.sin(theta) * baseRy * jag;
+      points.push({
+        x: center.x + lx * cosR - ly * sinR,
+        y: center.y + lx * sinR + ly * cosR,
+      });
+    }
+
+    chips.push({
+      points,
+      metalShade: Math.round(148 + rand() * 58), // dull aluminum / worn gunmetal
+      alpha: 0.72 + rand() * 0.25,
+      hasLightRim: rand() > 0.35,
+    });
+  }
+
+  // Tiny chipped pinholes / paint flecks clustered around the larger chips
+  const flecks: MicroFleck[] = [];
+  for (let i = 0; i < 240; i++) {
+    const pt = pickClusterPoint(1.3);
+    flecks.push({
+      x: pt.x,
+      y: pt.y,
+      rx: 0.6 + rand() * 2.1,
+      ry: 0.45 + rand() * 1.4,
+      rot: rand() * Math.PI,
+      metalShade: Math.round(145 + rand() * 68),
+      alpha: 0.58 + rand() * 0.36,
+    });
+  }
+
+  // Sparse, delicate hairline surface scratches (never thick spiderweb veins)
+  const scratches: FineScratch[] = [];
+  for (let i = 0; i < 58; i++) {
+    const start = rand() > 0.28 ? pickClusterPoint(1.25) : { x: rand() * size, y: rand() * size };
+    const len = 12 + rand() * 58;
+    const angle = (rand() - 0.5) * Math.PI * 1.8;
+    const endX = start.x + Math.cos(angle) * len;
+    const endY = start.y + Math.sin(angle) * len;
+    const bend = (rand() - 0.5) * 8;
+    const nx = -Math.sin(angle);
+    const ny = Math.cos(angle);
+    scratches.push({
+      x1: start.x,
+      y1: start.y,
+      cx: (start.x + endX) * 0.5 + nx * bend,
+      cy: (start.y + endY) * 0.5 + ny * bend,
+      x2: endX,
+      y2: endY,
+      width: 0.45 + rand() * 0.55,
+      alpha: 0.45 + rand() * 0.42,
+      metalShade: Math.round(170 + rand() * 55),
+    });
+  }
+
+  cachedPatternData = { size, chips, flecks, scratches };
+  return cachedPatternData;
+}
+
+function tracePolyPath(
+  ctx: CanvasRenderingContext2D,
+  points: Array<{ x: number; y: number }>,
+  ox = 0,
+  oy = 0
+) {
+  if (points.length === 0) return;
+  ctx.beginPath();
+  ctx.moveTo(points[0].x + ox, points[0].y + oy);
+  for (let i = 1; i < points.length; i++) {
+    ctx.lineTo(points[i].x + ox, points[i].y + oy);
+  }
+  ctx.closePath();
+}
+
+function getTileOffsets(x: number, y: number, margin: number, size: number): Array<[number, number]> {
+  const offs: Array<[number, number]> = [[0, 0]];
+  if (x < margin) offs.push([size, 0]);
+  if (x > size - margin) offs.push([-size, 0]);
+  if (y < margin) offs.push([0, size]);
+  if (y > size - margin) offs.push([0, -size]);
+  return offs;
+}
+
+/**
+ * Generates the transparent realistic chipped-paint & fine-scratch overlay canvas
+ * used for 3D diffuse blending and .MP4 turntable overlays.
+ */
+export function getVintageScratchOverlayCanvas(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedOverlayCanvas) return cachedOverlayCanvas;
+
+  const data = getWearPatternData();
+  const { size, chips, flecks, scratches } = data;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  const rand = createSeededRandom(19750430);
+  // 1. Subtle soft scuff streaks around wear clusters
+  for (let i = 0; i < Math.min(28, chips.length); i++) {
+    const p = chips[i].points[0];
+    const r = 8 + (i % 5) * 4;
+    const grad = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, r);
+    grad.addColorStop(0, 'rgba(32, 26, 22, 0.16)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
-  ctx.fillStyle = '#888888';
+  // 2. Chipped / peeling paint flakes exposing bare dull metal underneath
+  for (const chip of chips) {
+    const first = chip.points[0];
+    const offsets = getTileOffsets(first.x, first.y, 26, size);
+    for (const [ox, oy] of offsets) {
+      // Crisp dark primer / shadow lip along the broken paint edge
+      ctx.save();
+      tracePolyPath(ctx, chip.points, ox + 0.7, oy + 0.7);
+      ctx.strokeStyle = `rgba(22, 18, 15, ${(chip.alpha * 0.72).toFixed(2)})`;
+      ctx.lineWidth = 1.6;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      // Subtle bright lip on opposite rim (peeling paint thickness)
+      if (chip.hasLightRim) {
+        tracePolyPath(ctx, chip.points, ox - 0.5, oy - 0.5);
+        ctx.strokeStyle = `rgba(228, 224, 214, ${(chip.alpha * 0.48).toFixed(2)})`;
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+
+      // Exposed matte/satin bare metal interior
+      tracePolyPath(ctx, chip.points, ox, oy);
+      const s = chip.metalShade;
+      ctx.fillStyle = `rgba(${s}, ${Math.min(255, s + 2)}, ${Math.min(255, s + 4)}, ${chip.alpha.toFixed(2)})`;
+      ctx.fill();
+
+      // Inner dark oxidation edge inside chip so it sits cleanly recessed below paint
+      ctx.strokeStyle = `rgba(46, 42, 38, ${(chip.alpha * 0.46).toFixed(2)})`;
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  // 3. Clustered tiny paint flecks / micro-chips
+  for (const f of flecks) {
+    const s = f.metalShade;
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(f.rot);
+    // Tiny dark shadow rim
+    ctx.fillStyle = `rgba(24, 20, 16, ${(f.alpha * 0.45).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(0.4, 0.4, f.rx + 0.35, f.ry + 0.35, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Exposed metal fleck
+    ctx.fillStyle = `rgba(${s}, ${s + 1}, ${s + 3}, ${f.alpha.toFixed(2)})`;
+    ctx.beginPath();
+    ctx.ellipse(0, 0, f.rx, f.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // 4. Fine delicate hairline surface scratches (grazed paint exposing bare metal)
+  for (const sc of scratches) {
+    const s = sc.metalShade;
+    ctx.save();
+    ctx.lineCap = 'round';
+    // Micro recessed edge
+    ctx.strokeStyle = `rgba(26, 22, 18, ${(sc.alpha * 0.32).toFixed(2)})`;
+    ctx.lineWidth = sc.width + 0.65;
+    ctx.beginPath();
+    ctx.moveTo(sc.x1 + 0.4, sc.y1 + 0.4);
+    ctx.quadraticCurveTo(sc.cx + 0.4, sc.cy + 0.4, sc.x2 + 0.4, sc.y2 + 0.4);
+    ctx.stroke();
+    // Exposed bright metallic hairline
+    ctx.strokeStyle = `rgba(${s}, ${Math.min(255, s + 2)}, ${Math.min(255, s + 4)}, ${sc.alpha.toFixed(2)})`;
+    ctx.lineWidth = sc.width;
+    ctx.beginPath();
+    ctx.moveTo(sc.x1, sc.y1);
+    ctx.quadraticCurveTo(sc.cx, sc.cy, sc.x2, sc.y2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  cachedOverlayCanvas = canvas;
+  return canvas;
+}
+
+/**
+ * Generates a flat painted surface bump map where ONLY chipped paint flakes and
+ * delicate scratches dip slightly inward (zero raised ridges/veins).
+ */
+function getOrCreateScratchesBumpCanvas(): HTMLCanvasElement | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedScratchesBumpCanvas) return cachedScratchesBumpCanvas;
+
+  const { size, chips, flecks, scratches } = getWearPatternData();
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  // Flat untouched top paint layer
+  ctx.fillStyle = '#c8c8c8';
   ctx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 480; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const len = 14 + rand() * 118;
-    const angle = (rand() - 0.5) * Math.PI * 0.92;
-    const dx = Math.cos(angle) * len;
-    const dy = Math.sin(angle) * len;
-    const isDeep = rand() > 0.6;
-    ctx.strokeStyle = isDeep
-      ? `rgba(12, 12, 12, ${0.48 + rand() * 0.44})`
-      : `rgba(244, 244, 244, ${0.28 + rand() * 0.42})`;
-    ctx.lineWidth = isDeep ? 1.2 + rand() * 2.1 : 0.7 + rand() * 1.1;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + dx, y + dy);
-    ctx.stroke();
-
-    if (x + dx > size || x + dx < 0 || y + dy > size || y + dy < 0) {
-      const ox = x + dx > size ? -size : x + dx < 0 ? size : 0;
-      const oy = y + dy > size ? -size : y + dy < 0 ? size : 0;
-      ctx.beginPath();
-      ctx.moveTo(x + ox, y + oy);
-      ctx.lineTo(x + dx + ox, y + dy + oy);
+  // Recessed chipped-paint depressions
+  for (const chip of chips) {
+    const first = chip.points[0];
+    const offsets = getTileOffsets(first.x, first.y, 26, size);
+    for (const [ox, oy] of offsets) {
+      tracePolyPath(ctx, chip.points, ox, oy);
+      ctx.fillStyle = '#6f6f6f';
+      ctx.fill();
+      ctx.strokeStyle = '#555555';
+      ctx.lineWidth = 0.9;
       ctx.stroke();
     }
   }
 
-  for (let i = 0; i < 320; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const r = 0.7 + rand() * 2.5;
-    const dark = rand() > 0.35;
-    ctx.fillStyle = dark
-      ? `rgba(18, 18, 18, ${0.32 + rand() * 0.45})`
-      : `rgba(235, 235, 235, ${0.24 + rand() * 0.34})`;
+  for (const f of flecks) {
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(f.rot);
+    ctx.fillStyle = '#7b7b7b';
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, f.rx, f.ry, 0, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+
+  // Faintly indented hairline scratches
+  for (const sc of scratches) {
+    ctx.strokeStyle = '#8b8b8b';
+    ctx.lineWidth = sc.width;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sc.x1, sc.y1);
+    ctx.quadraticCurveTo(sc.cx, sc.cy, sc.x2, sc.y2);
+    ctx.stroke();
   }
 
   cachedScratchesBumpCanvas = canvas;
   return canvas;
 }
 
+/**
+ * Generates a matching roughness map so exposed bare-metal chips & hairlines
+ * glint realistically under museum spotlights while untouched paint stays matte.
+ */
 function getOrCreateScratchRoughnessCanvas(): HTMLCanvasElement | null {
   if (typeof document === 'undefined') return null;
   if (cachedScratchRoughnessCanvas) return cachedScratchRoughnessCanvas;
 
-  const size = 512;
+  const { size, chips, flecks, scratches } = getWearPatternData();
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  const rand = createSeededRandom(20260715);
-
-  ctx.fillStyle = '#c8c8c8';
+  // Untouched paint (semi-matte)
+  ctx.fillStyle = '#bdbdbd';
   ctx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 360; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const len = 18 + rand() * 130;
-    const angle = (rand() - 0.5) * Math.PI;
-    const isShinyScratch = rand() > 0.42;
-    ctx.strokeStyle = isShinyScratch
-      ? `rgba(38, 38, 38, ${0.42 + rand() * 0.44})`
-      : `rgba(255, 255, 255, ${0.35 + rand() * 0.44})`;
-    ctx.lineWidth = 0.9 + rand() * 2.0;
+  // Bare exposed metal chips catch crisper specular glints
+  for (const chip of chips) {
+    const first = chip.points[0];
+    const offsets = getTileOffsets(first.x, first.y, 26, size);
+    for (const [ox, oy] of offsets) {
+      tracePolyPath(ctx, chip.points, ox, oy);
+      ctx.fillStyle = '#3d3d3d';
+      ctx.fill();
+    }
+  }
+
+  for (const f of flecks) {
+    ctx.save();
+    ctx.translate(f.x, f.y);
+    ctx.rotate(f.rot);
+    ctx.fillStyle = '#4a4a4a';
     ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + Math.cos(angle) * len, y + Math.sin(angle) * len);
+    ctx.ellipse(0, 0, f.rx, f.ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  for (const sc of scratches) {
+    ctx.strokeStyle = '#383838';
+    ctx.lineWidth = sc.width + 0.25;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(sc.x1, sc.y1);
+    ctx.quadraticCurveTo(sc.cx, sc.cy, sc.x2, sc.y2);
     ctx.stroke();
   }
 
   cachedScratchRoughnessCanvas = canvas;
-  return canvas;
-}
-
-/**
- * Generates a reusable transparent scratch/scuff overlay canvas with bright metallic
- * scrapes and dark recessed hairlines for both 3D diffuse blending and .MP4 overlays.
- */
-export function getVintageScratchOverlayCanvas(): HTMLCanvasElement | null {
-  if (typeof document === 'undefined') return null;
-  if (cachedOverlayCanvas) return cachedOverlayCanvas;
-
-  const size = 512;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-
-  const rand = createSeededRandom(19861224);
-
-  for (let i = 0; i < 42; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const r = 10 + rand() * 34;
-    const grad = ctx.createRadialGradient(x, y, 0, x, y, r);
-    const bright = rand() > 0.45;
-    grad.addColorStop(0, bright ? 'rgba(245, 240, 228, 0.22)' : 'rgba(20, 16, 12, 0.24)');
-    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  for (let i = 0; i < 220; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const len = 18 + rand() * 165;
-    const angle = (rand() - 0.5) * Math.PI * 0.96;
-    const dx = Math.cos(angle) * len;
-    const dy = Math.sin(angle) * len;
-    const isMajor = rand() > 0.72;
-    const isLight = rand() > 0.34;
-    const width = isMajor ? 1.5 + rand() * 1.9 : 0.7 + rand() * 1.0;
-
-    if (isMajor && isLight) {
-      ctx.strokeStyle = 'rgba(18, 14, 10, 0.38)';
-      ctx.lineWidth = width + 0.9;
-      ctx.beginPath();
-      ctx.moveTo(x + 1, y + 1);
-      ctx.lineTo(x + dx + 1, y + dy + 1);
-      ctx.stroke();
-    }
-
-    ctx.strokeStyle = isLight
-      ? `rgba(255, 250, 238, ${isMajor ? 0.55 + rand() * 0.32 : 0.28 + rand() * 0.28})`
-      : `rgba(22, 16, 12, ${isMajor ? 0.58 + rand() * 0.28 : 0.3 + rand() * 0.28})`;
-    ctx.lineWidth = width;
-    ctx.beginPath();
-    ctx.moveTo(x, y);
-    ctx.lineTo(x + dx, y + dy);
-    ctx.stroke();
-
-    if (x + dx > size || x + dx < 0 || y + dy > size || y + dy < 0) {
-      const ox = x + dx > size ? -size : x + dx < 0 ? size : 0;
-      const oy = y + dy > size ? -size : y + dy < 0 ? size : 0;
-      ctx.beginPath();
-      ctx.moveTo(x + ox, y + oy);
-      ctx.lineTo(x + dx + ox, y + dy + oy);
-      ctx.stroke();
-    }
-  }
-
-  for (let i = 0; i < 240; i++) {
-    const x = rand() * size;
-    const y = rand() * size;
-    const r = 0.6 + rand() * 1.9;
-    ctx.fillStyle =
-      rand() > 0.42
-        ? `rgba(252, 245, 228, ${0.24 + rand() * 0.32})`
-        : `rgba(20, 14, 10, ${0.26 + rand() * 0.34})`;
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  cachedOverlayCanvas = canvas;
   return canvas;
 }
 
@@ -287,7 +498,7 @@ function createScratchedDiffuseMap(
     ctx.drawImage(img as CanvasImageSource, 0, 0, w, h);
 
     ctx.save();
-    ctx.globalAlpha = Math.max(0, Math.min(0.92, scratchAlpha));
+    ctx.globalAlpha = Math.max(0, Math.min(0.95, scratchAlpha));
     const pattern = ctx.createPattern(overlay, 'repeat');
     if (pattern) {
       ctx.fillStyle = pattern;
@@ -310,7 +521,6 @@ function createScratchedDiffuseMap(
     tex.needsUpdate = true;
     return tex;
   } catch {
-    // Tainted/closed ImageBitmap or unreadable texture: skip diffuse overlay safely
     return null;
   }
 }
@@ -318,9 +528,9 @@ function createScratchedDiffuseMap(
 const ANTIQUE_PATINA_COLOR = new THREE.Color(0xb8a07a);
 
 /**
- * Applies independent antique aging (patina/oxidation) and visible surface scratches
- * onto a cloned/owned 3D exhibit. Each call allocates its own lightweight CanvasTextures
- * backed by cached canvases so disposing one scene never corrupts another.
+ * Applies independent antique aging (patina/oxidation) and realistic chipped-paint
+ * surface scratches onto a cloned/owned 3D exhibit. Each call allocates its own
+ * lightweight CanvasTextures backed by cached canvases so disposing one scene never corrupts another.
  */
 export function applyVintageWearToObject3D(
   root: THREE.Object3D,
@@ -341,7 +551,7 @@ export function applyVintageWearToObject3D(
     const roughTex =
       s > 0 ? createFreshTiledTexture(getOrCreateScratchRoughnessCanvas(), THREE.NoColorSpace) : null;
     const neutralScratchMap =
-      s >= 0.12
+      s >= 0.1
         ? createFreshTiledTexture(getOrCreateNeutralScratchCanvas(), THREE.SRGBColorSpace)
         : null;
 
@@ -384,11 +594,12 @@ export function applyVintageWearToObject3D(
             mat.envMapIntensity = Math.max(0.28, (mat.envMapIntensity ?? 1) * (1 - t * 0.24));
           }
 
-          // 2. Visible Surface Scratches (independent from aging)
+          // 2. Realistic Chipped Paint & Fine Scratches (subtle paper-thin relief, crisp metal contrast)
           if (s > 0 && hasUv) {
             if (bumpTex && !mat.bumpMap) {
               mat.bumpMap = bumpTex;
-              mat.bumpScale = 0.024 + s * 0.095;
+              // Keep relief paper-thin so chips look peeled inward rather than raised veins
+              mat.bumpScale = 0.004 + s * 0.012;
             }
             if (roughTex && !mat.roughnessMap) {
               mat.roughnessMap = roughTex;
@@ -399,7 +610,7 @@ export function applyVintageWearToObject3D(
               if (scratchedTex === undefined) {
                 scratchedTex = createScratchedDiffuseMap(
                   mat.map,
-                  Math.min(0.92, s * 0.88)
+                  Math.min(0.95, 0.12 + s * 0.83)
                 );
                 scratchedMapCache.set(cacheKey, scratchedTex);
               }
