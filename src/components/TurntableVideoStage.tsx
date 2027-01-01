@@ -723,8 +723,10 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     : 0;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const framesRef = useRef<HTMLCanvasElement[]>([]);
-  const progressRef = useRef<number>(1);
-  const autoDirRef = useRef<1 | -1>(-1);
+  const progressRef = useRef<number>(0);
+  const autoDirRef = useRef<1 | -1>(1);
+  const autoSwayPhaseRef = useRef<number>(0);
+  const autoSwayAnchorRef = useRef<number>(0);
   const velocityRef = useRef<number>(0);
   const isDraggingRef = useRef<boolean>(false);
   const lastPointerXRef = useRef<number>(0);
@@ -786,8 +788,10 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       setLoadingState(null);
       setFallbackVideoMode(false);
       setErrorMsg(null);
-      progressRef.current = 1;
+      progressRef.current = 0;
       autoDirRef.current = -1;
+      autoSwayPhaseRef.current = 0;
+      autoSwayAnchorRef.current = 0;
       velocityRef.current = 0;
       return;
     }
@@ -798,8 +802,10 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     setFallbackVideoMode(false);
     setErrorMsg(null);
     const useLegacyNativeVideo = isLegacyIOS && !chromaRemove;
-    progressRef.current = useLegacyNativeVideo ? 0 : 1;
+    progressRef.current = 0;
     autoDirRef.current = useLegacyNativeVideo ? 1 : -1;
+    autoSwayPhaseRef.current = 0;
+    autoSwayAnchorRef.current = 0;
     velocityRef.current = 0;
 
     // On legacy/low-RAM iOS (<=15, e.g. iPhone 7), blob: MP4 decoding & 20-frame extraction can stall or OOM.
@@ -1123,18 +1129,16 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       if (frames.length > 1 && !isDraggingRef.current) {
         if (Math.abs(velocityRef.current) > 0.0005) {
           progressRef.current = (progressRef.current + velocityRef.current * dt + 10) % 1;
+          autoSwayAnchorRef.current = progressRef.current;
+          autoSwayPhaseRef.current = 0;
           velocityRef.current *= Math.pow(0.06, dt);
         } else if (autoRotateRef.current) {
-          const speed = guidedTourRef.current ? 0.115 : 0.11;
-          let next = progressRef.current + autoDirRef.current * dt * speed;
-          if (next >= 1) {
-            next = 1;
-            autoDirRef.current = -1;
-          } else if (next <= 0) {
-            next = 0;
-            autoDirRef.current = 1;
-          }
-          progressRef.current = next;
+          // Gentle left-right sway (~±34° on a 360° turntable clip) instead of a full 180°/360° turn
+          const swaySpeed = guidedTourRef.current ? 0.52 : 0.65;
+          const swayRange = 0.095;
+          autoSwayPhaseRef.current += dt * swaySpeed;
+          progressRef.current =
+            (autoSwayAnchorRef.current - Math.sin(autoSwayPhaseRef.current) * swayRange + 10) % 1;
         }
       }
 
@@ -1277,8 +1281,8 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
             if (!video.seeking && now - lastReverseSeekAt >= 90) {
               lastReverseSeekAt = now;
               const next = progressRef.current + 0.09 * speed;
-              if (next >= 0.99) {
-                progressRef.current = 1;
+              if (next >= 0.18) {
+                progressRef.current = 0.18;
                 autoDirRef.current = -1;
               } else {
                 progressRef.current = next;
@@ -1287,9 +1291,9 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
             }
           } else {
             progressRef.current = Math.min(1, Math.max(0, video.currentTime / fallbackDuration));
-            if (video.ended || video.currentTime >= fallbackDuration - 0.08) {
+            if (video.ended || progressRef.current >= 0.18) {
               video.pause();
-              progressRef.current = 1;
+              progressRef.current = 0.18;
               autoDirRef.current = -1;
               lastReverseSeekAt = now;
             }
@@ -1303,7 +1307,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
             const stepSec = Math.min(0.25, (now - lastReverseSeekAt) / 1000);
             lastReverseSeekAt = now;
             const next = progressRef.current - stepSec * speed;
-            if (next <= 0.02) {
+            if (next <= 0.01) {
               progressRef.current = 0;
               autoDirRef.current = 1;
               video.currentTime = 0;
@@ -1379,6 +1383,8 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDraggingRef.current) return;
     isDraggingRef.current = false;
+    autoSwayAnchorRef.current = progressRef.current;
+    autoSwayPhaseRef.current = 0;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {

@@ -860,6 +860,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     let activeModelUpdate: ((dt: number) => void) | undefined;
     let disposed = false;
     let transitionActive = false;
+    let autoSwayPhase = 0;
     let frameId = 0;
     let renderBusy = false;
     let renderDirty = false;
@@ -899,7 +900,10 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         const dt = Math.min(clock.getDelta(), 0.05);
 
         if (autoRotateRef.current && !isSoftwareGl) {
-          exhibitHolder.rotation.y -= dt * (isGuidedTourActive ? 0.22 : 0.35);
+          const swaySpeed = isGuidedTourActive ? 0.52 : 0.65;
+          const swayMaxAngle = THREE.MathUtils.degToRad(34);
+          autoSwayPhase += dt * swaySpeed;
+          exhibitHolder.rotation.y = -Math.sin(autoSwayPhase) * swayMaxAngle;
         }
         if (activeModelUpdate) {
           activeModelUpdate(dt);
