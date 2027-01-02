@@ -21,6 +21,7 @@ interface TurntableVideoStageProps {
   baseScale?: number;
   offsetX?: number;
   offsetY?: number;
+  initialYawDeg?: number;
   vintageWear?: number;
   scratchLevel?: number;
   onZoomChange: (nextZoom: number) => void;
@@ -700,6 +701,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   baseScale = 1,
   offsetX = 0,
   offsetY = 0,
+  initialYawDeg = 0,
   vintageWear = 0,
   scratchLevel = 0,
   onZoomChange,
@@ -715,6 +717,9 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     : 1;
   const safeOffsetX = Number.isFinite(offsetX) ? Math.max(-0.35, Math.min(0.35, offsetX)) : 0;
   const safeOffsetY = Number.isFinite(offsetY) ? Math.max(-0.35, Math.min(0.35, offsetY)) : 0;
+  const safeInitialYawProgress = Number.isFinite(initialYawDeg)
+    ? (((initialYawDeg / 360) % 1) + 1) % 1
+    : 0;
   const safeVintageWear = Number.isFinite(vintageWear)
     ? Math.max(0, Math.min(100, Math.round(vintageWear)))
     : 0;
@@ -723,10 +728,9 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     : 0;
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const framesRef = useRef<HTMLCanvasElement[]>([]);
-  const progressRef = useRef<number>(0);
-  const autoDirRef = useRef<1 | -1>(1);
-  const autoSwayPhaseRef = useRef<number>(0);
-  const autoSwayAnchorRef = useRef<number>(0);
+  const progressRef = useRef<number>(safeInitialYawProgress);
+  const initialProgressRef = useRef<number>(safeInitialYawProgress);
+  initialProgressRef.current = safeInitialYawProgress;
   const velocityRef = useRef<number>(0);
   const isDraggingRef = useRef<boolean>(false);
   const lastPointerXRef = useRef<number>(0);
@@ -788,10 +792,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       setLoadingState(null);
       setFallbackVideoMode(false);
       setErrorMsg(null);
-      progressRef.current = 0;
-      autoDirRef.current = -1;
-      autoSwayPhaseRef.current = 0;
-      autoSwayAnchorRef.current = 0;
+      progressRef.current = initialProgressRef.current;
       velocityRef.current = 0;
       return;
     }
@@ -802,10 +803,7 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
     setFallbackVideoMode(false);
     setErrorMsg(null);
     const useLegacyNativeVideo = isLegacyIOS && !chromaRemove;
-    progressRef.current = 0;
-    autoDirRef.current = useLegacyNativeVideo ? 1 : -1;
-    autoSwayPhaseRef.current = 0;
-    autoSwayAnchorRef.current = 0;
+    progressRef.current = initialProgressRef.current;
     velocityRef.current = 0;
 
     // On legacy/low-RAM iOS (<=15, e.g. iPhone 7), blob: MP4 decoding & 20-frame extraction can stall or OOM.
@@ -1129,16 +1127,10 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       if (frames.length > 1 && !isDraggingRef.current) {
         if (Math.abs(velocityRef.current) > 0.0005) {
           progressRef.current = (progressRef.current + velocityRef.current * dt + 10) % 1;
-          autoSwayAnchorRef.current = progressRef.current;
-          autoSwayPhaseRef.current = 0;
           velocityRef.current *= Math.pow(0.06, dt);
         } else if (autoRotateRef.current) {
-          // Gentle left-right sway (~±34° on a 360° turntable clip) instead of a full 180°/360° turn
-          const swaySpeed = guidedTourRef.current ? 0.52 : 0.65;
-          const swayRange = 0.095;
-          autoSwayPhaseRef.current += dt * swaySpeed;
-          progressRef.current =
-            (autoSwayAnchorRef.current - Math.sin(autoSwayPhaseRef.current) * swayRange + 10) % 1;
+          const turnSpeed = guidedTourRef.current ? 0.08 : 0.095;
+          progressRef.current = (progressRef.current + dt * turnSpeed + 10) % 1;
         }
       }
 
@@ -1260,8 +1252,17 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
       }
     };
 
-    if (autoRotateRef.current && autoDirRef.current === 1 && !isDraggingRef.current) {
+    if (autoRotateRef.current && !isDraggingRef.current) {
       tryPlayForward();
+    } else if (initialProgressRef.current > 0 && fallbackDuration > 0.1) {
+      try {
+        vid.currentTime = Math.min(
+          Math.max(0, fallbackDuration - 0.04),
+          initialProgressRef.current * fallbackDuration
+        );
+      } catch {
+        // ignore seek before ready
+      }
     }
 
     const step = (now: number) => {
@@ -1270,52 +1271,24 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
 
       if (!isDraggingRef.current && autoRotateRef.current && fallbackVideoRef.current) {
         const video = fallbackVideoRef.current;
-        const speed = guidedTourRef.current ? 0.115 : 0.11;
+        const speed = guidedTourRef.current ? 0.08 : 0.095;
 
-        if (autoDirRef.current === 1) {
-          if (video.paused && !fallbackPlayBlockedRef.current) {
-            tryPlayForward();
-          }
-          if (fallbackPlayBlockedRef.current) {
-            // Autoplay blocked (e.g. Low Power Mode): gently step forward at ~11fps
-            if (!video.seeking && now - lastReverseSeekAt >= 90) {
-              lastReverseSeekAt = now;
-              const next = progressRef.current + 0.09 * speed;
-              if (next >= 0.18) {
-                progressRef.current = 0.18;
-                autoDirRef.current = -1;
-              } else {
-                progressRef.current = next;
-                video.currentTime = Math.min(fallbackDuration - 0.04, next * fallbackDuration);
-              }
-            }
-          } else {
-            progressRef.current = Math.min(1, Math.max(0, video.currentTime / fallbackDuration));
-            if (video.ended || progressRef.current >= 0.18) {
-              video.pause();
-              progressRef.current = 0.18;
-              autoDirRef.current = -1;
-              lastReverseSeekAt = now;
-            }
+        if (video.paused && !fallbackPlayBlockedRef.current) {
+          tryPlayForward();
+        }
+        if (fallbackPlayBlockedRef.current) {
+          if (!video.seeking && now - lastReverseSeekAt >= 90) {
+            lastReverseSeekAt = now;
+            const next = (progressRef.current + dt * speed + 10) % 1;
+            progressRef.current = next;
+            video.currentTime = Math.min(fallbackDuration - 0.04, next * fallbackDuration);
           }
         } else {
-          // Reverse sweep: pause native playback & throttle seeks so iOS 12 AVPlayer never stalls
-          if (!video.paused) {
-            video.pause();
-          }
-          if (!video.seeking && now - lastReverseSeekAt >= 90) {
-            const stepSec = Math.min(0.25, (now - lastReverseSeekAt) / 1000);
-            lastReverseSeekAt = now;
-            const next = progressRef.current - stepSec * speed;
-            if (next <= 0.01) {
-              progressRef.current = 0;
-              autoDirRef.current = 1;
-              video.currentTime = 0;
-              tryPlayForward();
-            } else {
-              progressRef.current = next;
-              video.currentTime = Math.max(0, next * fallbackDuration);
-            }
+          progressRef.current = Math.min(1, Math.max(0, video.currentTime / fallbackDuration));
+          if (video.ended || progressRef.current >= 0.995) {
+            progressRef.current = 0;
+            video.currentTime = 0;
+            tryPlayForward();
           }
         }
       } else if (!autoRotateRef.current && !isDraggingRef.current && !vid.paused) {
@@ -1344,7 +1317,6 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
         if (p && typeof p.then === 'function') {
           p.then(() => {
             setFallbackPlayBlocked(false);
-            if (autoDirRef.current === -1) fallbackVideoRef.current?.pause();
           }).catch(() => undefined);
         }
       } else {
@@ -1383,8 +1355,6 @@ export const TurntableVideoStage: React.FC<TurntableVideoStageProps> = ({
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!isDraggingRef.current) return;
     isDraggingRef.current = false;
-    autoSwayAnchorRef.current = progressRef.current;
-    autoSwayPhaseRef.current = 0;
     try {
       e.currentTarget.releasePointerCapture(e.pointerId);
     } catch {

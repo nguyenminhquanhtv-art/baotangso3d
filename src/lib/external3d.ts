@@ -12,6 +12,8 @@ export const VITRINE_SCALE_FIELD_KEY = '_vitrine_scale';
 export const VITRINE_SCALE_FIELD_LABEL = 'Vitrine Scale';
 export const AUTO_ROTATE_MODE_FIELD_KEY = '_auto_rotate_mode';
 export const AUTO_ROTATE_MODE_FIELD_LABEL = 'Auto Rotate Mode';
+export const FRONT_YAW_FIELD_KEY = '_front_yaw_deg';
+export const FRONT_YAW_FIELD_LABEL = 'Front Yaw Degrees';
 
 const MAX_CUSTOM_FIELDS = 15;
 
@@ -22,7 +24,8 @@ export function isHiddenInternalCustomField(key: string): boolean {
     key === VINTAGE_WEAR_FIELD_KEY ||
     key === SCRATCH_LEVEL_FIELD_KEY ||
     key === VITRINE_SCALE_FIELD_KEY ||
-    key === AUTO_ROTATE_MODE_FIELD_KEY
+    key === AUTO_ROTATE_MODE_FIELD_KEY ||
+    key === FRONT_YAW_FIELD_KEY
   );
 }
 
@@ -311,4 +314,33 @@ export function resolveExhibitAutoRotate(
   if (mode === 'auto') return true;
   if (mode === 'static') return false;
   return Boolean(globalDefaultAutoRotate);
+}
+
+export function clampFrontYawDeg(raw: unknown): number {
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return 0;
+  return Math.max(-180, Math.min(180, Math.round(n)));
+}
+
+export function getExhibitFrontYawDeg(
+  exhibit: Pick<MuseumExhibit, 'customFields'>
+): number {
+  const found = (exhibit.customFields || []).find(
+    (cf) => cf.key === FRONT_YAW_FIELD_KEY
+  );
+  if (!found?.value) return 0;
+  return clampFrontYawDeg(found.value);
+}
+
+export function setExhibitFrontYawDeg(
+  fields: CustomFieldValue[],
+  rawDeg: number
+): CustomFieldValue[] {
+  const deg = clampFrontYawDeg(rawDeg);
+  return upsertInternalCustomField(
+    fields,
+    FRONT_YAW_FIELD_KEY,
+    FRONT_YAW_FIELD_LABEL,
+    deg === 0 ? '' : String(deg)
+  );
 }

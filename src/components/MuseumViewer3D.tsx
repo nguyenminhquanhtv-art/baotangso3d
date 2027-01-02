@@ -24,6 +24,7 @@ import { setBackgroundPrefetchPaused } from '../lib/assetPrefetcher';
 import {
   classifyExternal3dUrl,
   getExhibitExternal3dUrl,
+  getExhibitFrontYawDeg,
   getExhibitScratchLevel,
   getExhibitTurntableOffset,
   getExhibitVintageWear,
@@ -755,6 +756,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   const turntableOffset = useMemo(() => getExhibitTurntableOffset(exhibit), [exhibit]);
   const vintageWear = useMemo(() => getExhibitVintageWear(exhibit), [exhibit]);
   const scratchLevel = useMemo(() => getExhibitScratchLevel(exhibit), [exhibit]);
+  const frontYawDeg = useMemo(() => getExhibitFrontYawDeg(exhibit), [exhibit]);
 
   const defaultExhibitAutoRotate = useMemo(
     () => resolveExhibitAutoRotate(exhibit, lightingSettings.exhibitDefaultAutoRotate !== false),
@@ -875,8 +877,10 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
 
     // Render loop state & controls initialized before async texture/model callbacks
+    const baseYawRad = THREE.MathUtils.degToRad(frontYawDeg);
     const exhibitHolder = new THREE.Group();
     exhibitHolder.position.y = 0.94;
+    exhibitHolder.rotation.y = baseYawRad;
     scene.add(exhibitHolder);
 
     const controls = new OrbitControls(camera, renderer.domElement);
@@ -893,7 +897,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     let activeModelUpdate: ((dt: number) => void) | undefined;
     let disposed = false;
     let transitionActive = false;
-    let autoSwayPhase = 0;
+    let spinAngle = 0;
     let frameId = 0;
     let renderBusy = false;
     let renderDirty = false;
@@ -933,10 +937,9 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
         const dt = Math.min(clock.getDelta(), 0.05);
 
         if (autoRotateRef.current && !isSoftwareGl) {
-          const swaySpeed = isGuidedTourActive ? 0.52 : 0.65;
-          const swayMaxAngle = THREE.MathUtils.degToRad(34);
-          autoSwayPhase += dt * swaySpeed;
-          exhibitHolder.rotation.y = -Math.sin(autoSwayPhase) * swayMaxAngle;
+          const spinSpeed = isGuidedTourActive ? 0.36 : 0.42;
+          spinAngle += dt * spinSpeed;
+          exhibitHolder.rotation.y = baseYawRad + spinAngle;
         }
         if (activeModelUpdate) {
           activeModelUpdate(dt);
@@ -2137,6 +2140,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                 baseScale={Math.min(2.5, Math.max(0.3, Number(exhibit.modelScale) || 1))}
                 offsetX={turntableOffset.x}
                 offsetY={turntableOffset.y}
+                initialYawDeg={frontYawDeg}
                 vintageWear={vintageWear}
                 scratchLevel={scratchLevel}
                 onZoomChange={setTurntableZoom}

@@ -191,7 +191,6 @@ export function mountTurntablePedestalExhibit(
   let disposed = false;
   let frames: HTMLCanvasElement[] = [];
   let spinAngle = 0;
-  let swayPhase = 0;
   let lastDrawnIdx = -1;
   let corsFallbackVideo: HTMLVideoElement | null = null;
   let corsVideoTex: THREE.VideoTexture | null = null;
@@ -415,8 +414,7 @@ export function mountTurntablePedestalExhibit(
       planeMesh.rotation.y = camAzimuth;
 
       if (autoRotate) {
-        swayPhase += dt * 0.65;
-        spinAngle = -Math.sin(swayPhase) * (Math.PI * 0.19);
+        spinAngle += dt * 0.35;
       }
 
       if (corsFallbackVideo && corsVideoTex) {

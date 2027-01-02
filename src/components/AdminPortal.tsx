@@ -49,6 +49,7 @@ import {
   classifyExternal3dUrl,
   getExhibitAutoRotateMode,
   getExhibitExternal3dUrl,
+  getExhibitFrontYawDeg,
   getExhibitScratchLevel,
   getExhibitTurntableOffset,
   getExhibitVintageWear,
@@ -56,6 +57,7 @@ import {
   isHiddenInternalCustomField,
   setExhibitAutoRotateMode,
   setExhibitExternal3dUrl,
+  setExhibitFrontYawDeg,
   setExhibitScratchLevel,
   setExhibitTurntableOffset,
   setExhibitVintageWear,
@@ -2928,6 +2930,116 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     );
                   })()}
 
+                  {/* Initial Front-Facing Yaw Angle Control */}
+                  {(() => {
+                    const curYaw = getExhibitFrontYawDeg(editingExhibit);
+                    return (
+                      <div className="rounded-xl border border-amber-500/25 bg-black/30 p-5 space-y-3">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h4 className="text-sm font-semibold text-amber-200">
+                              Chỉnh góc xoay trực diện khi khách bấm vào
+                            </h4>
+                            <p className="mt-0.5 text-xs text-stone-400">
+                              Nếu thiết bị bị quay lưng hoặc lệch góc lúc mới mở, kéo thanh này để xoay mặt trước quay thẳng về phía người xem (áp dụng cho cả 3D .GLB và video 360°).
+                            </p>
+                          </div>
+                          <span className="rounded border border-amber-500/40 bg-amber-950/40 px-2.5 py-1 font-tabular text-xs font-semibold text-amber-200">
+                            {curYaw > 0 ? `+${curYaw}°` : `${curYaw}°`}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-3 md:grid-cols-3 md:items-end">
+                          <div className="md:col-span-2">
+                            <input
+                              type="range"
+                              min={-180}
+                              max={180}
+                              step={5}
+                              value={curYaw}
+                              onChange={(e) =>
+                                setEditingExhibit({
+                                  ...editingExhibit,
+                                  customFields: setExhibitFrontYawDeg(
+                                    editingExhibit.customFields,
+                                    parseInt(e.target.value, 10)
+                                  ),
+                                })
+                              }
+                              className="w-full accent-amber-400"
+                            />
+                            <div className="mt-1 flex justify-between font-tabular text-[10px] text-stone-500">
+                              <span>-180° (quay lưng)</span>
+                              <span>-90°</span>
+                              <span>0° (gốc)</span>
+                              <span>+90°</span>
+                              <span>+180°</span>
+                            </div>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] text-stone-400">
+                              Góc xoay (-180° đến +180°)
+                            </label>
+                            <input
+                              type="number"
+                              min={-180}
+                              max={180}
+                              step={5}
+                              value={curYaw}
+                              onChange={(e) => {
+                                const parsed = parseInt(e.target.value, 10);
+                                if (!Number.isFinite(parsed)) return;
+                                setEditingExhibit({
+                                  ...editingExhibit,
+                                  customFields: setExhibitFrontYawDeg(
+                                    editingExhibit.customFields,
+                                    parsed
+                                  ),
+                                });
+                              }}
+                              className="mt-1 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-1.5 font-tabular text-xs text-white outline-none focus:border-amber-500"
+                            />
+                          </div>
+                        </div>
+
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-[11px] text-stone-400">Chọn nhanh:</span>
+                          {[
+                            { label: 'Quay lưng (-180°)', value: -180 },
+                            { label: 'Trái 90° (-90°)', value: -90 },
+                            { label: 'Gốc (0°)', value: 0 },
+                            { label: 'Phải 90° (+90°)', value: 90 },
+                            { label: 'Quay sau (+180°)', value: 180 },
+                          ].map((preset) => {
+                            const active = curYaw === preset.value;
+                            return (
+                              <button
+                                key={preset.value}
+                                type="button"
+                                onClick={() =>
+                                  setEditingExhibit({
+                                    ...editingExhibit,
+                                    customFields: setExhibitFrontYawDeg(
+                                      editingExhibit.customFields,
+                                      preset.value
+                                    ),
+                                  })
+                                }
+                                className={`rounded-lg border px-2.5 py-1 font-tabular text-[11px] font-medium transition-colors ${
+                                  active
+                                    ? 'border-amber-400 bg-amber-500/20 text-amber-200'
+                                    : 'border-stone-700 bg-stone-900/70 text-stone-300 hover:border-amber-500/40'
+                                }`}
+                              >
+                                {preset.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
                   {/* 3D Vitrine, Spotlights & Velvet Stanchions */}
                   <div className="rounded-xl border border-amber-500/25 bg-black/30 p-5 space-y-3">
                     <div>
@@ -4751,7 +4863,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                                       : 'border-stone-700 bg-stone-900/80 text-stone-300 hover:border-amber-500/40'
                                   }`}
                                 >
-                                  Tự động xoay 360° (lắc trái phải)
+                                  Tự động xoay 360°
                                 </button>
                                 <button
                                   type="button"
