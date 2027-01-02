@@ -45,13 +45,16 @@ import {
 } from '../data/defaultMuseumData';
 import {
   EXTERNAL_3D_FIELD_KEY,
+  ExhibitAutoRotateMode,
   classifyExternal3dUrl,
+  getExhibitAutoRotateMode,
   getExhibitExternal3dUrl,
   getExhibitScratchLevel,
   getExhibitTurntableOffset,
   getExhibitVintageWear,
   getExhibitVitrineScale,
   isHiddenInternalCustomField,
+  setExhibitAutoRotateMode,
   setExhibitExternal3dUrl,
   setExhibitScratchLevel,
   setExhibitTurntableOffset,
@@ -79,6 +82,7 @@ import {
 } from '../lib/driveService';
 import { googleLogout, googleSignInForDrive } from '../lib/firebase';
 import {
+  applySharedAutoRotateToAllExhibits,
   applySharedLightingToAllExhibits,
   deleteExhibitDoc,
   deleteGuestbookEntry,
@@ -237,6 +241,11 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     type: 'ok' | 'err';
     text: string;
   } | null>(null);
+  const [applyingAllAutoRotate, setApplyingAllAutoRotate] = useState(false);
+  const [applyAllAutoRotateMsg, setApplyAllAutoRotateMsg] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
   const [newFieldLabel, setNewFieldLabel] = useState('');
   const [newFieldStyle, setNewFieldStyle] = useState<TextStyleConfig>({
     fontSize: 12,
@@ -277,6 +286,7 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       exhibitLightingKeyIntensity: source.exhibitLightingKeyIntensity,
       exhibitLightingAmbientIntensity: source.exhibitLightingAmbientIntensity,
       exhibitLightingWarmth: source.exhibitLightingWarmth,
+      exhibitDefaultAutoRotate: source.exhibitDefaultAutoRotate,
       vitrineLightingPreset: source.vitrineLightingPreset,
       vitrineSpotIntensity: source.vitrineSpotIntensity,
       vitrineModelReflection: source.vitrineModelReflection,
@@ -471,6 +481,66 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       });
     } finally {
       setApplyingAllExhibitLight(false);
+    }
+  }, [exhibits, firebaseUser]);
+
+  const handleApplySharedAutoRotateToAllExhibits = useCallback(async () => {
+    const defaultRotate = draftSettingsRef.current.exhibitDefaultAutoRotate !== false;
+    const overridden = exhibits.filter((ex) => getExhibitAutoRotateMode(ex) !== 'inherit');
+    const outOfSync = exhibits.filter(
+      (ex) =>
+        getExhibitAutoRotateMode(ex) !== 'inherit' ||
+        (ex.autoRotateOnOpen !== false) !== defaultRotate
+    );
+    if (!firebaseUser) {
+      setApplyAllAutoRotateMsg({
+        type: 'err',
+        text: 'Hãy đăng nhập Google ở thanh trên trước khi áp dụng đồng loạt lên Đám mây.',
+      });
+      return;
+    }
+    if (outOfSync.length === 0) {
+      setApplyAllAutoRotateMsg({
+        type: 'ok',
+        text: `Tất cả ${exhibits.length} thiết bị đều đã theo chế độ xoay chung (${
+          defaultRotate ? 'Tự động xoay 360°' : 'Không tự xoay'
+        }).`,
+      });
+      return;
+    }
+
+    setApplyingAllAutoRotate(true);
+    setApplyAllAutoRotateMsg(null);
+    try {
+      const result = await applySharedAutoRotateToAllExhibits(outOfSync, defaultRotate);
+      if (result.failed > 0) {
+        setApplyAllAutoRotateMsg({
+          type: 'err',
+          text: `Đã đồng bộ ${result.updated} thiết bị, còn ${result.failed} thiết bị chưa cập nhật được.`,
+        });
+      } else {
+        setApplyAllAutoRotateMsg({
+          type: 'ok',
+          text:
+            overridden.length > 0
+              ? `Đã chuyển ${overridden.length} thiết bị chỉnh riêng về dùng chung chế độ ${
+                  defaultRotate ? 'Tự động xoay 360°' : 'Không tự xoay'
+                } (${exhibits.length}/${exhibits.length} đồng bộ).`
+              : `Đã đồng bộ chế độ ${
+                  defaultRotate ? 'Tự động xoay 360°' : 'Không tự xoay'
+                } cho ${exhibits.length}/${exhibits.length} thiết bị.`,
+        });
+      }
+    } catch (err) {
+      setApplyAllAutoRotateMsg({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Không thể đồng bộ chế độ xoay cho toàn bộ thiết bị.',
+      });
+    } finally {
+      setApplyingAllAutoRotate(false);
     }
   }, [exhibits, firebaseUser]);
 
@@ -2964,17 +3034,37 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           Chế độ xoay khi bấm vào xem thiết bị
                         </label>
                         <select
-                          value={editingExhibit.autoRotateOnOpen !== false ? 'auto' : 'static'}
-                          onChange={(e) =>
+                          value={getExhibitAutoRotateMode(editingExhibit)}
+                          onChange={(e) => {
+                            const mode = e.target.value as ExhibitAutoRotateMode;
+                            const nextAutoRotate =
+                              mode === 'auto'
+                                ? true
+                                : mode === 'static'
+                                ? false
+                                : draftSettings.exhibitDefaultAutoRotate !== false;
                             setEditingExhibit({
                               ...editingExhibit,
-                              autoRotateOnOpen: e.target.value === 'auto',
-                            })
-                          }
+                              autoRotateOnOpen: nextAutoRotate,
+                              customFields: setExhibitAutoRotateMode(
+                                editingExhibit.customFields || [],
+                                mode
+                              ),
+                            });
+                          }}
                           className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
                         >
-                          <option value="auto">Tự động xoay 360° khi bấm vào xem</option>
-                          <option value="static">Không tự xoay (chỉ xoay khi khách tự kéo chuột)</option>
+                          <option value="inherit">
+                            Theo cài đặt chung tất cả thiết bị (Đang chọn:{' '}
+                            {draftSettings.exhibitDefaultAutoRotate !== false
+                              ? 'Tự động xoay 360°'
+                              : 'Không tự xoay'}
+                            )
+                          </option>
+                          <option value="auto">Riêng thiết bị này: Tự động xoay 360°</option>
+                          <option value="static">
+                            Riêng thiết bị này: Không tự xoay (chỉ xoay khi khách tự kéo chuột)
+                          </option>
                         </select>
                       </div>
                     </div>
@@ -4580,10 +4670,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                         <div className="flex flex-wrap items-start justify-between gap-3 border-b border-amber-500/25 pb-4">
                           <div>
                             <h4 className="font-editorial text-lg font-semibold text-amber-100">
-                              Phần 2 · Ánh sáng áp dụng chung cho TẤT CẢ Thiết bị (3D / 360°)
+                              Phần 2 · Ánh sáng &amp; Tự xoay áp dụng chung cho TẤT CẢ Thiết bị (3D / 360°)
                             </h4>
                             <p className="mt-1 text-xs text-stone-300">
-                              Chỉnh một lần ở đây để đồng bộ đèn cho toàn bộ thiết bị trong phòng trưng bày khi khách bấm vào xem mà không cần mở từng cái chỉnh.
+                              Chỉnh một lần ở đây để đồng bộ đèn và chế độ tự xoay cho toàn bộ thiết bị khi khách bấm vào xem; muốn thiết bị nào khác thì vào chỉnh riêng thiết bị đó.
                             </p>
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
@@ -4623,6 +4713,113 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             </button>
                           </div>
                         </div>
+
+                        {/* Global Auto-Rotate Control for All Exhibits */}
+                        {(() => {
+                          const globalAutoRotate = draftSettings.exhibitDefaultAutoRotate !== false;
+                          const rotateOverrides = exhibits.filter(
+                            (ex) => getExhibitAutoRotateMode(ex) !== 'inherit'
+                          );
+                          const rotateSyncedCount = exhibits.length - rotateOverrides.length;
+                          return (
+                            <div className="space-y-3 rounded-xl border border-amber-500/30 bg-black/35 p-4">
+                              <div className="flex flex-wrap items-start justify-between gap-3">
+                                <div>
+                                  <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+                                    Chế độ tự xoay chung khi bấm vào xem thiết bị
+                                  </h5>
+                                  <p className="mt-1 text-[11px] text-stone-400">
+                                    Áp dụng mặc định cho mọi thiết bị 3D (.GLB) và video xoay 360°. Muốn riêng thiết bị nào xoay khác thì mở thiết bị đó lên chỉnh riêng.
+                                  </p>
+                                </div>
+                                <span className="rounded border border-emerald-500/30 bg-emerald-950/30 px-2.5 py-1 font-tabular text-[11px] font-medium text-emerald-200">
+                                  {rotateSyncedCount}/{exhibits.length} thiết bị đang theo mặc định chung
+                                </span>
+                              </div>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    applyAndAutoSaveExhibitLighting(
+                                      { exhibitDefaultAutoRotate: true },
+                                      true
+                                    )
+                                  }
+                                  className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                                    globalAutoRotate
+                                      ? 'border-amber-400 bg-amber-500/25 text-amber-100'
+                                      : 'border-stone-700 bg-stone-900/80 text-stone-300 hover:border-amber-500/40'
+                                  }`}
+                                >
+                                  Tự động xoay 360° (lắc trái phải)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    applyAndAutoSaveExhibitLighting(
+                                      { exhibitDefaultAutoRotate: false },
+                                      true
+                                    )
+                                  }
+                                  className={`rounded-lg border px-3.5 py-2 text-xs font-semibold transition-colors ${
+                                    !globalAutoRotate
+                                      ? 'border-amber-400 bg-amber-500/25 text-amber-100'
+                                      : 'border-stone-700 bg-stone-900/80 text-stone-300 hover:border-amber-500/40'
+                                  }`}
+                                >
+                                  Không tự xoay (chỉ xoay khi kéo chuột)
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => void handleApplySharedAutoRotateToAllExhibits()}
+                                  disabled={applyingAllAutoRotate}
+                                  className="ml-auto flex items-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/15 px-3 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-500/25 disabled:opacity-60"
+                                >
+                                  <RefreshCw
+                                    className={`h-3.5 w-3.5 ${
+                                      applyingAllAutoRotate ? 'animate-spin' : ''
+                                    }`}
+                                  />
+                                  <span>
+                                    {rotateOverrides.length > 0
+                                      ? `Áp dụng xoay chung cho tất cả (${rotateOverrides.length} đang chỉnh riêng)`
+                                      : `Đồng bộ xoay (${rotateSyncedCount}/${exhibits.length})`}
+                                  </span>
+                                </button>
+                              </div>
+                              {rotateOverrides.length > 0 && (
+                                <p className="text-[11px] text-amber-100/90">
+                                  Có <strong className="font-tabular">{rotateOverrides.length}</strong>{' '}
+                                  thiết bị đang chỉnh xoay riêng:{' '}
+                                  <span className="text-stone-300">
+                                    {rotateOverrides
+                                      .map(
+                                        (ex) =>
+                                          `${ex.title} (${
+                                            getExhibitAutoRotateMode(ex) === 'auto'
+                                              ? 'Tự xoay'
+                                              : 'Đứng yên'
+                                          })`
+                                      )
+                                      .join(', ')}
+                                  </span>
+                                  .
+                                </p>
+                              )}
+                              {applyAllAutoRotateMsg && (
+                                <div
+                                  className={`rounded-lg border px-3 py-2 text-xs ${
+                                    applyAllAutoRotateMsg.type === 'ok'
+                                      ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200'
+                                      : 'border-red-500/40 bg-red-950/40 text-red-200'
+                                  }`}
+                                >
+                                  {applyAllAutoRotateMsg.text}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
 
                         {/* Mode Toggle */}
                         <div className="flex flex-wrap items-center gap-2">
@@ -5205,7 +5402,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                             ({draftSettings.exhibitLightingCustomEnabled
                               ? 'tách riêng khỏi đèn Đại sảnh'
                               : 'đang theo đèn Đại sảnh'}
-                            ) · <span className="font-tabular">{syncedCount}/{exhibits.length}</span> thiết bị đồng bộ.
+                            ) · <span className="font-tabular">{syncedCount}/{exhibits.length}</span> thiết bị đồng bộ đèn · Xoay mặc định:{' '}
+                            <strong className="text-amber-200">
+                              {draftSettings.exhibitDefaultAutoRotate !== false
+                                ? 'Tự động xoay 360°'
+                                : 'Không tự xoay'}
+                            </strong>
+                            .
                           </p>
                         </div>
                         <div className="flex flex-wrap items-center gap-2">

@@ -28,6 +28,7 @@ import {
   getExhibitTurntableOffset,
   getExhibitVintageWear,
   isHiddenInternalCustomField,
+  resolveExhibitAutoRotate,
 } from '../lib/external3d';
 import { loadGlbArrayBufferWithChunks } from '../lib/glbLoader';
 import {
@@ -63,6 +64,7 @@ interface MuseumViewer3DProps {
     | 'exhibitLightingKeyIntensity'
     | 'exhibitLightingAmbientIntensity'
     | 'exhibitLightingWarmth'
+    | 'exhibitDefaultAutoRotate'
   >;
   origin?: 'lobby' | 'exhibits';
   isMusicPlaying: boolean;
@@ -754,8 +756,13 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   const vintageWear = useMemo(() => getExhibitVintageWear(exhibit), [exhibit]);
   const scratchLevel = useMemo(() => getExhibitScratchLevel(exhibit), [exhibit]);
 
+  const defaultExhibitAutoRotate = useMemo(
+    () => resolveExhibitAutoRotate(exhibit, lightingSettings.exhibitDefaultAutoRotate !== false),
+    [exhibit, lightingSettings.exhibitDefaultAutoRotate]
+  );
+
   const [autoRotate, setAutoRotate] = useState(
-    isGuidedTourActive || exhibit.autoRotateOnOpen !== false
+    isGuidedTourActive || defaultExhibitAutoRotate
   );
   const [turntableZoom, setTurntableZoom] = useState(1);
   const [activePreset, setActivePreset] = useState<ExhibitLightingPreset>(configuredPreset);
@@ -783,9 +790,9 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   useEffect(() => {
     setActivePreset(configuredPreset);
     setUsePresetDefaults(false);
-    setAutoRotate(isGuidedTourActive || exhibit.autoRotateOnOpen !== false);
+    setAutoRotate(isGuidedTourActive || defaultExhibitAutoRotate);
     setTurntableZoom(1);
-  }, [configuredPreset, exhibit.id, exhibit.autoRotateOnOpen, isGuidedTourActive]);
+  }, [configuredPreset, exhibit.id, defaultExhibitAutoRotate, isGuidedTourActive]);
 
   const paintingsKey = useMemo(() => {
     const src =

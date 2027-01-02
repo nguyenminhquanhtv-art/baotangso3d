@@ -115,6 +115,7 @@ export interface MuseumSettings {
   exhibitLightingKeyIntensity?: number;
   exhibitLightingAmbientIntensity?: number;
   exhibitLightingWarmth?: LightingWarmth;
+  exhibitDefaultAutoRotate?: boolean;
   vitrineLightingPreset?: VitrineLightingPreset;
   vitrineSpotIntensity?: number;
   vitrineModelReflection?: number;

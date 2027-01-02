@@ -27,6 +27,7 @@ import {
   sanitizeLightingWarmth,
   sanitizeVitrineLightingPreset,
 } from './lightingPresets';
+import { setExhibitAutoRotateMode } from './external3d';
 import {
   MuseumExhibit,
   MuseumSettings,
@@ -387,6 +388,10 @@ export function subscribeMuseumSettings(
           rawExhibitLighting?.warmth,
           sanitizeLightingWarmth(raw.lightingWarmth, DEFAULT_MUSEUM_SETTINGS.lightingWarmth)
         ),
+        exhibitDefaultAutoRotate:
+          rawExhibitLighting?.autoRotate === undefined
+            ? true
+            : Boolean(rawExhibitLighting.autoRotate),
         vitrineLightingPreset: sanitizeVitrineLightingPreset(
           rawVitrineLighting?.preset,
           DEFAULT_MUSEUM_SETTINGS.vitrineLightingPreset || 'vitrine-pinspot'
@@ -831,6 +836,7 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
           settings.exhibitLightingWarmth,
           settings.lightingWarmth || DEFAULT_MUSEUM_SETTINGS.lightingWarmth
         ),
+        autoRotate: settings.exhibitDefaultAutoRotate !== false,
       };
       nextStyles._tetConfig = {
         flower: settings.tetFlowerType === 'dao' ? 'dao' : 'mai',
@@ -926,6 +932,7 @@ export async function saveExhibitLightingSettings(
       settings.exhibitLightingWarmth,
       sanitizeLightingWarmth(settings.lightingWarmth, DEFAULT_MUSEUM_SETTINGS.lightingWarmth)
     ),
+    autoRotate: settings.exhibitDefaultAutoRotate !== false,
   };
 
   try {
@@ -950,6 +957,40 @@ export async function applySharedLightingToAllExhibits(
     try {
       await updateDoc(doc(db, EXHIBITS_COLLECTION, safeId), {
         lightingPreset: 'inherit',
+        updatedAt: serverTimestamp(),
+      });
+      updated++;
+    } catch {
+      failed++;
+    }
+  }
+  return { updated, failed };
+}
+
+export async function applySharedAutoRotateToAllExhibits(
+  exhibits: MuseumExhibit[],
+  defaultAutoRotate: boolean
+): Promise<{ updated: number; failed: number }> {
+  let updated = 0;
+  let failed = 0;
+  for (const ex of exhibits) {
+    const safeId = ex.id.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128);
+    if (!safeId) continue;
+    const nextFields = setExhibitAutoRotateMode(ex.customFields || [], 'inherit').slice(0, 15).map((cf) => {
+      const fs = sanitizeFontSize(cf.fontSize);
+      const col = sanitizeColorHex(cf.color);
+      return {
+        key: sanitizeString(cf.key, 64),
+        label: sanitizeString(cf.label, 100),
+        value: sanitizeString(cf.value, 300),
+        ...(fs !== undefined ? { fontSize: fs } : {}),
+        ...(col !== undefined ? { color: col } : {}),
+      };
+    });
+    try {
+      await updateDoc(doc(db, EXHIBITS_COLLECTION, safeId), {
+        autoRotateOnOpen: Boolean(defaultAutoRotate),
+        customFields: nextFields,
         updatedAt: serverTimestamp(),
       });
       updated++;

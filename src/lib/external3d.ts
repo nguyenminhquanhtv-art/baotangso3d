@@ -10,6 +10,8 @@ export const SCRATCH_LEVEL_FIELD_KEY = '_scratch_level';
 export const SCRATCH_LEVEL_FIELD_LABEL = 'Scratch Level';
 export const VITRINE_SCALE_FIELD_KEY = '_vitrine_scale';
 export const VITRINE_SCALE_FIELD_LABEL = 'Vitrine Scale';
+export const AUTO_ROTATE_MODE_FIELD_KEY = '_auto_rotate_mode';
+export const AUTO_ROTATE_MODE_FIELD_LABEL = 'Auto Rotate Mode';
 
 const MAX_CUSTOM_FIELDS = 15;
 
@@ -19,7 +21,8 @@ export function isHiddenInternalCustomField(key: string): boolean {
     key === TURNTABLE_POS_FIELD_KEY ||
     key === VINTAGE_WEAR_FIELD_KEY ||
     key === SCRATCH_LEVEL_FIELD_KEY ||
-    key === VITRINE_SCALE_FIELD_KEY
+    key === VITRINE_SCALE_FIELD_KEY ||
+    key === AUTO_ROTATE_MODE_FIELD_KEY
   );
 }
 
@@ -273,4 +276,39 @@ export function setExhibitVitrineScale(
     VITRINE_SCALE_FIELD_LABEL,
     String(scale)
   );
+}
+
+export type ExhibitAutoRotateMode = 'inherit' | 'auto' | 'static';
+
+export function getExhibitAutoRotateMode(
+  exhibit: Pick<MuseumExhibit, 'customFields'>
+): ExhibitAutoRotateMode {
+  const found = (exhibit.customFields || []).find(
+    (cf) => cf.key === AUTO_ROTATE_MODE_FIELD_KEY
+  );
+  if (found?.value === 'auto') return 'auto';
+  if (found?.value === 'static') return 'static';
+  return 'inherit';
+}
+
+export function setExhibitAutoRotateMode(
+  fields: CustomFieldValue[],
+  mode: ExhibitAutoRotateMode
+): CustomFieldValue[] {
+  return upsertInternalCustomField(
+    fields,
+    AUTO_ROTATE_MODE_FIELD_KEY,
+    AUTO_ROTATE_MODE_FIELD_LABEL,
+    mode === 'inherit' ? '' : mode
+  );
+}
+
+export function resolveExhibitAutoRotate(
+  exhibit: Pick<MuseumExhibit, 'customFields'>,
+  globalDefaultAutoRotate = true
+): boolean {
+  const mode = getExhibitAutoRotateMode(exhibit);
+  if (mode === 'auto') return true;
+  if (mode === 'static') return false;
+  return Boolean(globalDefaultAutoRotate);
 }
