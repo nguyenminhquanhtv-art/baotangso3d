@@ -278,6 +278,87 @@ export interface ComputedViewerLighting {
   bgHex: number;
 }
 
+export function resolveExhibitBaseLighting(
+  settings?: Pick<
+    MuseumSettings,
+    | 'lightingPreset'
+    | 'lightingExposure'
+    | 'lightingKeyIntensity'
+    | 'lightingAmbientIntensity'
+    | 'lightingWarmth'
+    | 'exhibitLightingCustomEnabled'
+    | 'exhibitLightingPreset'
+    | 'exhibitLightingExposure'
+    | 'exhibitLightingKeyIntensity'
+    | 'exhibitLightingAmbientIntensity'
+    | 'exhibitLightingWarmth'
+  >
+): Pick<
+  MuseumSettings,
+  | 'lightingPreset'
+  | 'lightingExposure'
+  | 'lightingKeyIntensity'
+  | 'lightingAmbientIntensity'
+  | 'lightingWarmth'
+> {
+  const hallPreset = sanitizeLightingPreset(settings?.lightingPreset, 'antique-spot');
+  const hallDefaults = LIGHTING_PRESETS[hallPreset].recommended;
+  const hallExposure = clampLightingNumber(
+    settings?.lightingExposure,
+    0.45,
+    1.35,
+    hallDefaults.exposure
+  );
+  const hallKey = clampLightingNumber(
+    settings?.lightingKeyIntensity,
+    0.2,
+    2.2,
+    hallDefaults.keyIntensity
+  );
+  const hallAmbient = clampLightingNumber(
+    settings?.lightingAmbientIntensity,
+    0.05,
+    1.1,
+    hallDefaults.ambientIntensity
+  );
+  const hallWarmth = sanitizeLightingWarmth(settings?.lightingWarmth, hallDefaults.warmth);
+
+  if (!settings?.exhibitLightingCustomEnabled) {
+    return {
+      lightingPreset: hallPreset,
+      lightingExposure: hallExposure,
+      lightingKeyIntensity: hallKey,
+      lightingAmbientIntensity: hallAmbient,
+      lightingWarmth: hallWarmth,
+    };
+  }
+
+  const exPreset = sanitizeLightingPreset(settings.exhibitLightingPreset, hallPreset);
+  const exDefaults = LIGHTING_PRESETS[exPreset].recommended;
+  return {
+    lightingPreset: exPreset,
+    lightingExposure: clampLightingNumber(
+      settings.exhibitLightingExposure,
+      0.45,
+      1.35,
+      exDefaults.exposure
+    ),
+    lightingKeyIntensity: clampLightingNumber(
+      settings.exhibitLightingKeyIntensity,
+      0.2,
+      2.2,
+      exDefaults.keyIntensity
+    ),
+    lightingAmbientIntensity: clampLightingNumber(
+      settings.exhibitLightingAmbientIntensity,
+      0.05,
+      1.1,
+      exDefaults.ambientIntensity
+    ),
+    lightingWarmth: sanitizeLightingWarmth(settings.exhibitLightingWarmth, exDefaults.warmth),
+  };
+}
+
 export function computeViewerLighting(
   presetId: ExhibitLightingPreset,
   settings?: Pick<

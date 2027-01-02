@@ -64,6 +64,7 @@ import {
   LIGHTING_WARMTH_OPTIONS,
   VITRINE_LIGHTING_PRESETS,
   VITRINE_LIGHTING_PRESET_ORDER,
+  resolveExhibitBaseLighting,
 } from '../lib/lightingPresets';
 import {
   DriveApiDisabledError,
@@ -78,11 +79,13 @@ import {
 } from '../lib/driveService';
 import { googleLogout, googleSignInForDrive } from '../lib/firebase';
 import {
+  applySharedLightingToAllExhibits,
   deleteExhibitDoc,
   deleteGuestbookEntry,
   getVietnamDateKey,
   resetAllVisitStats,
   saveExhibit,
+  saveExhibitLightingSettings,
   saveLightingSettings,
   saveMuseumSettings,
   seedDefaultCollectionToCloud,
@@ -227,6 +230,13 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
   const lightingAutoSaveTimerRef = useRef<number | null>(null);
   const lightingEditSeqRef = useRef(0);
   const lightingDirtyRef = useRef(false);
+  const exhibitLightingAutoSaveTimerRef = useRef<number | null>(null);
+  const exhibitLightingDirtyRef = useRef(false);
+  const [applyingAllExhibitLight, setApplyingAllExhibitLight] = useState(false);
+  const [applyAllExhibitLightMsg, setApplyAllExhibitLightMsg] = useState<{
+    type: 'ok' | 'err';
+    text: string;
+  } | null>(null);
   const [newFieldLabel, setNewFieldLabel] = useState('');
   const [newFieldStyle, setNewFieldStyle] = useState<TextStyleConfig>({
     fontSize: 12,
@@ -261,6 +271,12 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
       lightingKeyIntensity: source.lightingKeyIntensity,
       lightingAmbientIntensity: source.lightingAmbientIntensity,
       lightingWarmth: source.lightingWarmth,
+      exhibitLightingCustomEnabled: source.exhibitLightingCustomEnabled,
+      exhibitLightingPreset: source.exhibitLightingPreset,
+      exhibitLightingExposure: source.exhibitLightingExposure,
+      exhibitLightingKeyIntensity: source.exhibitLightingKeyIntensity,
+      exhibitLightingAmbientIntensity: source.exhibitLightingAmbientIntensity,
+      exhibitLightingWarmth: source.exhibitLightingWarmth,
       vitrineLightingPreset: source.vitrineLightingPreset,
       vitrineSpotIntensity: source.vitrineSpotIntensity,
       vitrineModelReflection: source.vitrineModelReflection,
@@ -273,9 +289,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
 
   useEffect(() => {
     setDraftSettings((prev) => {
-      const next = lightingDirtyRef.current
-        ? { ...settings, ...extractLightingPatch(prev) }
-        : settings;
+      const next =
+        lightingDirtyRef.current || exhibitLightingDirtyRef.current
+          ? { ...settings, ...extractLightingPatch(prev) }
+          : settings;
       draftSettingsRef.current = next;
       return next;
     });
@@ -289,6 +306,9 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     return () => {
       if (lightingAutoSaveTimerRef.current !== null) {
         window.clearTimeout(lightingAutoSaveTimerRef.current);
+      }
+      if (exhibitLightingAutoSaveTimerRef.current !== null) {
+        window.clearTimeout(exhibitLightingAutoSaveTimerRef.current);
       }
     };
   }, []);
@@ -345,6 +365,114 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
     },
     [extractLightingPatch, firebaseUser, onLiveLightingPreview]
   );
+
+  const applyAndAutoSaveExhibitLighting = useCallback(
+    (patch: Partial<MuseumSettings>, immediate = false) => {
+      const nextSettings: MuseumSettings = {
+        ...draftSettingsRef.current,
+        ...patch,
+      };
+      draftSettingsRef.current = nextSettings;
+      exhibitLightingDirtyRef.current = true;
+      const seq = ++lightingEditSeqRef.current;
+
+      setDraftSettings(nextSettings);
+      onLiveLightingPreview?.(extractLightingPatch(nextSettings));
+
+      if (exhibitLightingAutoSaveTimerRef.current !== null) {
+        window.clearTimeout(exhibitLightingAutoSaveTimerRef.current);
+        exhibitLightingAutoSaveTimerRef.current = null;
+      }
+
+      if (!firebaseUser) {
+        setLightingAutoSaveState('preview-only');
+        setLightingAutoSaveError(
+          'Đang xem trước trực tiếp 3D (đăng nhập Google ở thanh trên để tự lưu cấu hình lên đám mây).'
+        );
+        return;
+      }
+
+      setLightingAutoSaveState('saving');
+      setLightingAutoSaveError(null);
+
+      exhibitLightingAutoSaveTimerRef.current = window.setTimeout(async () => {
+        exhibitLightingAutoSaveTimerRef.current = null;
+        try {
+          if (settingsInCloud) {
+            await saveExhibitLightingSettings(nextSettings, firebaseUser.uid);
+          } else {
+            await saveMuseumSettings(nextSettings, firebaseUser.uid);
+          }
+          if (lightingEditSeqRef.current === seq) {
+            exhibitLightingDirtyRef.current = false;
+            if (!lightingDirtyRef.current) {
+              onLiveLightingPreview?.(null);
+            }
+            setLightingAutoSaveState('saved');
+            setLightingAutoSaveError(null);
+          }
+        } catch (err) {
+          if (lightingEditSeqRef.current === seq) {
+            exhibitLightingDirtyRef.current = false;
+            setLightingAutoSaveState('error');
+            setLightingAutoSaveError(
+              err instanceof Error
+                ? err.message
+                : 'Không thể tự lưu cấu hình đèn chung cho các thiết bị.'
+            );
+          }
+        }
+      }, immediate ? 120 : 380);
+    },
+    [extractLightingPatch, firebaseUser, onLiveLightingPreview, settingsInCloud]
+  );
+
+  const handleApplySharedLightingToAllExhibits = useCallback(async () => {
+    const overridden = exhibits.filter(
+      (ex) => ex.lightingPreset && ex.lightingPreset !== 'inherit'
+    );
+    if (!firebaseUser) {
+      setApplyAllExhibitLightMsg({
+        type: 'err',
+        text: 'Hãy đăng nhập Google ở thanh trên trước khi áp dụng đồng loạt lên Đám mây.',
+      });
+      return;
+    }
+    if (overridden.length === 0) {
+      setApplyAllExhibitLightMsg({
+        type: 'ok',
+        text: `Tất cả ${exhibits.length} thiết bị đều đã dùng chung cấu hình đèn này rồi.`,
+      });
+      return;
+    }
+
+    setApplyingAllExhibitLight(true);
+    setApplyAllExhibitLightMsg(null);
+    try {
+      const result = await applySharedLightingToAllExhibits(overridden.map((ex) => ex.id));
+      if (result.failed > 0) {
+        setApplyAllExhibitLightMsg({
+          type: 'err',
+          text: `Đã đồng bộ ${result.updated} thiết bị, còn ${result.failed} thiết bị chưa cập nhật được.`,
+        });
+      } else {
+        setApplyAllExhibitLightMsg({
+          type: 'ok',
+          text: `Đã chuyển ${result.updated} thiết bị về dùng chung đèn thiết bị (tổng ${exhibits.length}/${exhibits.length} đồng bộ).`,
+        });
+      }
+    } catch (err) {
+      setApplyAllExhibitLightMsg({
+        type: 'err',
+        text:
+          err instanceof Error
+            ? err.message
+            : 'Không thể đồng bộ cấu hình đèn cho toàn bộ thiết bị.',
+      });
+    } finally {
+      setApplyingAllExhibitLight(false);
+    }
+  }, [exhibits, firebaseUser]);
 
   const renderLightingAutoSaveBadge = () => {
     if (lightingAutoSaveState === 'saving') {
@@ -2818,8 +2946,10 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                           className="mt-1.5 w-full rounded-lg border border-stone-700 bg-black/50 px-3 py-2 text-xs text-white outline-none focus:border-amber-500"
                         >
                           <option value="inherit">
-                            Theo cấu hình đánh đèn chung của Bảo tàng (Đang chọn:{' '}
-                            {LIGHTING_PRESETS[draftSettings.lightingPreset]?.shortLabel || 'Đèn rọi Cổ vật'})
+                            Theo đèn chung áp dụng cho tất cả thiết bị (Đang chọn:{' '}
+                            {LIGHTING_PRESETS[resolveExhibitBaseLighting(draftSettings).lightingPreset]
+                              ?.shortLabel || 'Đèn rọi Cổ vật'}
+                            {draftSettings.exhibitLightingCustomEnabled ? ' · Tách riêng' : ''})
                           </option>
                           {LIGHTING_PRESET_ORDER.map((presetId) => (
                             <option key={presetId} value={presetId}>
@@ -4196,12 +4326,23 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800 pb-3">
                       <div>
                         <h4 className="font-editorial text-lg font-semibold text-amber-100">
-                          Phần 1 · Ánh sáng Tổng thể Bảo tàng (Đại sảnh, Phòng Tranh, Thiết bị &amp; 360°)
+                          Phần 1 · Ánh sáng Đại sảnh &amp; Không gian (Đại sảnh, Phòng Tranh, Hành lang)
                         </h4>
                         <p className="text-xs text-stone-400">
                           Chọn kiểu đánh đèn không gian chung và điều chỉnh phơi sáng, đèn rọi chính, ánh sáng môi trường.
                         </p>
                       </div>
+                      <span
+                        className={`rounded px-2.5 py-1 text-[11px] font-medium ${
+                          draftSettings.exhibitLightingCustomEnabled
+                            ? 'bg-stone-800 text-stone-300'
+                            : 'bg-amber-500/20 text-amber-200'
+                        }`}
+                      >
+                        {draftSettings.exhibitLightingCustomEnabled
+                          ? 'Chỉ chỉnh Đại sảnh & Không gian (Thiết bị dùng Phần 2)'
+                          : 'Đang dùng chung cho cả Thiết bị 3D'}
+                      </span>
                     </div>
 
                     {/* 5 Museum Lighting Style Cards */}
@@ -4396,6 +4537,363 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {/* SECTION B: SHARED GLOBAL LIGHTING FOR ALL EXHIBITS */}
+                  {(() => {
+                    const sharedExhibitLight = resolveExhibitBaseLighting(draftSettings);
+                    const isCustomExhibitLight = Boolean(draftSettings.exhibitLightingCustomEnabled);
+                    const overriddenExhibits = exhibits.filter(
+                      (ex) => ex.lightingPreset && ex.lightingPreset !== 'inherit'
+                    );
+                    const syncedCount = exhibits.length - overriddenExhibits.length;
+
+                    const updateSharedExhibitPatch = (
+                      patch: {
+                        preset?: ExhibitLightingPreset;
+                        exposure?: number;
+                        keyIntensity?: number;
+                        ambientIntensity?: number;
+                        warmth?: MuseumSettings['lightingWarmth'];
+                      },
+                      immediate = false
+                    ) => {
+                      applyAndAutoSaveExhibitLighting(
+                        {
+                          exhibitLightingCustomEnabled: true,
+                          exhibitLightingPreset:
+                            patch.preset ?? sharedExhibitLight.lightingPreset,
+                          exhibitLightingExposure:
+                            patch.exposure ?? sharedExhibitLight.lightingExposure,
+                          exhibitLightingKeyIntensity:
+                            patch.keyIntensity ?? sharedExhibitLight.lightingKeyIntensity,
+                          exhibitLightingAmbientIntensity:
+                            patch.ambientIntensity ?? sharedExhibitLight.lightingAmbientIntensity,
+                          exhibitLightingWarmth:
+                            patch.warmth ?? sharedExhibitLight.lightingWarmth,
+                        },
+                        immediate
+                      );
+                    };
+
+                    return (
+                      <div className="space-y-5 rounded-2xl border border-amber-500/35 bg-amber-950/10 p-5">
+                        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-amber-500/25 pb-4">
+                          <div>
+                            <h4 className="font-editorial text-lg font-semibold text-amber-100">
+                              Phần 2 · Ánh sáng áp dụng chung cho TẤT CẢ Thiết bị (3D / 360°)
+                            </h4>
+                            <p className="mt-1 text-xs text-stone-300">
+                              Chỉnh một lần ở đây để đồng bộ đèn cho toàn bộ thiết bị trong phòng trưng bày khi khách bấm vào xem mà không cần mở từng cái chỉnh.
+                            </p>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const rec = LIGHTING_PRESETS['antique-spot'].recommended;
+                                updateSharedExhibitPatch(
+                                  {
+                                    preset: 'antique-spot',
+                                    exposure: rec.exposure,
+                                    keyIntensity: rec.keyIntensity,
+                                    ambientIntensity: rec.ambientIntensity,
+                                    warmth: rec.warmth,
+                                  },
+                                  true
+                                );
+                              }}
+                              className="rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 hover:bg-stone-800"
+                            >
+                              Khôi phục chuẩn đồ cổ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void handleApplySharedLightingToAllExhibits()}
+                              disabled={applyingAllExhibitLight}
+                              className="flex items-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-500/20 px-3.5 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/30 disabled:opacity-60"
+                            >
+                              <RefreshCw
+                                className={`h-3.5 w-3.5 ${applyingAllExhibitLight ? 'animate-spin' : ''}`}
+                              />
+                              <span>
+                                {overriddenExhibits.length > 0
+                                  ? `Áp dụng chung cho tất cả (${overriddenExhibits.length} thiết bị đang chỉnh riêng)`
+                                  : `Đã đồng bộ tất cả (${syncedCount}/${exhibits.length} thiết bị)`}
+                              </span>
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Mode Toggle */}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              applyAndAutoSaveExhibitLighting(
+                                { exhibitLightingCustomEnabled: false },
+                                true
+                              )
+                            }
+                            className={`rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors ${
+                              !isCustomExhibitLight
+                                ? 'border-amber-400 bg-amber-500/25 text-amber-100'
+                                : 'border-stone-700 bg-stone-900/80 text-stone-300 hover:border-amber-500/40'
+                            }`}
+                          >
+                            Dùng chung theo đèn Đại sảnh (Phần 1)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              applyAndAutoSaveExhibitLighting(
+                                {
+                                  exhibitLightingCustomEnabled: true,
+                                  exhibitLightingPreset: sharedExhibitLight.lightingPreset,
+                                  exhibitLightingExposure: sharedExhibitLight.lightingExposure,
+                                  exhibitLightingKeyIntensity:
+                                    sharedExhibitLight.lightingKeyIntensity,
+                                  exhibitLightingAmbientIntensity:
+                                    sharedExhibitLight.lightingAmbientIntensity,
+                                  exhibitLightingWarmth: sharedExhibitLight.lightingWarmth,
+                                },
+                                true
+                              )
+                            }
+                            className={`rounded-lg border px-3.5 py-2 text-xs font-medium transition-colors ${
+                              isCustomExhibitLight
+                                ? 'border-amber-400 bg-amber-500/25 text-amber-100'
+                                : 'border-stone-700 bg-stone-900/80 text-stone-300 hover:border-amber-500/40'
+                            }`}
+                          >
+                            Tách riêng đèn chung cho tất cả Thiết bị
+                          </button>
+                          <span className="ml-auto rounded border border-emerald-500/30 bg-emerald-950/30 px-2.5 py-1 font-tabular text-[11px] font-medium text-emerald-200">
+                            {syncedCount}/{exhibits.length} thiết bị đang theo đèn chung
+                          </span>
+                        </div>
+
+                        {overriddenExhibits.length > 0 && (
+                          <div className="rounded-xl border border-amber-500/30 bg-black/30 px-4 py-3 text-xs text-amber-100/90">
+                            Có <strong className="font-tabular">{overriddenExhibits.length}</strong>{' '}
+                            thiết bị đang đặt đèn riêng:{' '}
+                            <span className="text-stone-300">
+                              {overriddenExhibits.map((ex) => ex.title).join(', ')}
+                            </span>
+                            . Bấm nút <strong>Áp dụng chung cho tất cả</strong> ở trên để ghi đè về cùng một chuẩn.
+                          </div>
+                        )}
+
+                        {applyAllExhibitLightMsg && (
+                          <div
+                            className={`rounded-xl border px-4 py-2.5 text-xs ${
+                              applyAllExhibitLightMsg.type === 'ok'
+                                ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200'
+                                : 'border-red-500/40 bg-red-950/40 text-red-200'
+                            }`}
+                          >
+                            {applyAllExhibitLightMsg.text}
+                          </div>
+                        )}
+
+                        {/* Shared Exhibit Preset Cards */}
+                        <div className="space-y-2.5">
+                          <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+                            1. Kiểu đánh đèn chung cho tất cả thiết bị
+                          </h5>
+                          <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                            {LIGHTING_PRESET_ORDER.map((presetId) => {
+                              const preset = LIGHTING_PRESETS[presetId];
+                              const selected = sharedExhibitLight.lightingPreset === presetId;
+                              return (
+                                <button
+                                  key={`ex-${presetId}`}
+                                  type="button"
+                                  onClick={() =>
+                                    updateSharedExhibitPatch(
+                                      {
+                                        preset: presetId,
+                                        exposure: preset.recommended.exposure,
+                                        keyIntensity: preset.recommended.keyIntensity,
+                                        ambientIntensity: preset.recommended.ambientIntensity,
+                                        warmth: preset.recommended.warmth,
+                                      },
+                                      true
+                                    )
+                                  }
+                                  className={`flex flex-col rounded-xl border p-4 text-left transition-all ${
+                                    selected
+                                      ? 'border-amber-400 bg-amber-950/40 shadow-lg'
+                                      : 'border-stone-800 bg-[#1a1613] hover:border-amber-500/40'
+                                  }`}
+                                >
+                                  <div className="flex items-start justify-between gap-2">
+                                    <span className="font-editorial text-base font-semibold text-amber-100">
+                                      {preset.label}
+                                    </span>
+                                    <span
+                                      className={`shrink-0 rounded px-2 py-0.5 text-[10px] font-semibold ${
+                                        selected
+                                          ? 'bg-amber-400 text-stone-950'
+                                          : 'bg-stone-800 text-amber-300/90'
+                                      }`}
+                                    >
+                                      {selected ? 'Đang chọn' : preset.badge}
+                                    </span>
+                                  </div>
+                                  <p className="mt-2 text-xs leading-relaxed text-stone-300">
+                                    {preset.description}
+                                  </p>
+                                  <div className="mt-3 flex flex-wrap gap-3 border-t border-stone-800/80 pt-2.5 font-tabular text-[11px] text-stone-400">
+                                    <span>Phơi sáng: {preset.recommended.exposure.toFixed(2)}</span>
+                                    <span>Rọi: {preset.recommended.keyIntensity.toFixed(2)}</span>
+                                    <span>Nền: {preset.recommended.ambientIntensity.toFixed(2)}</span>
+                                  </div>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Shared Exhibit Fine-tuning Sliders & Warmth */}
+                        <div className="grid grid-cols-1 gap-5 rounded-xl border border-stone-800 bg-black/30 p-5 md:grid-cols-2">
+                          <div className="space-y-4">
+                            <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+                              2. Tinh chỉnh cường độ đèn chung thiết bị
+                            </h5>
+
+                            <div>
+                              <div className="flex items-center justify-between text-xs">
+                                <label className="font-medium text-stone-200">
+                                  Độ phơi sáng thiết bị (Exposure)
+                                </label>
+                                <span className="font-tabular font-semibold text-amber-300">
+                                  {sharedExhibitLight.lightingExposure.toFixed(2)}
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0.45}
+                                max={1.35}
+                                step={0.02}
+                                value={sharedExhibitLight.lightingExposure}
+                                onChange={(e) =>
+                                  updateSharedExhibitPatch({
+                                    exposure: parseFloat(e.target.value),
+                                  })
+                                }
+                                className="mt-2 w-full accent-amber-400"
+                              />
+                              <p className="mt-1 text-[11px] text-stone-400">
+                                Áp dụng cho toàn bộ thiết bị 3D (.GLB) và video xoay 360° khi mở xem.
+                              </p>
+                            </div>
+
+                            <div>
+                              <div className="flex items-center justify-between text-xs">
+                                <label className="font-medium text-stone-200">
+                                  Cường độ đèn rọi chính vào thiết bị
+                                </label>
+                                <span className="font-tabular font-semibold text-amber-300">
+                                  {sharedExhibitLight.lightingKeyIntensity.toFixed(2)}
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0.2}
+                                max={2.2}
+                                step={0.05}
+                                value={sharedExhibitLight.lightingKeyIntensity}
+                                onChange={(e) =>
+                                  updateSharedExhibitPatch({
+                                    keyIntensity: parseFloat(e.target.value),
+                                  })
+                                }
+                                className="mt-2 w-full accent-amber-400"
+                              />
+                              <p className="mt-1 text-[11px] text-stone-400">
+                                Tăng giảm độ nổi khối của đèn rọi trực tiếp trên thân máy và mặt kính.
+                              </p>
+                            </div>
+
+                            <div>
+                              <div className="flex items-center justify-between text-xs">
+                                <label className="font-medium text-stone-200">
+                                  Ánh sáng môi trường quanh thiết bị
+                                </label>
+                                <span className="font-tabular font-semibold text-amber-300">
+                                  {sharedExhibitLight.lightingAmbientIntensity.toFixed(2)}
+                                </span>
+                              </div>
+                              <input
+                                type="range"
+                                min={0.05}
+                                max={1.1}
+                                step={0.02}
+                                value={sharedExhibitLight.lightingAmbientIntensity}
+                                onChange={(e) =>
+                                  updateSharedExhibitPatch({
+                                    ambientIntensity: parseFloat(e.target.value),
+                                  })
+                                }
+                                className="mt-2 w-full accent-amber-400"
+                              />
+                              <p className="mt-1 text-[11px] text-stone-400">
+                                Giữ mức vừa phải để vẫn nhìn rõ chi tiết tối mà không làm bạc màu sơn cổ.
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="space-y-4">
+                            <h5 className="text-xs font-semibold uppercase tracking-wider text-amber-300/90">
+                              3. Nhiệt màu đèn chung thiết bị
+                            </h5>
+                            <div className="space-y-2.5">
+                              {LIGHTING_WARMTH_OPTIONS.map((opt) => {
+                                const active = sharedExhibitLight.lightingWarmth === opt.id;
+                                return (
+                                  <button
+                                    key={`ex-warmth-${opt.id}`}
+                                    type="button"
+                                    onClick={() =>
+                                      updateSharedExhibitPatch({ warmth: opt.id }, true)
+                                    }
+                                    className={`flex w-full items-center justify-between rounded-xl border px-4 py-3 text-left transition-colors ${
+                                      active
+                                        ? 'border-amber-400 bg-amber-950/35'
+                                        : 'border-stone-800 bg-[#1a1613] hover:border-amber-500/40'
+                                    }`}
+                                  >
+                                    <div className="flex items-center gap-3">
+                                      <span
+                                        className="h-5 w-5 shrink-0 rounded-full border border-white/25"
+                                        style={{ backgroundColor: opt.swatch }}
+                                      />
+                                      <div>
+                                        <p className="text-xs font-semibold text-stone-100">
+                                          {opt.label}
+                                        </p>
+                                        <p className="font-tabular text-[11px] text-stone-400">
+                                          Nhiệt màu {opt.kelvin}
+                                        </p>
+                                      </div>
+                                    </div>
+                                    {active && (
+                                      <span className="rounded bg-amber-400 px-2 py-0.5 text-[10px] font-semibold text-stone-950">
+                                        Đang bật
+                                      </span>
+                                    )}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                            <p className="rounded-lg border border-amber-500/20 bg-amber-950/20 p-3 text-xs leading-relaxed text-stone-300">
+                              Khi chỉnh riêng ở Phần 2 này, độ sáng Đại sảnh &amp; Hành lang ở Phần 1 vẫn giữ nguyên — chỉ ánh sáng khi mở xem các thiết bị thay đổi đồng loạt.
+                            </p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 
@@ -4685,6 +5183,68 @@ export const AdminPortal: React.FC<AdminPortalProps> = ({
                       </div>
                     </div>
                   </div>
+
+                  {/* Quick shortcut to shared global exhibit lighting */}
+                  {(() => {
+                    const sharedExhibitLight = resolveExhibitBaseLighting(draftSettings);
+                    const overriddenCount = exhibits.filter(
+                      (ex) => ex.lightingPreset && ex.lightingPreset !== 'inherit'
+                    ).length;
+                    const syncedCount = exhibits.length - overriddenCount;
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-500/30 bg-black/30 p-5">
+                        <div>
+                          <h4 className="font-editorial text-lg font-semibold text-amber-100">
+                            Đèn áp dụng chung cho TẤT CẢ Thiết bị (3D / 360°)
+                          </h4>
+                          <p className="mt-1 text-xs text-stone-300">
+                            Đang dùng kiểu{' '}
+                            <strong className="text-amber-200">
+                              {LIGHTING_PRESETS[sharedExhibitLight.lightingPreset]?.label}
+                            </strong>{' '}
+                            ({draftSettings.exhibitLightingCustomEnabled
+                              ? 'tách riêng khỏi đèn Đại sảnh'
+                              : 'đang theo đèn Đại sảnh'}
+                            ) · <span className="font-tabular">{syncedCount}/{exhibits.length}</span> thiết bị đồng bộ.
+                          </p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {overriddenCount > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => void handleApplySharedLightingToAllExhibits()}
+                              disabled={applyingAllExhibitLight}
+                              className="flex items-center gap-1.5 rounded-lg border border-amber-400/60 bg-amber-500/20 px-3.5 py-2 text-xs font-semibold text-amber-100 hover:bg-amber-500/30 disabled:opacity-60"
+                            >
+                              <RefreshCw
+                                className={`h-3.5 w-3.5 ${applyingAllExhibitLight ? 'animate-spin' : ''}`}
+                              />
+                              <span>Áp dụng chung cho tất cả ({overriddenCount})</span>
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab('lighting')}
+                            className="flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-950/40 px-3.5 py-2 text-xs font-medium text-amber-200 hover:bg-amber-950/70"
+                          >
+                            <Sun className="h-3.5 w-3.5" />
+                            <span>Chỉnh đèn chung cho tất cả thiết bị</span>
+                          </button>
+                        </div>
+                        {applyAllExhibitLightMsg && (
+                          <div
+                            className={`w-full rounded-xl border px-4 py-2.5 text-xs ${
+                              applyAllExhibitLightMsg.type === 'ok'
+                                ? 'border-emerald-500/40 bg-emerald-950/40 text-emerald-200'
+                                : 'border-red-500/40 bg-red-950/40 text-red-200'
+                            }`}
+                          >
+                            {applyAllExhibitLightMsg.text}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
 

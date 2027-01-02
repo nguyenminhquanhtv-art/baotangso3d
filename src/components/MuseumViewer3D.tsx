@@ -34,6 +34,7 @@ import {
   LIGHTING_PRESETS,
   LIGHTING_PRESET_ORDER,
   computeViewerLighting,
+  resolveExhibitBaseLighting,
 } from '../lib/lightingPresets';
 import { buildProceduralExhibit } from '../three/proceduralExhibits';
 import { applyVintageWearToObject3D } from '../three/vintageWear';
@@ -56,6 +57,12 @@ interface MuseumViewer3DProps {
     | 'lightingKeyIntensity'
     | 'lightingAmbientIntensity'
     | 'lightingWarmth'
+    | 'exhibitLightingCustomEnabled'
+    | 'exhibitLightingPreset'
+    | 'exhibitLightingExposure'
+    | 'exhibitLightingKeyIntensity'
+    | 'exhibitLightingAmbientIntensity'
+    | 'exhibitLightingWarmth'
   >;
   origin?: 'lobby' | 'exhibits';
   isMusicPlaying: boolean;
@@ -711,10 +718,29 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 }) => {
   const mountRef = useRef<HTMLDivElement | null>(null);
 
+  const exhibitBaseLighting = useMemo(
+    () => resolveExhibitBaseLighting(lightingSettings),
+    [
+      lightingSettings.lightingPreset,
+      lightingSettings.lightingExposure,
+      lightingSettings.lightingKeyIntensity,
+      lightingSettings.lightingAmbientIntensity,
+      lightingSettings.lightingWarmth,
+      lightingSettings.exhibitLightingCustomEnabled,
+      lightingSettings.exhibitLightingPreset,
+      lightingSettings.exhibitLightingExposure,
+      lightingSettings.exhibitLightingKeyIntensity,
+      lightingSettings.exhibitLightingAmbientIntensity,
+      lightingSettings.exhibitLightingWarmth,
+    ]
+  );
+  const exhibitBaseLightingRef = useRef(exhibitBaseLighting);
+  exhibitBaseLightingRef.current = exhibitBaseLighting;
+
   const configuredPreset: ExhibitLightingPreset =
     exhibit.lightingPreset && exhibit.lightingPreset !== 'inherit'
       ? exhibit.lightingPreset
-      : lightingSettings.lightingPreset;
+      : exhibitBaseLighting.lightingPreset;
 
   const hasGlbModel = Boolean(exhibit.glbUrl && exhibit.glbUrl.trim().length > 0);
   const hasTurntableVideo =
@@ -1843,7 +1869,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
     });
 
     const applyLightingRig = (presetId: ExhibitLightingPreset, useRecommended: boolean) => {
-      const cfg = computeViewerLighting(presetId, lightingSettings, useRecommended);
+      const cfg = computeViewerLighting(presetId, exhibitBaseLightingRef.current, useRecommended);
       renderer.toneMappingExposure = cfg.exposure;
       scene.environmentIntensity = cfg.environmentIntensity;
       scene.background = new THREE.Color(cfg.bgHex);
@@ -2051,11 +2077,11 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
   }, [
     activePreset,
     usePresetDefaults,
-    lightingSettings.lightingPreset,
-    lightingSettings.lightingExposure,
-    lightingSettings.lightingKeyIntensity,
-    lightingSettings.lightingAmbientIntensity,
-    lightingSettings.lightingWarmth,
+    exhibitBaseLighting.lightingPreset,
+    exhibitBaseLighting.lightingExposure,
+    exhibitBaseLighting.lightingKeyIntensity,
+    exhibitBaseLighting.lightingAmbientIntensity,
+    exhibitBaseLighting.lightingWarmth,
   ]);
 
   const handleCycleLightingPreset = () => {
@@ -2068,7 +2094,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
 
   const isSideBySideStage = hasTurntableVideo || hasExternal3dOnly;
   const turntableLight = isSideBySideStage
-    ? computeViewerLighting(activePreset, lightingSettings, usePresetDefaults)
+    ? computeViewerLighting(activePreset, exhibitBaseLighting, usePresetDefaults)
     : null;
   const turntableBgHex = turntableLight
     ? `#${turntableLight.bgHex.toString(16).padStart(6, '0')}`
@@ -2108,7 +2134,7 @@ export const MuseumViewer3D: React.FC<MuseumViewer3DProps> = ({
                 scratchLevel={scratchLevel}
                 onZoomChange={setTurntableZoom}
                 activePreset={activePreset}
-                lightingSettings={lightingSettings}
+                lightingSettings={exhibitBaseLighting}
                 usePresetDefaults={usePresetDefaults}
                 title={exhibit.title}
                 transparentBackground

@@ -205,6 +205,12 @@ export function subscribeMuseumSettings(
         !Array.isArray(rawTextStyles._vitrineLighting)
           ? (rawTextStyles._vitrineLighting as Record<string, unknown>)
           : null;
+      const rawExhibitLighting =
+        rawTextStyles._exhibitLighting &&
+        typeof rawTextStyles._exhibitLighting === 'object' &&
+        !Array.isArray(rawTextStyles._exhibitLighting)
+          ? (rawTextStyles._exhibitLighting as Record<string, unknown>)
+          : null;
       const rawTetConfig =
         rawTextStyles._tetConfig &&
         typeof rawTextStyles._tetConfig === 'object' &&
@@ -338,6 +344,48 @@ export function subscribeMuseumSettings(
         lightingWarmth: sanitizeLightingWarmth(
           raw.lightingWarmth,
           DEFAULT_MUSEUM_SETTINGS.lightingWarmth
+        ),
+        exhibitLightingCustomEnabled: Boolean(rawExhibitLighting?.enabled),
+        exhibitLightingPreset: sanitizeLightingPreset(
+          rawExhibitLighting?.preset,
+          sanitizeLightingPreset(raw.lightingPreset, DEFAULT_MUSEUM_SETTINGS.lightingPreset)
+        ),
+        exhibitLightingExposure: clampLightingNumber(
+          rawExhibitLighting?.exposure,
+          0.45,
+          1.35,
+          clampLightingNumber(
+            raw.lightingExposure,
+            0.45,
+            1.35,
+            DEFAULT_MUSEUM_SETTINGS.lightingExposure
+          )
+        ),
+        exhibitLightingKeyIntensity: clampLightingNumber(
+          rawExhibitLighting?.keyIntensity,
+          0.2,
+          2.2,
+          clampLightingNumber(
+            raw.lightingKeyIntensity,
+            0.2,
+            2.2,
+            DEFAULT_MUSEUM_SETTINGS.lightingKeyIntensity
+          )
+        ),
+        exhibitLightingAmbientIntensity: clampLightingNumber(
+          rawExhibitLighting?.ambientIntensity,
+          0.05,
+          1.1,
+          clampLightingNumber(
+            raw.lightingAmbientIntensity,
+            0.05,
+            1.1,
+            DEFAULT_MUSEUM_SETTINGS.lightingAmbientIntensity
+          )
+        ),
+        exhibitLightingWarmth: sanitizeLightingWarmth(
+          rawExhibitLighting?.warmth,
+          sanitizeLightingWarmth(raw.lightingWarmth, DEFAULT_MUSEUM_SETTINGS.lightingWarmth)
         ),
         vitrineLightingPreset: sanitizeVitrineLightingPreset(
           rawVitrineLighting?.preset,
@@ -720,7 +768,7 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
       }),
     lobbyVitrineExhibitIds: sanitizeLobbyVitrineIds(settings.lobbyVitrineExhibitIds),
     textStyles: (() => {
-      const nextStyles = sanitizeTextStyleMap(settings.textStyles, 34) as Record<string, unknown>;
+      const nextStyles = sanitizeTextStyleMap(settings.textStyles, 33) as Record<string, unknown>;
       if (
         settings.maintenancePasscodeSalt &&
         settings.maintenancePasscodeHash &&
@@ -739,6 +787,50 @@ export async function saveMuseumSettings(settings: MuseumSettings, uid: string):
         innerFill: clampLightingNumber(settings.vitrineInnerFill, 0, 0.8, 0.14),
         glassOpacity: clampLightingNumber(settings.vitrineGlassOpacity, 0.02, 0.24, 0.08),
         warmth: sanitizeLightingWarmth(settings.vitrineWarmth, 'warm-tungsten'),
+      };
+      nextStyles._exhibitLighting = {
+        enabled: Boolean(settings.exhibitLightingCustomEnabled),
+        preset: sanitizeLightingPreset(
+          settings.exhibitLightingPreset,
+          settings.lightingPreset || DEFAULT_MUSEUM_SETTINGS.lightingPreset
+        ),
+        exposure: clampLightingNumber(
+          settings.exhibitLightingExposure,
+          0.45,
+          1.35,
+          clampLightingNumber(
+            settings.lightingExposure,
+            0.45,
+            1.35,
+            DEFAULT_MUSEUM_SETTINGS.lightingExposure
+          )
+        ),
+        keyIntensity: clampLightingNumber(
+          settings.exhibitLightingKeyIntensity,
+          0.2,
+          2.2,
+          clampLightingNumber(
+            settings.lightingKeyIntensity,
+            0.2,
+            2.2,
+            DEFAULT_MUSEUM_SETTINGS.lightingKeyIntensity
+          )
+        ),
+        ambientIntensity: clampLightingNumber(
+          settings.exhibitLightingAmbientIntensity,
+          0.05,
+          1.1,
+          clampLightingNumber(
+            settings.lightingAmbientIntensity,
+            0.05,
+            1.1,
+            DEFAULT_MUSEUM_SETTINGS.lightingAmbientIntensity
+          )
+        ),
+        warmth: sanitizeLightingWarmth(
+          settings.exhibitLightingWarmth,
+          settings.lightingWarmth || DEFAULT_MUSEUM_SETTINGS.lightingWarmth
+        ),
       };
       nextStyles._tetConfig = {
         flower: settings.tetFlowerType === 'dao' ? 'dao' : 'mai',
@@ -784,6 +876,88 @@ export async function saveLightingSettings(
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, LIGHTING_DOC_PATH);
   }
+}
+
+export async function saveExhibitLightingSettings(
+  settings: Partial<MuseumSettings>,
+  uid: string
+): Promise<void> {
+  const fallbackPreset = sanitizeLightingPreset(
+    settings.lightingPreset,
+    DEFAULT_MUSEUM_SETTINGS.lightingPreset
+  );
+  const payload = {
+    enabled: Boolean(settings.exhibitLightingCustomEnabled),
+    preset: sanitizeLightingPreset(settings.exhibitLightingPreset, fallbackPreset),
+    exposure: clampLightingNumber(
+      settings.exhibitLightingExposure,
+      0.45,
+      1.35,
+      clampLightingNumber(
+        settings.lightingExposure,
+        0.45,
+        1.35,
+        DEFAULT_MUSEUM_SETTINGS.lightingExposure
+      )
+    ),
+    keyIntensity: clampLightingNumber(
+      settings.exhibitLightingKeyIntensity,
+      0.2,
+      2.2,
+      clampLightingNumber(
+        settings.lightingKeyIntensity,
+        0.2,
+        2.2,
+        DEFAULT_MUSEUM_SETTINGS.lightingKeyIntensity
+      )
+    ),
+    ambientIntensity: clampLightingNumber(
+      settings.exhibitLightingAmbientIntensity,
+      0.05,
+      1.1,
+      clampLightingNumber(
+        settings.lightingAmbientIntensity,
+        0.05,
+        1.1,
+        DEFAULT_MUSEUM_SETTINGS.lightingAmbientIntensity
+      )
+    ),
+    warmth: sanitizeLightingWarmth(
+      settings.exhibitLightingWarmth,
+      sanitizeLightingWarmth(settings.lightingWarmth, DEFAULT_MUSEUM_SETTINGS.lightingWarmth)
+    ),
+  };
+
+  try {
+    await updateDoc(doc(db, 'settings', 'museum'), {
+      'textStyles._exhibitLighting': payload,
+      updatedBy: auth.currentUser?.uid || uid,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, SETTINGS_DOC_PATH);
+  }
+}
+
+export async function applySharedLightingToAllExhibits(
+  exhibitIds: string[]
+): Promise<{ updated: number; failed: number }> {
+  let updated = 0;
+  let failed = 0;
+  for (const rawId of exhibitIds) {
+    const safeId = rawId.replace(/[^a-zA-Z0-9_-]/g, '-').slice(0, 128);
+    if (!safeId) continue;
+    try {
+      await updateDoc(doc(db, EXHIBITS_COLLECTION, safeId), {
+        lightingPreset: 'inherit',
+        updatedAt: serverTimestamp(),
+      });
+      updated++;
+    } catch {
+      failed++;
+    }
+  }
+  return { updated, failed };
 }
 
 export async function saveMaintenancePasscodeToCloud(
